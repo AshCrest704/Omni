@@ -24,7 +24,7 @@ sealed interface Route : NavKey {
     @Serializable
     data object Main : Route
 
-    /** 主题设置（二级页） */
+    /** 主题设置（二级页）：深浅模式配图 / 跟随系统 / Monet / 界面分类 */
     @Serializable
     data object ThemeSettings : Route
 
@@ -32,9 +32,9 @@ sealed interface Route : NavKey {
     @Serializable
     data object About : Route
 
-    /** 下载设置（二级页） */
+    /** 默认下载内容（二级页）：视频 / 图片 / 实况动图 / 音频 */
     @Serializable
-    data object DownloadSettings : Route
+    data object DefaultContent : Route
 
     /** 转换设置（二级页） */
     @Serializable

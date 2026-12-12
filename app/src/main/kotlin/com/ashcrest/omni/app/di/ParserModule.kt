@@ -53,7 +53,17 @@ object ParserModule {
 
     @Provides
     @Singleton
-    fun provideParserRegistry(fetcher: HttpFetcher): ParserRegistry =
+    fun provideParserRegistry(
+        fetcher: HttpFetcher,
+        /**
+         * 抖音的 WebView 兜底捕获。
+         *
+         * 抖音免签名 HTTP 通道已全部关闭（2026-12 实测），只有这条通道还能拿到数据。
+         * 它依赖 WebView，所以实现在 `core/downloader`、接线在 app 层，
+         * `parser-douyin` 只认抽象接口 —— 那边是纯 JVM 可测模块。
+         */
+        douyinWebCapture: DouyinWebCaptureAdapter,
+    ): ParserRegistry =
         ParserRegistry(
             listOf(
                 // ---- AI 内容（域名最具体，必须靠前）----
@@ -72,7 +82,7 @@ object ParserModule {
                 BilibiliParser(fetcher),
                 XiaohongshuParser(fetcher),
                 KuaishouParser(fetcher),
-                DouyinParser(fetcher),
+                DouyinParser(fetcher, douyinWebCapture),
 
                 // ---- 海外 ----
                 YoutubeParser(fetcher),

@@ -40,7 +40,10 @@ internal object DouyinMapper {
         val awemeId = item.str("aweme_id", "awemeId")
         val desc = item.str("desc", "caption")
         val author = item.at("author").obj()
-        val video = item.at("video", "videoInfoRes").obj()
+        // 原实现写成 item.at("video", "videoInfoRes")：`at` 是**路径**访问（item.video.videoInfoRes），
+        // 不是「video 或 videoInfoRes」。抖音作品节点里不存在这一层，video 恒为 null，
+        // 于是视频作品一律「没有可下载的资源」。候选 key 必须用 objectFrom。
+        val video = item.objectFrom("video", "videoInfoRes")
 
         val imagesNode = item.at("images").arr().ifEmpty {
             item.at("image_list").arr()
@@ -133,6 +136,23 @@ internal object DouyinMapper {
     // ------------------------------------------------------------------ 视频规格
 
     /**
+     * 视频直链所在的候选字段，**顺序即优先级**。
+     *
+     * 2024 之后新作品常见只给 `play_addr_h264` / `play_addr_265`（HEVC）；
+     * 老作品才是裸 `play_addr`。`bytevc1` 是抖音对 HEVC 的另一种叫法。
+     */
+    private val PLAY_ADDR_KEYS = listOf(
+        "play_addr",
+        "playAddr",
+        "play_addr_h264",
+        "playAddrH264",
+        "play_addr_265",
+        "playAddrH265",
+        "play_addr_bytevc1",
+        "playAddrBytevc1",
+    )
+
+    /**
      * 构造清晰度列表。
      *
      * 来源优先级：
@@ -152,11 +172,7 @@ internal object DouyinMapper {
 
         val out = ArrayList<TrackVariant>(8)
 
-        val bitRates = video.at("bitRateList").arr().ifEmpty {
-            video.at("bit_rate").arr()
-        }.ifEmpty {
-            video.at("bitRate").arr()
-        }
+        val bitRates = video.arrayFrom("bitRateList", "bit_rate", "bitRate")
 
         for (node in bitRates) {
             val obj = node.obj() ?: continue
@@ -165,7 +181,8 @@ internal object DouyinMapper {
 
             // 宽高两种位置都要看：真实响应里 `bit_rate[].play_addr` 内才有 width/height，
             // 档位节点本身往往没有。只读节点会拿到 0×0，导致排序与标签全错。
-            val playAddr = obj.at("play_addr", "playAddr").obj()
+            // （原实现用 at("play_addr", "playAddr") 取路径，恒为 null，标签因此退化成「未知」。）
+            val playAddr = obj.objectFrom("play_addr", "playAddr")
             val width = obj.int("width").takeIf { it > 0 } ?: playAddr?.int("width") ?: 0
             val height = obj.int("height").takeIf { it > 0 } ?: playAddr?.int("height") ?: 0
             val bitrate = obj.long("bitRate", "bit_rate")
@@ -187,15 +204,24 @@ internal object DouyinMapper {
             )
         }
 
-        // 兜底 A：play_addr
+        // 兜底 A：play_addr 家族
+        //
+        // 2024 之后的详情响应经常只给 `play_addr_h264` / `play_addr_265` / `play_addr_bytevc1`，
+        // 不再给 `play_addr`。原实现只认 `play_addr`/`playAddr`（且还是按路径取，恒 null），
+        // 于是一条轨都拿不到 —— 这是「没有可下载的资源」的第二个成因。
+        // 参考实现（OmniDownloader DouyinVideoParser.addresses）也是把所有 play_addr* 一起收集。
         if (out.isEmpty()) {
-            val urls = video.at("play_addr", "playAddr").obj()?.let { playAddresses(it) }.orEmpty()
-            if (urls.isNotEmpty()) {
-                val width = video.int("width")
-                val height = video.int("height")
-                val bitrate = video.long("bit_rate", "bitRate")
+            for (key in PLAY_ADDR_KEYS) {
+                val addr = video.objectFrom(key) ?: continue
+                val urls = playAddresses(addr)
+                if (urls.isEmpty()) continue
+                // 分辨率优先用地址节点自己的（它就是真实码流），退回顶层
+                val width = addr.int("width").takeIf { it > 0 } ?: video.int("width")
+                val height = addr.int("height").takeIf { it > 0 } ?: video.int("height")
+                val bitrate = addr.long("bit_rate", "bitRate", "data_size").takeIf { it > 0 }
+                    ?: video.long("bit_rate", "bitRate")
                 out += TrackVariant(
-                    id = "dy:default:$width:$height",
+                    id = "dy:${key}:$width:$height",
                     label = QualityLabel.fromResolution(width, height),
                     detail = if (bitrate > 0) "AVC · ${bitrate / 1000} kbps" else "AVC",
                     url = urls.first(),
@@ -256,8 +282,8 @@ internal object DouyinMapper {
         val fromPlayAddr = node.at("playAddr").arr()
             .mapNotNull { it.obj()?.str("src")?.ifBlank { null } }
 
-        // 形态 C：bit_rate 档位，地址在 play_addr.url_list
-        val fromUrlList = node.at("play_addr").obj()
+        // 形态 C：bit_rate 档位，地址在 play_addr.url_list（也可能是 playAddr.url_list）
+        val fromUrlList = node.objectFrom("play_addr", "playAddr")
             ?.at("url_list").strings()
             .orEmpty()
 
@@ -352,13 +378,19 @@ internal object DouyinMapper {
                 video.at("playAddr").arr()
                     .mapNotNull { it.obj()?.str("src")?.ifBlank { null } },
             )
+            // at("a","b") 是路径访问，取不到候选 key；这里必须逐个试
             addAll(
-                video.at("play_addr_h264", "playAddrH264").obj()
+                video.objectFrom("play_addr_h264", "playAddrH264")
                     ?.at("url_list").strings()
                     .orEmpty(),
             )
             addAll(
-                video.at("play_addr", "playAddr").obj()
+                video.objectFrom("play_addr", "playAddr")
+                    ?.at("url_list").strings()
+                    .orEmpty(),
+            )
+            addAll(
+                video.objectFrom("play_addr_265", "playAddrH265")
                     ?.at("url_list").strings()
                     .orEmpty(),
             )

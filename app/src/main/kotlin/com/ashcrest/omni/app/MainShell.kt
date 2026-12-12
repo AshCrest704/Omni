@@ -22,15 +22,29 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.ashcrest.omni.core.datastore.SettingsRepository
+import com.ashcrest.omni.core.ui.component.BottomBarStyle
 import com.ashcrest.omni.core.ui.component.FloatingBarSpace
+import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
 import com.ashcrest.omni.feature.convert.ConvertScreen
 import com.ashcrest.omni.feature.download.DownloadScreen
 import com.ashcrest.omni.feature.home.HomeScreen
 import com.ashcrest.omni.feature.settings.SettingsScreen
+import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -118,6 +132,23 @@ class TabPagerState(
 }
 
 /**
+ * 底栏样式的独立 ViewModel。
+ *
+ * 为什么不塞进 `ShellViewModel`（`MainActivity.kt`）：
+ * 那个类只负责主题参数，且 `MainActivity.kt` 归另一个任务所有；
+ * 底栏样式是 `MainShell` 自己的关注点，就近持有更内聚。
+ */
+@HiltViewModel
+class BottomBarStyleViewModel @Inject constructor(
+    settingsRepository: SettingsRepository,
+) : ViewModel() {
+
+    val bottomBarStyle: StateFlow<BottomBarStyle> = settingsRepository.settings
+        .map { BottomBarStyle.fromStorage(it.bottomBarStyle) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BottomBarStyle.DEFAULT)
+}
+
+/**
  * 一级页外壳：4 个 Tab + 悬浮玻璃底栏。
  *
  * ## 背景采样
@@ -131,13 +162,21 @@ class TabPagerState(
  *
  * 外层 `Box` 只负责对齐与宽度，**不画矩形背景、不做 clip** ——
  * 否则悬浮底栏两侧会出现一整条色带，破坏「内容从底栏下方流过」的观感。
+ *
+ * ## 两种底栏的横向留白不同（关键）
+ *
+ * - HyperOS 版（`GlassNavigationBar`）自身贴满宽度，靠**外层** `padding(horizontal = 24.dp)`
+ *   收窄出悬浮感。
+ * - iOS 版（[IosLiquidGlassNavigationBar]）**内部**已按
+ *   `preferredHorizontalPadding`（有标签 44dp / 无标签 60dp）自适应留白，
+ *   外层再加 24dp 会双重收窄、胶囊过窄。所以两者各自传自己的 modifier。
  */
 @Composable
 fun MainShell(
     blurEnabled: Boolean,
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
-    onOpenDownloadSettings: () -> Unit,
+    onOpenDefaultContent: () -> Unit,
     onOpenConvertSettings: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     onOpenLicenses: () -> Unit,
@@ -146,6 +185,13 @@ fun MainShell(
     val pagerState = rememberPagerState(pageCount = { destinations.size })
     val scope = rememberCoroutineScope()
     val tabState = remember(pagerState, scope) { TabPagerState(pagerState, scope) }
+
+    val bottomBarStyle by hiltViewModel<BottomBarStyleViewModel>()
+        .bottomBarStyle.collectAsStateWithLifecycle()
+
+    // 深浅判断只看当前主题的 surface 亮度，**不依赖 Monet 是否开启** ——
+    // Monet 关掉后 isDynamicColor 恒 false，用它判断会永远走浅色分支。
+    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
 
     val backdrop = rememberLayerBackdrop()
 
@@ -185,17 +231,32 @@ fun MainShell(
         containerColor = Color.Transparent,
         bottomBar = {
             Box(modifier = Modifier.fillMaxWidth()) {
-                GlassNavigationBar(
-                    items = navItems,
-                    selectedIndex = tabState.selectedPage,
-                    onSelect = { index -> tabState.animateToPage(index) },
-                    backdrop = if (blurEnabled) backdrop else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // 左右各留 24dp：收窄容器让底栏更短、两侧留白更多。
-                        // 只收窄外层容器，不缩小单个导航项的触摸目标。
-                        .padding(horizontal = 24.dp),
-                )
+                when (bottomBarStyle) {
+                    BottomBarStyle.DEFAULT -> GlassNavigationBar(
+                        items = navItems,
+                        selectedIndex = tabState.selectedPage,
+                        onSelect = { index -> tabState.animateToPage(index) },
+                        backdrop = if (blurEnabled) backdrop else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // 左右各留 24dp：收窄容器让底栏更短、两侧留白更多。
+                            // 只收窄外层容器，不缩小单个导航项的触摸目标。
+                            .padding(horizontal = 24.dp),
+                    )
+
+                    BottomBarStyle.IOS -> IosLiquidGlassNavigationBar(
+                        items = navItems,
+                        selectedIndex = tabState.selectedPage,
+                        onSelect = { index -> tabState.animateToPage(index) },
+                        backdrop = backdrop,
+                        isBlurActive = blurEnabled,
+                        isDark = isDark,
+                        showLabels = true,
+                        // 不要再加 horizontal padding：iOS 版内部已按
+                        // preferredHorizontalPadding 自适应留白，外层再加会双重收窄。
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         },
     ) { scaffoldPadding ->
@@ -241,7 +302,7 @@ fun MainShell(
                         blurEnabled = blurEnabled,
                         onOpenTheme = onOpenTheme,
                         onOpenAbout = onOpenAbout,
-                        onOpenDownloadSettings = onOpenDownloadSettings,
+                        onOpenDefaultContent = onOpenDefaultContent,
                         onOpenConvertSettings = onOpenConvertSettings,
                         onOpenBackgroundSettings = onOpenBackgroundSettings,
                         onOpenLicenses = onOpenLicenses,

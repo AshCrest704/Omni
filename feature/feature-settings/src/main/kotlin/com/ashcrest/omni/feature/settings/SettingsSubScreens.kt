@@ -2,18 +2,14 @@ package com.ashcrest.omni.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,180 +18,35 @@ import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /**
- * 二级页通用骨架。
+ * 二级页骨架（过渡期兼容入口）。
  *
- * 二级页都长一个样：顶栏（带返回）+ 滚动内容。
- * 抽成骨架避免 6 个页面各写一遍 Scaffold 与滚动配置。
+ * **已废弃**：新代码请直接用 [SettingsPage]。
+ *
+ * 保留它只为让尚未迁移的页面（当前是 `ConvertSettingsScreen`，
+ * 由另一个任务整体重写）继续编译。它内部已经走玻璃材质 ——
+ * `GlassTopAppBar` + `GlassIconButton`，不再显示「返回」文字，
+ * 所以调用方无需任何改动就能拿到新的顶栏。
+ *
+ * 所有调用点迁移完成后，删掉这个函数。
  */
+@Deprecated(
+    message = "直接用 SettingsPage",
+    replaceWith = ReplaceWith("SettingsPage(title, list, onBack = onBack)"),
+)
 @Composable
 private fun SecondaryPage(
     title: String,
     onBack: () -> Unit,
     content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = MiuixTheme.colorScheme.surface,
-        topBar = {
-            TopAppBar(
-                title = title,
-                scrollBehavior = scrollBehavior,
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Text(text = "返回", style = MiuixTheme.textStyles.body1)
-                    }
-                },
-            )
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(top = innerPadding.calculateTopPadding()),
-            content = content,
-        )
-    }
-}
-
-/** 下载设置 */
-@Composable
-fun DownloadSettingsScreen(
-    onBack: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel(),
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val settings = state.settings
-
-    SecondaryPage(title = "下载设置", onBack = onBack) {
-        item(key = "concurrency") {
-            SettingsGroup(title = "任务并发") {
-                listOf(0, 1, 2, 3, 4, 5, 6).forEach { value ->
-                    SelectRow(
-                        label = if (value == 0) "智能（推荐）" else "$value 个任务",
-                        selected = settings.concurrency == value,
-                        onClick = { viewModel.setConcurrency(value) },
-                    )
-                }
-            }
-        }
-
-        item(key = "threads") {
-            SettingsGroup(title = "单文件分片") {
-                listOf(0, 1, 2, 4, 6, 8).forEach { value ->
-                    SelectRow(
-                        label = if (value == 0) "智能（推荐）" else "$value 个分片",
-                        selected = settings.threadsPerFile == value,
-                        onClick = { viewModel.setThreads(value) },
-                    )
-                }
-            }
-        }
-
-        item(key = "hint") {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = GroupGutter)
-                    .padding(bottom = GroupGutter),
-                cornerRadius = CardDefaults.CornerRadius,
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "关于并发",
-                        style = MiuixTheme.textStyles.subtitle,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "智能模式会按任务数量、文件大小与网络带宽取最小值，" +
-                            "避免在弱网下开高并发反而更慢。分片只对支持 Range 的服务器生效。",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        }
-
-        item(key = "bottom") { PageBottomSpacer() }
-    }
-}
-
-/** 转换设置 */
-@Composable
-fun ConvertSettingsScreen(
-    onBack: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel(),
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val settings = state.settings
-
-    SecondaryPage(title = "转换设置", onBack = onBack) {
-        item(key = "keep") {
-            SettingsGroup(title = "文件处理") {
-                SwitchPreference(
-                    title = "保留源文件",
-                    summary = "关闭后转换成功会删除原文件",
-                    checked = settings.convertKeepSource,
-                    onCheckedChange = viewModel::setConvertKeepSource,
-                )
-            }
-        }
-
-        item(key = "output") {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = GroupGutter)
-                    .padding(bottom = GroupGutter),
-                cornerRadius = CardDefaults.CornerRadius,
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "输出位置",
-                        style = MiuixTheme.textStyles.subtitle,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (settings.convertOutputTreeUri.isBlank()) {
-                            "默认：Download/Omni转换"
-                        } else {
-                            "自定义目录：${settings.convertOutputTreeUri.take(48)}…"
-                        },
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(
-                            text = "恢复默认",
-                            onClick = { viewModel.setConvertOutputTreeUri("") },
-                            enabled = settings.convertOutputTreeUri.isNotBlank(),
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "bottom") { PageBottomSpacer() }
-    }
+    SettingsPage(title = title, onBack = onBack, list = content)
 }
 
 /** 后台与权限 */
@@ -369,33 +220,6 @@ fun LicensesScreen(onBack: () -> Unit) {
 }
 
 // ---------------------------------------------------------------- 小工具
-
-@Composable
-private fun SelectRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.body1,
-            color = if (selected) {
-                MiuixTheme.colorScheme.primary
-            } else {
-                MiuixTheme.colorScheme.onSurfaceContainer
-            },
-            modifier = Modifier.weight(1f),
-        )
-        if (selected) {
-            Text(
-                text = "✓",
-                style = MiuixTheme.textStyles.body1,
-                color = MiuixTheme.colorScheme.primary,
-            )
-        }
-    }
-}
 
 @Composable
 private fun InfoRow(label: String, value: String) {

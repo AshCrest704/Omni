@@ -1,9 +1,6 @@
 package com.ashcrest.omni.core.converter.engine
 
 import android.content.Context
-import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import androidx.core.net.toUri
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
@@ -115,7 +112,13 @@ class FfmpegConverter @Inject constructor(
             }
 
             onProgress(ConvertProgress.Running(0.97f, "写入文件"))
-            val outputUri = publish(tempOutput, outputName, request.target.mimeType)
+            val outputUri = StorageWriter.writeFile(
+                context = context,
+                treeUri = request.outputTreeUri,
+                temp = tempOutput,
+                displayName = outputName,
+                mimeType = request.target.mimeType,
+            )
             ConvertProgress.Done(outputUri.toString(), outputName)
         } finally {
             runner.cleanup(tempOutput)
@@ -481,35 +484,5 @@ class FfmpegConverter @Inject constructor(
     private fun buildOutputName(request: ConvertRequest): String {
         val base = request.sourceName.substringBeforeLast('.', request.sourceName)
         return "$base.${request.target.extension}"
-    }
-
-    /** 把临时文件搬到系统下载目录 */
-    private fun publish(temp: File, displayName: String, mimeType: String): Uri {
-        val values = android.content.ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-            put(
-                MediaStore.MediaColumns.RELATIVE_PATH,
-                "${Environment.DIRECTORY_DOWNLOADS}/Omni转换",
-            )
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val uri = context.contentResolver.insert(collection, values)
-            ?: throw IOException("无法在下载目录创建文件")
-
-        try {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                temp.inputStream().use { input -> input.copyTo(out, 128 * 1024) }
-            } ?: throw IOException("无法写入文件")
-        } catch (t: Throwable) {
-            runCatching { context.contentResolver.delete(uri, null, null) }
-            throw t
-        }
-
-        values.clear()
-        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-        context.contentResolver.update(uri, values, null, null)
-        return uri
     }
 }

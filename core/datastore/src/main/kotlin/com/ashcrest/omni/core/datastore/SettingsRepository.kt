@@ -55,7 +55,7 @@ class SettingsRepository @Inject constructor(
             autoReadClipboard = prefs[Keys.AUTO_CLIPBOARD] ?: false,
 
             themeMode = ThemeMode.fromStorage(prefs[Keys.THEME_MODE]),
-            useMonet = prefs[Keys.USE_MONET] ?: true,
+            useMonet = prefs[Keys.USE_MONET] ?: false,
             monetAccent = prefs[Keys.MONET_ACCENT] ?: 0,
             monetPaletteStyle = prefs[Keys.PALETTE_STYLE] ?: "TonalSpot",
             monetColorSpec = prefs[Keys.COLOR_SPEC] ?: "Spec2025",

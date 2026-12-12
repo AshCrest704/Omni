@@ -8,21 +8,43 @@
 |---|---|---|
 | v1.0 | 2026-12-12 | 项目建立：15 平台解析器、可续传下载引擎、三引擎转换器、Miuix Glass UI 全量落地。99 个单元测试全绿；release APK 1.77 MB |
 | v1.1 | 2026-12-12 | 打包 FFmpeg（LGPL-3.0）；修复启动闪退（manifest 类名）；Kotlin 升至 2.5.0 并解决 Hilt 元数据冲突。release APK 19.07 MB |
+| v2.0 | 2026-12-12 | 全面转向 Miuix Glass：所有顶栏改 `GlassTopAppBar`、功能按钮改 `GlassIconButton`、下载页改 `GlassSegmentedTabRow`、设置下拉改 `GlassDropdownPopup`；新增 iOS 液态玻璃底栏；主题默认关闭 Monet 并加配图选择；转换页按源类型过滤目标格式；抖音新增 WebView 注入兜底。148 个单元测试全绿 |
 
-### 验收状态（实测，v1.1）
+### 验收状态（实测，v2.0）
 
 | 项 | 结果 |
 |---|---|
 | `:app:compileDebugKotlin` | 通过（Kotlin 2.5.0） |
-| `:app:assembleDebug` | 通过 |
-| `:app:assembleDebug --rerun-tasks` | **通过（干净重建，排除缓存假象）** |
-| `:app:assembleRelease` | 通过（R8 + 资源压缩），产物 **19.07 MB** |
-| 单元测试 | **99 个全绿** |
+| 单元测试 | **148 个全绿** |
+| `:app:assembleRelease` | 通过（R8 + 资源压缩） |
 | 签名校验 | `apksigner verify` 通过 |
 | ABI | `native-code: 'arm64-v8a'` |
 | `extractNativeLibs` | `true`（legacy packaging 生效） |
 | FFmpeg 类保留 | R8 mapping 确认 `com.arthenica.ffmpegkit.**` 未混淆 |
-| versionCode 自增 | 已验证连续回写 |
+
+### v2.0 关键变更
+
+**UI 全面 Miuix 化**
+- 删除全部自绘组件（`clickableNoRipple` / `nestedScrollTopBar` / `VariantRow` / `ContentToggle` / `MetaText` / `CapabilityLine` / `TopBarIconButton`）
+- 顶栏统一 `GlassTopAppBar`，左右功能按钮统一 `GlassIconButton`（圆形玻璃、无文字）
+- 设置页下拉统一 `GlassDropdownPopup`（`BoxScope` 组件，需锚点 + `show` 参数保持 composed）
+- 下载页筛选统一 `GlassSegmentedTabRow`（注意参数是 `selectedIndex`/`onSelect`，且要求非空 `Backdrop`）
+- 新增 iOS 液态玻璃底栏（移植 Mishka `IosLiquidGlassNavigationBar` + 6 个辅助文件）
+
+**主题**
+- Monet 取色**默认关闭**（`useMonet = false`）
+- 深浅模式改为配图卡片选择，配图随 Monet 开关变化（未开启用蓝青渐变，开启后取 `ThemeController` 实际配色）
+- 「界面」分类内联：模糊 / 界面缩放 / 悬浮底栏 / 预测性返回手势 / 横移返回手势
+
+**转换**
+- 输出路径改为 `/storage/emulated/0/Omni/格式转换`（`RELATIVE_PATH = "Omni/格式转换"`，带 ROM 兼容回退）
+- 删除「保留源文件」开关，行为固化为永不删除源文件
+- 按源文件类型过滤目标格式：mp4 只出视频+音频目标，jpg 只出图片目标，绝不出现 PDF
+
+**抖音**
+- 免签名 HTTP 通道已全部关闭（实测：amemv 返回空正文、iteminfo 返回空正文、web detail 403）
+- 新增 WebView 注入兜底：契约在 `parser-douyin`，执行器在 `core/downloader/capture`，适配在 `app/di`
+- 三层防御识别「验证码动画伪装成视频」
 
 ### v1.1 修复的两个真实缺陷
 

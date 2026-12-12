@@ -5,9 +5,6 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
-import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import androidx.core.net.toUri
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
@@ -135,7 +132,13 @@ class MuxerConverter @Inject constructor(
             muxer = null
 
             onProgress(ConvertProgress.Running(0.95f, "写入文件"))
-            val outputUri = publishToDownloads(tempFile, outputName, request.target.mimeType)
+            val outputUri = StorageWriter.writeFile(
+                context = context,
+                treeUri = request.outputTreeUri,
+                temp = tempFile,
+                displayName = outputName,
+                mimeType = request.target.mimeType,
+            )
 
             ConvertProgress.Done(outputUri = outputUri.toString(), outputName = outputName)
         } finally {
@@ -188,40 +191,11 @@ class MuxerConverter @Inject constructor(
     }
 
     /**
-     * 把临时文件搬到系统下载目录。
+     * 产物文件名。
      *
-     * 走 MediaStore.Downloads（RELATIVE_PATH 白名单见 [StorageWriter] 的注释）。
+     * 落盘细节（`RELATIVE_PATH` 语义、自定义 SAF 目录、失败回退）
+     * 统一在 [StorageWriter] 处理，这里不再重复一份 MediaStore 逻辑。
      */
-    private fun publishToDownloads(
-        temp: File,
-        displayName: String,
-        mimeType: String,
-    ): Uri {
-        val values = android.content.ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Omni转换")
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val uri = context.contentResolver.insert(collection, values)
-            ?: throw IOException("无法在下载目录创建文件")
-
-        try {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                temp.inputStream().use { input -> input.copyTo(out, 128 * 1024) }
-            } ?: throw IOException("无法写入文件")
-        } catch (t: Throwable) {
-            runCatching { context.contentResolver.delete(uri, null, null) }
-            throw t
-        }
-
-        values.clear()
-        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-        context.contentResolver.update(uri, values, null, null)
-        return uri
-    }
-
     private fun buildOutputName(request: ConvertRequest): String {
         val base = request.sourceName.substringBeforeLast('.', request.sourceName)
         return "$base.${request.target.extension}"

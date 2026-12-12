@@ -45,6 +45,10 @@ $env:JAVA_HOME = "D:\Android\DevelopmentEnvironment\jdk\25"
 - 实况内容产出三份：原图 + 视频 + 合成动图
 - 后台下载（前台服务 + 常态化进度持久化）
 
+**抖音**：免签名 HTTP 通道已全部关闭，改用 WebView 注入兜底
+（契约在 `parser-douyin`，执行器在 `core/downloader/capture`）。
+含三层防御识别「验证码动画伪装成视频」。
+
 ### 转格式
 
 转换由 **FFmpeg 8.1.9**（LGPL-3.0）+ Android 硬件编解码驱动：
@@ -53,15 +57,28 @@ $env:JAVA_HOME = "D:\Android\DevelopmentEnvironment\jdk\25"
 |---|---|
 | 视频 | MP4 · MKV · MOV · WebM · TS · GIF · 动态 WebP |
 | 音频 | MP3 · M4A · AAC · FLAC · WAV · OGG · OPUS |
-| 图片 | JPG · PNG · WebP |
+| 图片 | JPG · PNG · WebP · PDF |
 
+- 上传后**只显示该类型能转换的目标格式**（mp4 不会出现 PDF）
 - 容器互转优先 **remux**（不重编码），1 GB 视频 5 秒完成且画质零损失
 - GIF 用 `palettegen` + `paletteuse` 两步滤镜，避免 216 色色带
 - SAF 直通，不复制源文件到缓存
-- H.264/H.265 编码走 MediaCodec 硬件路径（比软件编码快 5~20 倍）
+- 输出到 `/storage/emulated/0/Omni/格式转换`
 
 **不支持**：AV1 编码（`libaom` 编码极慢，实际不可用）。
-遇到不支持时明确告知，不产出损坏文件。
+
+---
+
+## 界面
+
+全部基于 **Miuix 0.9.5-rc05 Glass**，无自绘组件。
+
+- 顶栏：`GlassTopAppBar`，左右功能按钮为 `GlassIconButton` 圆形玻璃按钮（无文字）
+- 下载页筛选：`GlassSegmentedTabRow`
+- 设置下拉：`GlassDropdownPopup`
+- 底栏两种风格：**Xiaomi HyperOS**（`GlassNavigationBar`）/ **iOS 液态玻璃**（移植 Mishka）
+- 主题默认关闭 Monet 取色；深浅模式用配图卡片选择，配图随 Monet 开关变化
+- 预测性返回手势与横移返回手势**独立开关**（前者系统级预览，后者任意位置横滑）
 
 ---
 

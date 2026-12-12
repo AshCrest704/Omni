@@ -62,6 +62,7 @@
             android:name=".app.MainActivity"
             android:exported="true"
             android:configChanges="uiMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen"
+            android:enableOnBackInvokedCallback="true"
             android:launchMode="singleTop"
             android:resizeableActivity="true"
             android:theme="@style/Theme.Omni">

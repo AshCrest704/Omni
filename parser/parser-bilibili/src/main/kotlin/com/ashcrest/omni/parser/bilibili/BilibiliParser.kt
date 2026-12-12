@@ -1,5 +1,6 @@
 package com.ashcrest.omni.parser.bilibili
 
+import com.ashcrest.omni.core.common.media.QualityLabel
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.common.url.Urls
@@ -71,8 +72,16 @@ class BilibiliParser @Inject constructor(
         )
 
         val title = view.str("title").ifBlank { "B站视频 $bvid" }
-        val author = view.at("owner").obj()?.str("name").orEmpty()
-        val cover = view.str("pic").let { if (it.startsWith("//")) "https:$it" else it }
+        val owner = view.at("owner").obj()
+        val author = owner?.str("name").orEmpty()
+        // 头像：原实现完全没取，UI 只能显示占位图
+        val avatar = Urls.withScheme(owner?.str("face").orEmpty())
+        // 封面：原实现只补了 `//` 开头的情况，**漏掉了 `http://`**。
+        // 实测 view 接口的 pic 绝大多数是 http（BV1GJ411x7h7 → http://i1.hdslb.com/...），
+        // 而 app 的 network_security_config 是 cleartextTrafficPermitted="false"，
+        // http 图片一律被系统拦掉，表现就是「B站封面不显示」。
+        // Urls.withScheme 只补协议头、不改写 http→https，所以这里再显式升一次 https。
+        val cover = toHttps(Urls.withScheme(view.str("pic")))
         val durationMs = view.long("duration") * 1000
 
         // 分 P：每 P 有自己的 cid
@@ -83,7 +92,7 @@ class BilibiliParser @Inject constructor(
             // 没有分 P 信息时用顶层 cid
             val cid = view.long("cid")
             if (cid > 0) {
-                buildItem(bvid, cid, 1, title, author, cover, durationMs)?.let(items::add)
+                buildItem(bvid, cid, 1, title, author, avatar, cover, durationMs)?.let(items::add)
             }
         } else {
             pages.forEachIndexed { index, node ->
@@ -91,7 +100,8 @@ class BilibiliParser @Inject constructor(
                 val cid = page.long("cid")
                 if (cid <= 0) return@forEachIndexed
                 val pageTitle = page.str("part").ifBlank { title }
-                val pageDuration = page.long("duration") * 1000
+                // 分 P 的 duration 缺失时退回顶层总时长，避免显示 0
+                val pageDuration = (page.long("duration") * 1000).takeIf { it > 0 } ?: durationMs
                 // 单 P 视频不加后缀，多 P 才加「P1 标题」
                 val displayTitle = if (pages.size == 1) title else "P${index + 1} $pageTitle"
                 buildItem(
@@ -100,6 +110,7 @@ class BilibiliParser @Inject constructor(
                     pageIndex = index + 1,
                     title = displayTitle,
                     author = author,
+                    avatar = avatar,
                     cover = cover,
                     durationMs = pageDuration,
                 )?.let(items::add)
@@ -141,6 +152,7 @@ class BilibiliParser @Inject constructor(
         pageIndex: Int,
         title: String,
         author: String,
+        avatar: String,
         cover: String,
         durationMs: Long,
     ): MediaInfo? {
@@ -168,9 +180,10 @@ class BilibiliParser @Inject constructor(
                         .mapNotNull { node -> node.obj()?.let(::dashAudioVariant) },
                 )
                 // 部分视频有杜比/无损音轨
-                dash.at("dolby").obj()?.at("audio").arr()
-                    .mapNotNull { node -> node.obj()?.let(::dashAudioVariant) }
-                    ?.let { addAll(it) }
+                addAll(
+                    dash.at("dolby").obj()?.at("audio").arr()
+                        .mapNotNull { node -> node.obj()?.let(::dashAudioVariant) },
+                )
             }
 
             val sortedVideo = sortVariants(videoVariants)
@@ -185,10 +198,13 @@ class BilibiliParser @Inject constructor(
                 workId = "$bvid-$cid",
                 title = title,
                 author = author,
+                avatar = avatar,
                 cover = cover,
                 url = primary.url,
                 durationMs = durationMs,
-                quality = primary.label,
+                // DASH 轨的 width/height 是真实码流尺寸，按短边判定画质
+                // （竖屏 1080×1920 必须显示 1080P，不能因为 height=1920 就标 2K）
+                quality = QualityLabel.fromResolution(primary.width, primary.height),
                 variants = sortedVideo,
                 referer = referer,
                 userAgent = userAgent,
@@ -226,6 +242,7 @@ class BilibiliParser @Inject constructor(
             workId = "$bvid-$cid",
             title = title,
             author = author,
+            avatar = avatar,
             cover = cover,
             url = variants.first().url,
             durationMs = durationMs,
@@ -243,14 +260,19 @@ class BilibiliParser @Inject constructor(
         // 只接受 avc / hevc：av01 / vp9 在多数安卓设备上无法硬解
         if (VIDEO_CODEC_PREFIXES.none { codecs.startsWith(it) }) return null
 
+        // at("a","b") 是路径访问，取不到候选 key；baseUrl / base_url 必须分开试
         val url = node.str("baseUrl", "base_url").ifBlank {
-            node.at("backupUrl", "backup_url").arr().firstOrNull()?.str().orEmpty()
+            node.arrayFrom("backupUrl", "backup_url").firstOrNull()?.str().orEmpty()
         }
         if (url.isBlank()) return null
 
         val width = node.int("width")
         val height = node.int("height")
         val bitrate = node.long("bandwidth")
+        // 实测 DASH 的 frameRate 是**字符串**（"25" / "30" / "60"），
+        // 用 long("frameRate") 会恒得 0（jsonPrimitive.toLongOrNull 对字符串数字其实可以，
+        // 但写成 str 显式转换能同时兼容 "25" 与 25.0 两种形态）
+        val fps = node.str("frameRate", "frame_rate").toDoubleOrNull()?.toInt() ?: 0
         val codecLabel = when {
             codecs.startsWith("hev") || codecs.startsWith("hvc") -> "HEVC"
             else -> "AVC"
@@ -258,13 +280,14 @@ class BilibiliParser @Inject constructor(
 
         return TrackVariant(
             id = "bili:$width:$height:$bitrate:$codecLabel",
-            label = labelOf(width, height),
+            // 标签带上尺寸与帧率，UI 的「清晰度」列表才有信息量
+            label = labelOf(width, height, fps),
             detail = buildString {
                 append(codecLabel)
                 if (bitrate > 0) append(" · ${bitrate / 1000} kbps")
             },
             url = rewriteCdn(url),
-            backups = node.at("backupUrl", "backup_url").arr()
+            backups = node.arrayFrom("backupUrl", "backup_url")
                 .mapNotNull { it.str()?.ifBlank { null } }
                 .map { rewriteCdn(it) },
             // DASH 视频轨本身不含音轨
@@ -278,7 +301,7 @@ class BilibiliParser @Inject constructor(
     /** DASH 音频轨 */
     private fun dashAudioVariant(node: JsonObject): TrackVariant? {
         val url = node.str("baseUrl", "base_url").ifBlank {
-            node.at("backupUrl", "backup_url").arr().firstOrNull()?.str().orEmpty()
+            node.arrayFrom("backupUrl", "backup_url").firstOrNull()?.str().orEmpty()
         }
         if (url.isBlank()) return null
 
@@ -316,6 +339,22 @@ class BilibiliParser @Inject constructor(
         }.getOrDefault(url)
     }
 
+    /**
+     * 把 http 封面/头像升到 https。
+     *
+     * 必要性：app 的 network_security_config 是
+     * `cleartextTrafficPermitted="false"`，明文 http 图片会被系统直接拒绝加载，
+     * 而 B 站 view 接口的 `pic` 绝大多数就是 `http://i1.hdslb.com/...`。
+     * 实测同一资源 https 可用（HEAD 200，image/jpeg），所以升级是安全的。
+     */
+    private fun toHttps(url: String): String = when {
+        url.isBlank() -> url
+        url.startsWith("http://", ignoreCase = true) ->
+            "https://" + url.substringAfter("://")
+
+        else -> url
+    }
+
     private companion object {
         const val VIEW_API = "https://api.bilibili.com/x/web-interface/view"
         const val PLAYURL_API = "https://api.bilibili.com/x/player/playurl"
@@ -345,3 +384,19 @@ class BilibiliParser @Inject constructor(
         val VIDEO_CODEC_PREFIXES = listOf("avc", "hev", "hvc")
     }
 }
+
+/**
+ * 从候选 key 里取第一个非空数组。
+ *
+ * `ParseSupport.at("a", "b")` 是**路径**访问（`this["a"]["b"]`），
+ * 不是「a 或 b 任取其一」。B 站 DASH 轨的备份地址同时存在
+ * `backupUrl` 与 `backup_url` 两种拼写，用路径取必有一个落空。
+ */
+private fun JsonObject.arrayFrom(vararg keys: String): List<kotlinx.serialization.json.JsonElement> {
+    for (key in keys) {
+        val arr = this[key].arr()
+        if (arr.isNotEmpty()) return arr
+    }
+    return emptyList()
+}
+

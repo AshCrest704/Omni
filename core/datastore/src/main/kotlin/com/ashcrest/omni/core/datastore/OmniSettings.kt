@@ -44,7 +44,17 @@ data class OmniSettings(
 
     // ---- 外观 ----
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val useMonet: Boolean = true,
+    /**
+     * Monet 动态取色。
+     *
+     * **默认关闭**。原因：
+     * 1. 动态取色的结果由壁纸决定，用户无法预期，首次进入时容易觉得「配色奇怪」
+     * 2. 部分 OEM 的取色实现会把强调色拉到极低饱和，导致主按钮与背景对比不足
+     * 3. 关闭时用 Miuix 的静态配色，观感稳定且与 HyperOS 一致
+     *
+     * 需要时用户可在「主题 → 主题设置 → Monet 动态色彩」里手动开启。
+     */
+    val useMonet: Boolean = false,
     val monetAccent: Int = 0,
     val monetPaletteStyle: String = "TonalSpot",
     val monetColorSpec: String = "Spec2025",

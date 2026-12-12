@@ -41,6 +41,37 @@ internal fun JsonElement?.asLong(): Long = when (this) {
     else -> 0L
 }
 
+/**
+ * 从候选 key 里取第一个存在的**对象**。
+ *
+ * ## 为什么需要它（真实故障）
+ *
+ * `ParseSupport.at("a", "b")` 是**路径**访问：它等价于 `this["a"]["b"]`，
+ * 不是「a 或 b 任取其一」。原实现把 `item.at("video", "videoInfoRes")`
+ * 当成「video 或 videoInfoRes」用，实际取的是 `item.video.videoInfoRes` ——
+ * 抖音的作品节点里根本不存在这一层，于是 `video` 恒为 null，
+ * 所有**视频**作品都走到「该作品没有可下载的资源 可能仅部分可见」。
+ * 图文作品因为 `images` 单独取值不受影响，所以故障表现为「图能解析、视频不能」。
+ *
+ * 候选 key 必须用这个函数取，路径访问才用 [ParseSupport.at]。
+ */
+internal fun JsonObject.objectFrom(vararg keys: String): JsonObject? {
+    for (key in keys) {
+        val obj = this[key].asObject()
+        if (obj != null) return obj
+    }
+    return null
+}
+
+/** 从候选 key 里取第一个非空数组；全部缺失返回空数组 */
+internal fun JsonObject.arrayFrom(vararg keys: String): JsonArray {
+    for (key in keys) {
+        val arr = this[key].asArray()
+        if (arr != null && arr.isNotEmpty()) return arr
+    }
+    return JsonArray(emptyList())
+}
+
 /** 从候选 key 里取第一个存在的节点 */
 internal fun JsonObject.pick(vararg keys: String): JsonElement? {
     for (key in keys) {

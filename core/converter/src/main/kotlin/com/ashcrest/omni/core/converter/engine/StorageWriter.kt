@@ -1,14 +1,16 @@
 package com.ashcrest.omni.core.converter.engine
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
+import com.ashcrest.omni.core.common.media.ConvertPaths
 import com.ashcrest.omni.core.common.text.MediaNames
 import timber.log.Timber
+import java.io.File
 import java.io.IOException
 
 /**
@@ -21,7 +23,13 @@ import java.io.IOException
  *    注意：SAF 的覆盖语义不如 MediaStore 明确，直接同名写会静默覆盖，
  *    所以这里**永不覆盖**，一律加序号。
  *
- * 2. **未选目录** → 走 `MediaStore.Downloads`，落 `Download/Omni转换/`。
+ * 2. **未选目录** → 走 `MediaStore.Downloads`，落 `Omni/格式转换/`。
+ *
+ * ## 为什么是 `Omni/格式转换` 而不是 `Download/Omni/格式转换`
+ *
+ * `RELATIVE_PATH` 相对**存储卷根**（`/storage/emulated/0/`），不是相对
+ * `Download/`。所以直接写 `Omni/格式转换` 就落到
+ * `/storage/emulated/0/Omni/格式转换/`。完整论证见 [ConvertPaths] 的注释。
  *
  * ## 为什么用 MediaStore.Downloads 而不是 Images/Video/Audio
  *
@@ -32,15 +40,28 @@ import java.io.IOException
  * | `MediaStore.Images` | `DCIM/`、`Pictures/` |
  * | `MediaStore.Video` | `DCIM/`、`Movies/`、`Video/` |
  * | `MediaStore.Audio` | `Music/`、`Audio/`、`Podcasts/`、`Ringtones/` |
- * | `MediaStore.Downloads` | `Download/`（**接受任意 MIME**） |
+ * | `MediaStore.Downloads` | `Download/`，以及**任意非受保护的**顶级目录 |
  *
  * 往 Images 里写 `RELATIVE_PATH = Download/xxx` 会直接崩：
  * `IllegalArgumentException: Primary directory Download not allowed`。
- * 所以统一走 Downloads。
+ * 所以统一走 Downloads —— 它接受任意 MIME。
  */
 object StorageWriter {
 
-    private const val RELATIVE_DIR = "Download/Omni转换"
+    /** 主路径：`Omni/格式转换` */
+    private val RELATIVE_DIR = ConvertPaths.RELATIVE_DIR
+
+    /**
+     * 回退路径：`Download/Omni/格式转换`。
+     *
+     * 极少数 ROM 的 MediaProvider 会把 Downloads 的 `RELATIVE_PATH`
+     * 强校验成必须以下载目录开头。为了不因为一次 insert 失败就丢掉
+     * 整个转换结果，主路径失败时自动降级到这里。
+     * UI 文案仍按 [RELATIVE_DIR] 展示（见 [ConvertPaths.displayPath]）。
+     */
+    private val FALLBACK_RELATIVE_DIR = ConvertPaths.FALLBACK_RELATIVE_DIR
+
+    // ------------------------------------------------------------------ Bitmap
 
     /**
      * 写 Bitmap。
@@ -63,7 +84,7 @@ object StorageWriter {
                 context, treeUri, safeName, mimeType, bitmap, format, quality,
             )
             if (written != null) return written
-            Timber.w("自定义目录写入失败，回落到系统下载目录")
+            Timber.w("自定义目录写入失败，回落到系统默认目录")
         }
 
         return writeBitmapToMediaStore(context, safeName, mimeType, bitmap, format, quality)
@@ -76,23 +97,91 @@ object StorageWriter {
         bitmap: Bitmap,
         format: Bitmap.CompressFormat,
         quality: Int,
+    ): Uri = insertIntoDownloads(context, displayName, mimeType) { out ->
+        if (!bitmap.compress(format, quality, out)) {
+            throw IOException("图片编码失败")
+        }
+    }
+
+    // ------------------------------------------------------------------ 文件
+
+    /**
+     * 把临时文件搬进转换输出目录。
+     *
+     * @return 产物 URI
+     */
+    fun writeFile(
+        context: Context,
+        treeUri: String,
+        temp: File,
+        displayName: String,
+        mimeType: String,
     ): Uri {
-        val values = android.content.ContentValues().apply {
+        val safeName = MediaNames.truncateByUtf8Bytes(displayName, 200)
+
+        if (treeUri.isNotBlank()) {
+            val written = writeFileToTree(context, treeUri, temp, safeName, mimeType)
+            if (written != null) return written
+            Timber.w("自定义目录写入失败，回落到系统默认目录")
+        }
+
+        return insertIntoDownloads(context, safeName, mimeType) { out ->
+            temp.inputStream().use { input -> input.copyTo(out, 128 * 1024) }
+        }
+    }
+
+    // ------------------------------------------------------------------ MediaStore
+
+    /**
+     * 往 `MediaStore.Downloads` 插一条记录并写入内容。
+     *
+     * 先试主路径 `Omni/格式转换`，被拒时降级到
+     * `Download/Omni/格式转换`。两条都失败才抛异常。
+     */
+    private fun insertIntoDownloads(
+        context: Context,
+        displayName: String,
+        mimeType: String,
+        write: (java.io.OutputStream) -> Unit,
+    ): Uri {
+        val primary = runCatching {
+            insertWithRelativePath(context, RELATIVE_DIR, displayName, mimeType, write)
+        }
+
+        primary.getOrNull()?.let { return it }
+
+        val error = primary.exceptionOrNull()
+        // insert 被拒（IllegalArgumentException）或写入失败都值得再试一次
+        Timber.w(error, "写入 %s 失败，降级到 %s", RELATIVE_DIR, FALLBACK_RELATIVE_DIR)
+
+        return runCatching {
+            insertWithRelativePath(context, FALLBACK_RELATIVE_DIR, displayName, mimeType, write)
+        }.getOrElse { fallbackError ->
+            fallbackError.addSuppressed(error ?: IllegalStateException("未知写入错误"))
+            throw fallbackError
+        }
+    }
+
+    private fun insertWithRelativePath(
+        context: Context,
+        relativeDir: String,
+        displayName: String,
+        mimeType: String,
+        write: (java.io.OutputStream) -> Unit,
+    ): Uri {
+        val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_DIR)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = context.contentResolver.insert(collection, values)
-            ?: throw IOException("无法在下载目录创建文件")
+            ?: throw IOException("无法在 $relativeDir 创建文件")
 
         try {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                if (!bitmap.compress(format, quality, out)) {
-                    throw IOException("图片编码失败")
-                }
-            } ?: throw IOException("无法写入文件")
+            context.contentResolver.openOutputStream(uri)?.use(write)
+                ?: throw IOException("无法写入文件")
         } catch (t: Throwable) {
             // 失败必须回滚，否则下载目录会留下 0 字节的幽灵文件
             runCatching { context.contentResolver.delete(uri, null, null) }
@@ -104,6 +193,8 @@ object StorageWriter {
         context.contentResolver.update(uri, values, null, null)
         return uri
     }
+
+    // ------------------------------------------------------------------ SAF
 
     private fun writeBitmapToTree(
         context: Context,
@@ -120,6 +211,23 @@ object StorageWriter {
         val target = uniqueChild(root, mimeType, displayName)
         context.contentResolver.openOutputStream(target.uri)?.use { out ->
             bitmap.compress(format, quality, out)
+        } ?: return null
+        target.uri
+    }.getOrNull()
+
+    private fun writeFileToTree(
+        context: Context,
+        treeUri: String,
+        temp: File,
+        displayName: String,
+        mimeType: String,
+    ): Uri? = runCatching {
+        val root = DocumentFile.fromTreeUri(context, treeUri.toUri()) ?: return null
+        if (!root.canWrite()) return null
+
+        val target = uniqueChild(root, mimeType, displayName)
+        context.contentResolver.openOutputStream(target.uri)?.use { out ->
+            temp.inputStream().use { input -> input.copyTo(out, 128 * 1024) }
         } ?: return null
         target.uri
     }.getOrNull()
@@ -156,6 +264,5 @@ object StorageWriter {
     }
 
     /** 默认转换输出目录的展示路径，用于设置页 */
-    fun defaultOutputHint(): String =
-        "${Environment.DIRECTORY_DOWNLOADS}/Omni转换"
+    fun defaultOutputHint(): String = ConvertPaths.DEFAULT_DISPLAY_PATH
 }

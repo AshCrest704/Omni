@@ -5,8 +5,6 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import androidx.core.net.toUri
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
@@ -205,7 +203,7 @@ class AudioTranscoder @Inject constructor(
             }
 
             onProgress(ConvertProgress.Running(0.95f, "写入文件"))
-            val outputUri = publish(tempFile, outputName, "audio/wav")
+            val outputUri = publish(request, tempFile, outputName, "audio/wav")
 
             return ConvertProgress.Done(outputUri.toString(), outputName)
         } finally {
@@ -333,7 +331,7 @@ class AudioTranscoder @Inject constructor(
             outStream.close()
 
             onProgress(ConvertProgress.Running(0.95f, "写入文件"))
-            val outputUri = publish(tempFile, outputName, request.target.mimeType)
+            val outputUri = publish(request, tempFile, outputName, request.target.mimeType)
             return ConvertProgress.Done(outputUri.toString(), outputName)
         } finally {
             runCatching { encoder.stop() }
@@ -447,33 +445,22 @@ class AudioTranscoder @Inject constructor(
         return "$base.${request.target.extension}"
     }
 
-    /** 把临时文件搬到系统下载目录 */
-    private fun publish(temp: File, displayName: String, mimeType: String): Uri {
-        val values = android.content.ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-            put(
-                MediaStore.MediaColumns.RELATIVE_PATH,
-                "${Environment.DIRECTORY_DOWNLOADS}/Omni转换",
-            )
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val uri = context.contentResolver.insert(collection, values)
-            ?: throw IOException("无法在下载目录创建文件")
-
-        try {
-            context.contentResolver.openOutputStream(uri)?.use { out ->
-                temp.inputStream().use { input -> input.copyTo(out, 128 * 1024) }
-            } ?: throw IOException("无法写入文件")
-        } catch (t: Throwable) {
-            runCatching { context.contentResolver.delete(uri, null, null) }
-            throw t
-        }
-
-        values.clear()
-        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-        context.contentResolver.update(uri, values, null, null)
-        return uri
-    }
+    /**
+     * 把临时文件搬到转换输出目录。
+     *
+     * 尊重 [ConvertRequest.outputTreeUri]（用户自定义 SAF 目录）；
+     * `RELATIVE_PATH` 语义与失败回退统一在 [StorageWriter] 处理。
+     */
+    private fun publish(
+        request: ConvertRequest,
+        temp: File,
+        displayName: String,
+        mimeType: String,
+    ): Uri = StorageWriter.writeFile(
+        context = context,
+        treeUri = request.outputTreeUri,
+        temp = temp,
+        displayName = displayName,
+        mimeType = mimeType,
+    )
 }

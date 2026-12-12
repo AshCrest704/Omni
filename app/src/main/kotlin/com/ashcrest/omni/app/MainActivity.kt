@@ -2,6 +2,7 @@ package com.ashcrest.omni.app
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
@@ -22,11 +23,14 @@ import com.ashcrest.omni.core.ui.theme.OmniThemeMode
 import com.ashcrest.omni.feature.settings.AboutScreen
 import com.ashcrest.omni.feature.settings.BackgroundSettingsScreen
 import com.ashcrest.omni.feature.settings.ConvertSettingsScreen
-import com.ashcrest.omni.feature.settings.DownloadSettingsScreen
+import com.ashcrest.omni.feature.settings.DefaultContentScreen
 import com.ashcrest.omni.feature.settings.LicensesScreen
 import com.ashcrest.omni.feature.settings.ThemeSettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -64,7 +68,9 @@ class ShellViewModel @Inject constructor(
 
     val useMonet: StateFlow<Boolean> = settings
         .map { it.useMonet }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        // 首帧兜底也必须是 false：与 OmniSettings 默认值一致，
+        // 否则冷启动会先闪一帧动态配色再切回静态配色
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val accentIndex: StateFlow<Int> = settings
         .map { it.monetAccent }
@@ -93,6 +99,17 @@ class ShellViewModel @Inject constructor(
     val edgeBackGesture: StateFlow<Boolean> = settings
         .map { it.edgeBackGesture }
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /**
+     * 预测性返回手势。
+     *
+     * 与 [edgeBackGesture] 是**两套独立机制**：
+     * - 本项控制系统返回时是否播放目标页预览动画（Android 13+ predictive back）
+     * - [edgeBackGesture] 控制能否从屏幕任意位置横滑拖动返回
+     */
+    val predictiveBack: StateFlow<Boolean> = settings
+        .map { it.predictiveBack }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 }
 
 @AndroidEntryPoint
@@ -113,6 +130,7 @@ class MainActivity : ComponentActivity() {
             val blurEnabled by shell.blurEnabled.collectAsStateWithLifecycle()
             val uiScale by shell.uiScale.collectAsStateWithLifecycle()
             val edgeBack by shell.edgeBackGesture.collectAsStateWithLifecycle()
+            val predictiveBack by shell.predictiveBack.collectAsStateWithLifecycle()
 
             OmniTheme(
                 mode = themeMode,
@@ -134,6 +152,7 @@ class MainActivity : ComponentActivity() {
                     OmniRoot(
                         blurEnabled = blurEnabled,
                         edgeBackGesture = edgeBack,
+                        predictiveBack = predictiveBack,
                     )
                 }
             }
@@ -144,10 +163,18 @@ class MainActivity : ComponentActivity() {
 /**
  * 应用根：`NavDisplay` 负责二级页转场，[MainShell] 内部 pager 负责 Tab 切换。
  *
- * ## 预测性返回
+ * ## 两套返回机制（务必区分）
  *
- * 按规范：**不在任何地方拦截 onBackPressed / KEYCODE_BACK**，
- * 返回完全交给 `NavDisplay` + 系统的 predictive back 体系。
+ * 1. **预测性返回手势**（[predictiveBack]）
+ *    Android 13+ 的系统能力。开启后返回时能看到目标页预览动画，
+ *    靠 `NavigationBackHandler` 把手势进度交给 `NavDisplay` 的转场。
+ *    Manifest 里已声明 `android:enableOnBackInvokedCallback="true"`。
+ *
+ * 2. **横移返回手势**（[edgeBackGesture]）
+ *    Miuix 的 `NavSwipeDirection`，从屏幕任意位置横滑拖动当前页返回。
+ *
+ * 两者独立开关，但**同一个返回事件只能被一个 handler 消费**，
+ * 所以按 predictiveBack 二选一注册（见下）。
  *
  * `swipeDismiss` 只在**二级页**启用 —— 一级页内部是横向 pager，
  * 若在 Main 上也开 `LeftToRight`，手势会和 pager 抢同一个方向。
@@ -156,9 +183,28 @@ class MainActivity : ComponentActivity() {
 private fun OmniRoot(
     blurEnabled: Boolean,
     edgeBackGesture: Boolean,
+    predictiveBack: Boolean,
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val systemCornerRadius = rememberNavSystemCornerRadius()
+    val canGoBack = backStack.size > 1
+    val onBack: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
+
+    // ---- 返回事件分发 ----
+    //
+    // 预测性返回开着时用 NavigationBackHandler：它会把手势进度通过
+    // NavigationEventState 暴露给 NavDisplay，于是拖动时能看到目标页预览。
+    // 关掉时它完全不参与事件分发（isBackEnabled = false），
+    // 由下面的 BackHandler 兜底，否则系统返回键会直接退出应用。
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = predictiveBack && canGoBack,
+        onBackCompleted = onBack,
+    )
+    BackHandler(
+        enabled = !predictiveBack && canGoBack,
+        onBack = onBack,
+    )
 
     val secondarySwipe = if (edgeBackGesture) {
         NavSwipeDirection.LeftToRight
@@ -168,7 +214,7 @@ private fun OmniRoot(
 
     NavDisplay(
         backStack = backStack,
-        onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
+        onBack = onBack,
         transition = NavTransitions.MiuixDefault,
         effects = NavDisplayEffects(
             enableCornerClip = true,
@@ -181,7 +227,7 @@ private fun OmniRoot(
                 blurEnabled = blurEnabled,
                 onOpenTheme = { backStack.add(Route.ThemeSettings) },
                 onOpenAbout = { backStack.add(Route.About) },
-                onOpenDownloadSettings = { backStack.add(Route.DownloadSettings) },
+                onOpenDefaultContent = { backStack.add(Route.DefaultContent) },
                 onOpenConvertSettings = { backStack.add(Route.ConvertSettings) },
                 onOpenBackgroundSettings = { backStack.add(Route.BackgroundSettings) },
                 onOpenLicenses = { backStack.add(Route.Licenses) },
@@ -200,8 +246,8 @@ private fun OmniRoot(
             )
         }
 
-        entry<Route.DownloadSettings>(swipeDismiss = secondarySwipe) {
-            DownloadSettingsScreen(onBack = { backStack.removeLastOrNull() })
+        entry<Route.DefaultContent>(swipeDismiss = secondarySwipe) {
+            DefaultContentScreen(onBack = { backStack.removeLastOrNull() })
         }
 
         entry<Route.ConvertSettings>(swipeDismiss = secondarySwipe) {

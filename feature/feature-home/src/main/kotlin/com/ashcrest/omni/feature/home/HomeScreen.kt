@@ -1,9 +1,6 @@
 package com.ashcrest.omni.feature.home
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,26 +13,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.text.Formats
@@ -47,21 +42,26 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.ui.state.ToggleableState
 
 /**
  * 首页：粘贴链接 → 解析 → 内联展示结果 → 下载。
@@ -72,11 +72,20 @@ import androidx.compose.ui.state.ToggleableState
  * 且返回时输入框已清空。内联展示在同一屏完成全部操作，
  * 少一次导航、少一次心智切换。
  *
+ * ## 玻璃采样链（Miuix 规范）
+ *
+ * 1. `backdrop = rememberLayerBackdrop(backgroundColor = surface)`
+ * 2. 内容列表用 `Modifier.layerBackdrop(backdrop)` 记录
+ * 3. `GlassTopAppBar` 在 `Scaffold.topBar` 里，天然位于记录层之外
+ *
+ * 采样层必须自带不透明底色，否则玻璃采样到透明，模糊会变成黑色涂抹块。
+ *
  * ## 布局要点
  *
- * - 输入区是一张 `Card`，三个按钮（清空 / 粘贴 / 解析）在卡片底部
- * - 结果列表用 `LazyColumn`，`contentPadding` 承载底栏留白
- * - 卡片水平 `12.dp`、组间底部 `12.dp`（Miuix 规范）
+ * - 卡片水平 `12.dp`、组间底部 `12.dp`（`GroupGutter`）
+ * - 分区标题用 `SmallTitle`，**紧邻** `Card` 之前，中间不加 `Spacer`
+ * - 清晰度/内容勾选全部用 Miuix 的 `RadioButtonPreference` / `CheckboxPreference`，
+ *   不再自绘行
  */
 @Composable
 fun HomeScreen(
@@ -88,7 +97,8 @@ fun HomeScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
 
-    val scrollBehavior = top.yukonga.miuix.kmp.basic.MiuixScrollBehavior()
+    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    val scrollBehavior = MiuixScrollBehavior()
 
     // 自动读取剪贴板：仅在用户主动进入首页且应用处于前台时读一次。
     // 默认关闭（需用户在设置里显式开启），符合「安全访问控件」的最小权限原则。
@@ -100,18 +110,31 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            TopAppBar(
+            GlassTopAppBar(
                 title = "Omni",
+                backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
+                actions = {
+                    // 右上角：悬浮圆形玻璃按钮 → 下载任务中心（不再显示文字）
+                    GlassIconButton(onClick = onNavigateToDownloads) {
+                        Icon(
+                            imageVector = remember { MiuixIcons.Symbol.Download.toImageVector() },
+                            contentDescription = "查看下载任务",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                },
             )
         },
     ) { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                // 记录内容层供玻璃顶栏采样；必须排在内容绘制之前
+                .layerBackdrop(backdrop)
                 .scrollEndHaptic()
                 .overScrollVertical()
-                .nestedScrollTopBar(scrollBehavior),
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 top = innerPadding.calculateTopPadding(),
                 bottom = contentPadding.calculateBottomPadding(),
@@ -156,7 +179,7 @@ fun HomeScreen(
                 }
 
                 items(state.results, key = { it.media.workId }) { item ->
-                    ResultCard(
+                    ResultSection(
                         item = item,
                         onSelectVariant = { variantId ->
                             viewModel.selectVariant(item.media.workId, variantId)
@@ -172,7 +195,6 @@ fun HomeScreen(
                     DownloadAllButton(
                         count = state.results.sumOf { it.downloadCount },
                         onDownload = viewModel::downloadAll,
-                        onOpenDownloads = onNavigateToDownloads,
                     )
                 }
             }
@@ -237,7 +259,7 @@ private fun InputCard(
                 modifier = Modifier.fillMaxWidth(),
                 label = "链接",
                 useLabelAsPlaceholder = true,
-                lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.MultiLine(
+                lineLimits = TextFieldLineLimits.MultiLine(
                     minHeightInLines = 2,
                     maxHeightInLines = 4,
                 ),
@@ -345,9 +367,15 @@ private fun LoadingCard() {
     }
 }
 
-/** 单个作品的解析结果卡片 */
+/**
+ * 单个作品的完整结果区。
+ *
+ * 拆成「信息卡 / 清晰度卡 / 内容卡」三张卡 + 各自的分区标题：
+ * 一张卡里塞三种交互（选择、勾选、提交）会让点击热区互相打架，
+ * 也让「本次下载内容」的勾选项失去独立的分组语义。
+ */
 @Composable
-private fun ResultCard(
+private fun ResultSection(
     item: HomeViewModel.ResultItem,
     onSelectVariant: (String) -> Unit,
     onToggleContent: (MediaType) -> Unit,
@@ -355,273 +383,157 @@ private fun ResultCard(
 ) {
     val media = item.media
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GroupGutter)
-            .padding(bottom = GroupGutter),
-        cornerRadius = CardDefaults.CornerRadius,
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            // 封面 + 标题
-            Row {
-                MediaThumbnail(
-                    url = media.cover,
-                    size = 64.dp,
-                    cornerRadius = 10.dp,
-                    contentDescription = media.title,
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = media.title.ifBlank { "无标题" },
-                        style = MiuixTheme.textStyles.headline2,
-                        maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // ---- 信息卡 ----
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = GroupGutter)
+                .padding(bottom = GroupGutter),
+            cornerRadius = CardDefaults.CornerRadius,
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row {
+                    MediaThumbnail(
+                        url = media.cover,
+                        size = 64.dp,
+                        cornerRadius = 10.dp,
+                        contentDescription = media.title,
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CompactTag(text = media.platform.label)
-                        if (media.type != MediaType.UNKNOWN) {
-                            CompactTag(text = media.type.label)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = media.title.ifBlank { "无标题" },
+                            style = MiuixTheme.textStyles.headline2,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CompactTag(text = media.platform.label)
+                            if (media.type != MediaType.UNKNOWN) {
+                                CompactTag(text = media.type.label)
+                            }
+                        }
+                        if (media.author.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = media.author,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
-                    if (media.author.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = media.author,
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
+                }
+
+                // 元信息用徽标承载，避免自绘的「标签 + 数值」两行文本块
+                val meta = buildList {
+                    if (media.durationMs > 0) add("时长 ${Formats.duration(media.durationMs)}")
+                    if (media.images.isNotEmpty()) add("图片 ${media.images.size} 张")
+                    if (media.quality.isNotBlank()) add("画质 ${media.quality}")
+                }
+                if (meta.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        meta.forEach { CompactTag(text = it) }
                     }
                 }
-            }
 
-            // 元信息
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (media.durationMs > 0) {
-                    MetaText("时长", Formats.duration(media.durationMs))
+                if (media.note.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = media.note,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
                 }
-                if (media.images.isNotEmpty()) {
-                    MetaText("图片", "${media.images.size} 张")
-                }
-                if (media.quality.isNotBlank()) {
-                    MetaText("画质", media.quality)
-                }
-            }
 
-            // 清晰度选择
-            if (media.variants.size > 1) {
                 Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "选择清晰度",
-                    style = MiuixTheme.textStyles.subtitle,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    media.variants.forEach { variant ->
-                        VariantRow(
-                            label = variant.label,
-                            detail = variant.detail,
-                            selected = variant.id == item.selectedVariantId,
-                            onClick = { onSelectVariant(variant.id) },
-                        )
-                    }
+                Button(
+                    onClick = onDownload,
+                    enabled = item.downloadCount > 0,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = if (item.downloadCount > 0) {
+                            "下载（${item.downloadCount} 个文件）"
+                        } else {
+                            "请勾选下载内容"
+                        },
+                        style = MiuixTheme.textStyles.button,
+                    )
                 }
             }
+        }
 
-            // 内容勾选
-            if (item.availableKinds.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "本次下载内容",
-                    style = MiuixTheme.textStyles.subtitle,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(8.dp))
+        // ---- 清晰度（RadioButtonPreference 自带选中态与右侧圆点）----
+        if (media.variants.size > 1) {
+            SmallTitle(text = "选择清晰度")
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = GroupGutter)
+                    .padding(bottom = GroupGutter),
+                cornerRadius = CardDefaults.CornerRadius,
+            ) {
+                media.variants.forEach { variant ->
+                    RadioButtonPreference(
+                        title = variant.label,
+                        summary = variant.detail.takeIf { it.isNotBlank() },
+                        selected = variant.id == item.selectedVariantId,
+                        onClick = { onSelectVariant(variant.id) },
+                    )
+                }
+            }
+        }
 
-                ContentToggle(
-                    label = "视频",
-                    hint = item.selectedVariant?.label.orEmpty(),
-                    checked = item.wantsVideo,
-                    enabled = MediaType.VIDEO in item.availableKinds,
-                    onClick = { onToggleContent(MediaType.VIDEO) },
-                )
+        // ---- 本次下载内容（CheckboxPreference 自带勾选控件）----
+        if (item.availableKinds.isNotEmpty()) {
+            SmallTitle(text = "本次下载内容")
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = GroupGutter)
+                    .padding(bottom = GroupGutter),
+                cornerRadius = CardDefaults.CornerRadius,
+            ) {
+                if (MediaType.VIDEO in item.availableKinds) {
+                    CheckboxPreference(
+                        title = "视频",
+                        summary = item.selectedVariant?.label.orEmpty().takeIf { it.isNotBlank() },
+                        checked = item.wantsVideo,
+                        onCheckedChange = { onToggleContent(MediaType.VIDEO) },
+                    )
+                }
                 if (MediaType.IMAGE in item.availableKinds) {
-                    ContentToggle(
-                        label = "图片",
-                        hint = "${media.images.size} 张",
+                    CheckboxPreference(
+                        title = "图片",
+                        summary = "${media.images.size} 张",
                         checked = item.wantsImage,
-                        enabled = true,
-                        onClick = { onToggleContent(MediaType.IMAGE) },
+                        onCheckedChange = { onToggleContent(MediaType.IMAGE) },
                     )
                 }
                 if (MediaType.LIVE in item.availableKinds) {
-                    ContentToggle(
-                        label = "实况动图",
-                        hint = "${media.liveVideos.count { it.isNotBlank() }} 个",
+                    CheckboxPreference(
+                        title = "实况动图",
+                        summary = "${media.liveVideos.count { it.isNotBlank() }} 个",
                         checked = item.wantsLive,
-                        enabled = true,
-                        onClick = { onToggleContent(MediaType.LIVE) },
+                        onCheckedChange = { onToggleContent(MediaType.LIVE) },
                     )
                 }
                 if (MediaType.AUDIO in item.availableKinds) {
-                    ContentToggle(
-                        label = "音频",
-                        hint = "背景音乐 / 独立音轨",
+                    CheckboxPreference(
+                        title = "音频",
+                        summary = "背景音乐 / 独立音轨",
                         checked = item.wantsAudio,
-                        enabled = true,
-                        onClick = { onToggleContent(MediaType.AUDIO) },
+                        onCheckedChange = { onToggleContent(MediaType.AUDIO) },
                     )
                 }
             }
-
-            // 提示
-            if (media.note.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = media.note,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-
-            // 下载按钮
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onDownload,
-                enabled = item.downloadCount > 0,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = if (item.downloadCount > 0) {
-                        "下载（${item.downloadCount} 个文件）"
-                    } else {
-                        "请勾选下载内容"
-                    },
-                    style = MiuixTheme.textStyles.button,
-                )
-            }
         }
-    }
-}
-
-/** 清晰度行 */
-@Composable
-private fun VariantRow(
-    label: String,
-    detail: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(
-                if (selected) {
-                    MiuixTheme.colorScheme.tertiaryContainer
-                } else {
-                    MiuixTheme.colorScheme.surfaceContainer
-                },
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .clickableNoRipple(onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.body1,
-                color = if (selected) {
-                    MiuixTheme.colorScheme.onTertiaryContainer
-                } else {
-                    MiuixTheme.colorScheme.onSurfaceContainer
-                },
-            )
-            if (detail.isNotBlank()) {
-                Text(
-                    text = detail,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(MiuixTheme.colorScheme.primary),
-            )
-        }
-    }
-}
-
-/** 内容勾选行 */
-@Composable
-private fun ContentToggle(
-    label: String,
-    hint: String,
-    checked: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-            .clickableNoRipple(enabled = enabled, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(
-            state = ToggleableState(checked),
-            onClick = if (enabled) onClick else null,
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.body1,
-                color = if (enabled) {
-                    MiuixTheme.colorScheme.onSurfaceContainer
-                } else {
-                    MiuixTheme.colorScheme.disabledOnSurface
-                },
-            )
-            if (hint.isNotBlank()) {
-                Text(
-                    text = hint,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-        }
-    }
-}
-
-/** 元信息小项 */
-@Composable
-private fun MetaText(label: String, value: String) {
-    Column {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        Text(
-            text = value,
-            style = MiuixTheme.textStyles.body2,
-        )
     }
 }
 
@@ -630,52 +542,19 @@ private fun MetaText(label: String, value: String) {
 private fun DownloadAllButton(
     count: Int,
     onDownload: () -> Unit,
-    onOpenDownloads: () -> Unit,
 ) {
-    Column(
+    Button(
+        onClick = onDownload,
+        enabled = count > 0,
+        colors = ButtonDefaults.buttonColorsPrimary(),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GroupGutter)
             .padding(bottom = GroupGutter),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Button(
-            onClick = onDownload,
-            enabled = count > 0,
-            colors = ButtonDefaults.buttonColorsPrimary(),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                text = if (count > 0) "全部下载（$count 个文件）" else "请先勾选内容",
-                style = MiuixTheme.textStyles.button,
-            )
-        }
-        TextButton(
-            text = "查看下载任务",
-            onClick = onOpenDownloads,
-            modifier = Modifier.fillMaxWidth(),
+        Text(
+            text = if (count > 0) "全部下载（$count 个文件）" else "请先勾选内容",
+            style = MiuixTheme.textStyles.button,
         )
     }
 }
-
-// ---------------------------------------------------------------- 小工具
-
-/** 无涟漪点击（Miuix 的按压反馈由组件自己管，这里用最小实现避免双重反馈） */
-private fun Modifier.clickableNoRipple(
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-): Modifier = this.then(
-    Modifier.clickable(
-        enabled = enabled,
-        indication = null,
-        interactionSource = null,
-        onClick = onClick,
-    ),
-)
-
-/** 顶栏 nested scroll 连接（滚动时折叠大标题） */
-private fun Modifier.nestedScrollTopBar(
-    scrollBehavior: top.yukonga.miuix.kmp.basic.ScrollBehavior,
-): Modifier = this.then(
-    Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-)

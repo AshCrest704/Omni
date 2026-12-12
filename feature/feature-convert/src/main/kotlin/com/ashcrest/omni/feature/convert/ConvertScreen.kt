@@ -15,7 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -25,22 +25,32 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.converter.FormatKind
+import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -51,14 +61,20 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * ## 布局
  *
  * 1. 源文件选择卡片（SAF 文件选择器）
- * 2. 目标格式选择（只列当前引擎支持的目标）
+ * 2. 目标格式选择（**只列当前源文件真正能转到的目标**）
  * 3. 转换按钮
  * 4. 转换任务列表
  *
+ * ## 格式识别（核心行为）
+ *
+ * 过滤逻辑全部收敛到 [ConvertViewModel.targetsFor]：
+ * 大类必须匹配 + 视频源额外允许提取音轨 + 排除自我转换。
+ * 因此上传 mp4 **绝不会**看到 PDF，上传 jpg 只会看到 JPG/PNG/WebP/PDF。
+ *
  * ## 能力说明必须显式呈现
  *
- * 本项目不打包 ffmpeg，转换能力有明确边界。
- * 页面上必须如实说明「视频只能换容器、不能转 GIF」，
+ * 本项目不打包 GPL 版 FFmpeg，转换能力有明确边界。
+ * 页面上必须如实说明「视频只能换容器 / 走硬件编码」，
  * 否则用户会认为功能残缺而不是技术取舍。
  */
 @Composable
@@ -70,6 +86,8 @@ fun ConvertScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
 
     val picker = rememberLauncherForActivityResult(
@@ -91,14 +109,19 @@ fun ConvertScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            TopAppBar(
+            GlassTopAppBar(
                 title = "转格式",
+                backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 actions = {
-                    TextButton(
-                        text = "设置",
-                        onClick = onOpenSettings,
-                    )
+                    // 右上角：悬浮圆形玻璃按钮 → 转换设置（不再显示「设置」文字）
+                    GlassIconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = remember { MiuixIcons.Symbol.Settings.toImageVector() },
+                            contentDescription = "转换设置",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
                 },
             )
         },
@@ -106,6 +129,7 @@ fun ConvertScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .layerBackdrop(backdrop)
                 .scrollEndHaptic()
                 .overScrollVertical()
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -123,10 +147,29 @@ fun ConvertScreen(
                 )
             }
 
+            // ---- 输出位置（只做展示，实际值来自设置）----
+            item(key = "output") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = GroupGutter)
+                        .padding(bottom = GroupGutter),
+                    cornerRadius = CardDefaults.CornerRadius,
+                ) {
+                    BasicComponent(
+                        title = "输出位置",
+                        summary = state.outputPathLabel,
+                    )
+                }
+            }
+
             // ---- 目标格式 ----
             if (state.availableTargets.isNotEmpty()) {
+                item(key = "targets_title") {
+                    SmallTitle(text = "目标格式（${state.availableTargets.size}）")
+                }
+
                 item(key = "targets") {
-                    SmallTitle(text = "目标格式")
                     TargetCard(
                         targets = state.availableTargets,
                         selected = state.selectedTarget,
@@ -147,6 +190,23 @@ fun ConvertScreen(
                         Text(
                             text = "开始转换",
                             style = MiuixTheme.textStyles.button,
+                        )
+                    }
+                }
+            } else if (state.source != null) {
+                // 选了文件但一个目标都没有：如实告知，不给空列表
+                item(key = "no_target") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = GroupGutter)
+                            .padding(bottom = GroupGutter),
+                        cornerRadius = CardDefaults.CornerRadius,
+                    ) {
+                        BasicComponent(
+                            title = "暂无可转换的目标格式",
+                            summary = "该文件类型（${state.source?.kind?.safeLabel}）" +
+                                "当前没有可用的输出格式",
                         )
                     }
                 }
@@ -242,12 +302,17 @@ private fun SourceCard(
     }
 }
 
-/** 目标格式卡片 */
+/**
+ * 目标格式卡片。
+ *
+ * 每行用 `RadioButtonPreference`：选中态、右侧圆点、点击反馈全部由 Miuix 提供，
+ * 不再自绘「文字 + 已选/选择按钮」的行。
+ */
 @Composable
 private fun TargetCard(
-    targets: List<com.ashcrest.omni.core.converter.TargetFormat>,
-    selected: com.ashcrest.omni.core.converter.TargetFormat?,
-    onSelect: (com.ashcrest.omni.core.converter.TargetFormat) -> Unit,
+    targets: List<TargetFormat>,
+    selected: TargetFormat?,
+    onSelect: (TargetFormat) -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -256,54 +321,23 @@ private fun TargetCard(
             .padding(bottom = GroupGutter),
         cornerRadius = CardDefaults.CornerRadius,
     ) {
-        Column(modifier = Modifier.padding(8.dp)) {
-            targets.forEach { target ->
-                val isSelected = target == selected
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp)
-                        .then(
-                            if (isSelected) {
-                                Modifier
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = target.label,
-                            style = MiuixTheme.textStyles.body1,
-                            color = if (isSelected) {
-                                MiuixTheme.colorScheme.primary
-                            } else {
-                                MiuixTheme.colorScheme.onSurfaceContainer
-                            },
-                        )
-                        Text(
-                            text = target.engine.label,
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    TextButton(
-                        text = if (isSelected) "已选" else "选择",
-                        onClick = { onSelect(target) },
-                        colors = if (isSelected) {
-                            ButtonDefaults.textButtonColorsPrimary()
-                        } else {
-                            ButtonDefaults.textButtonColors()
-                        },
-                    )
-                }
-            }
+        targets.forEach { target ->
+            RadioButtonPreference(
+                title = target.label,
+                summary = target.engine.label,
+                selected = target == selected,
+                onClick = { onSelect(target) },
+            )
         }
     }
 }
 
-/** 能力说明卡片 */
+/**
+ * 能力说明卡片。
+ *
+ * 用 `BasicComponent` 承载每条「能力 → 说明」，
+ * 不再自绘 `CapabilityLine`（标题 + 说明的两段文本块）。
+ */
 @Composable
 private fun CapabilityCard() {
     Card(
@@ -313,41 +347,26 @@ private fun CapabilityCard() {
             .padding(bottom = GroupGutter),
         cornerRadius = CardDefaults.CornerRadius,
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            CapabilityLine("容器重封装", "MP4 / MKV / TS 互转、提取音轨，不重编码，秒级完成且画质无损")
-            Spacer(Modifier.height(8.dp))
-            CapabilityLine("全格式转码", "MP4 / MKV / MOV / WebM / TS / GIF / 动态 WebP，由 FFmpeg 驱动")
-            Spacer(Modifier.height(8.dp))
-            CapabilityLine(
-                "音频转换",
-                "MP3 / M4A / AAC / FLAC / WAV / OGG / OPUS 互转",
-            )
-            Spacer(Modifier.height(8.dp))
-            CapabilityLine("图片处理", "JPG / PNG / WebP 互转，支持缩放与透明通道处理")
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = "转换引擎：FFmpeg 8.1.9（LGPL-3.0）+ Android 硬件编解码。" +
-                    "H.264/H.265 编码走设备硬件路径，速度约为软件编码的 5~20 倍。",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun CapabilityLine(title: String, detail: String) {
-    Column {
-        Text(
-            text = title,
-            style = MiuixTheme.textStyles.subtitle,
+        BasicComponent(
+            title = "容器重封装",
+            summary = "MP4 / MKV / TS 互转、提取音轨，不重编码，秒级完成且画质无损",
         )
-        Text(
-            text = detail,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        BasicComponent(
+            title = "全格式转码",
+            summary = "MP4 / MKV / MOV / WebM / TS / GIF / 动态 WebP，由 FFmpeg 驱动",
+        )
+        BasicComponent(
+            title = "音频转换",
+            summary = "MP3 / M4A / AAC / FLAC / WAV / OGG / OPUS 互转",
+        )
+        BasicComponent(
+            title = "图片处理",
+            summary = "JPG / PNG / WebP 互转，支持缩放与透明通道处理",
+        )
+        BasicComponent(
+            title = "引擎",
+            summary = "FFmpeg（LGPL-3.0）+ Android 硬件编解码。" +
+                "H.264/H.265 编码走设备硬件路径，速度约为软件编码的 5~20 倍。",
         )
     }
 }
@@ -355,7 +374,7 @@ private fun CapabilityLine(title: String, detail: String) {
 /** 转换任务卡片 */
 @Composable
 private fun ConvertTaskCard(
-    task: com.ashcrest.omni.core.database.ConvertTaskEntity,
+    task: ConvertTaskEntity,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -416,3 +435,7 @@ private fun ConvertTaskCard(
         }
     }
 }
+
+/** 源类型标签兜底：UNKNOWN 时也要能显示 */
+private val FormatKind.safeLabel: String
+    get() = if (this == FormatKind.UNKNOWN) "未知类型" else label

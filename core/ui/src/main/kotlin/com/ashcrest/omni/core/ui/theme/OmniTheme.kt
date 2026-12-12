@@ -95,7 +95,14 @@ enum class PaletteStyleOption(val storage: String, val label: String) {
 @Composable
 fun OmniTheme(
     mode: OmniThemeMode = OmniThemeMode.SYSTEM,
-    dynamicColor: Boolean = true,
+    /**
+     * Monet 动态取色。
+     *
+     * **默认 false**：动态配色由壁纸决定，用户无法预期；
+     * 且部分 OEM 的取色会把强调色拉到极低饱和，导致主按钮对比不足。
+     * 静态配色观感稳定，与 HyperOS 一致。
+     */
+    dynamicColor: Boolean = false,
     accentIndex: Int = 0,
     paletteStyle: String = "TonalSpot",
     colorSpec: String = "Spec2025",
