@@ -67,6 +67,23 @@ $env:JAVA_HOME = "D:\Android\DevelopmentEnvironment\jdk\25"
 
 **不支持**：AV1 编码（`libaom` 编码极慢，实际不可用）。
 
+### 落盘位置
+
+| 产物 | 实际路径 | UI 展示 |
+|---|---|---|
+| 下载 | `/storage/emulated/0/Omni/Download/` | `/Omni/Download` |
+| 转换 | `/storage/emulated/0/Omni/格式转换/` | `/Omni/格式转换` |
+
+两处都可在设置里改成自定义 SAF 目录。展示时省略 `/storage/emulated/0/` 前缀。
+
+### 智能调度
+
+「智能」模式不是写死的常数，按网络与文件动态决策：
+
+- **并发**：高速网络 4 / Wi-Fi 3 / 5G 2 / 4G 1；大量小文件上调，少量超大文件下调
+- **分片**：min(网络建议上限, 文件大小档位)；8 MiB 以下不分片
+- 每次调度重新探测网络，避免中途切到移动网络后仍按 Wi-Fi 并发猛拉
+
 ---
 
 ## 界面
@@ -91,7 +108,7 @@ $env:JAVA_HOME = "D:\Android\DevelopmentEnvironment\jdk\25"
 | Kotlin | 2.5.0 |
 | KSP | 2.3.15 |
 | Hilt | 2.61 |
-| Miuix | 0.9.5-rc05 |
+| Miuix | 0.9.5-rc06 |
 
 > **注意**：Kotlin 2.5.0 下必须显式把 `kotlin-metadata-jvm` 提升到 2.5.0，
 > 否则 Hilt 会抛 `Provided Metadata instance has version 2.5.0,
