@@ -9,6 +9,7 @@
 | v1.0 | 2026-12-12 | 项目建立：15 平台解析器、可续传下载引擎、三引擎转换器、Miuix Glass UI 全量落地。99 个单元测试全绿；release APK 1.77 MB |
 | v1.1 | 2026-12-12 | 打包 FFmpeg（LGPL-3.0）；修复启动闪退（manifest 类名）；Kotlin 升至 2.5.0 并解决 Hilt 元数据冲突。release APK 19.07 MB |
 | v2.0 | 2026-12-12 | 全面转向 Miuix Glass：所有顶栏改 `GlassTopAppBar`、功能按钮改 `GlassIconButton`、下载页改 `GlassSegmentedTabRow`、设置下拉改 `GlassDropdownPopup`；新增 iOS 液态玻璃底栏；主题默认关闭 Monet 并加配图选择；转换页按源类型过滤目标格式；抖音新增 WebView 注入兜底。148 个单元测试全绿 |
+| v2.1 | 2026-12-13 | Miuix 升级 rc06；顶栏开启渐进模糊；悬浮玻璃按钮常驻；底栏图标加大加粗；主题页拆分「界面/导航」、跟随系统也有配图选中框、加纯黑背景、Monet 扩展项带动画；下载页切换加过渡动画；清晰度改下拉；下拉补触感；并发加「无限制」、分片加 16，智能模式改为按网络与文件大小动态决策；下载与转换统一落到 `Omni/` 下 |
 
 ### 验收状态（实测，v2.0）
 
@@ -79,6 +80,21 @@
 | Kotlin | 2.5.0 |
 | KSP | 2.3.15（当前最新，无 2.5.0 对应版本） |
 | Hilt | 2.61 |
+| Miuix | 0.9.5-rc06 |
+
+### 0.0 Miuix rc05 → rc06 升级要点
+
+已升级到 `0.9.5-rc06`（commit `5c732e1181e5d7d1d19b36fcd1c93fdc6cc5014e`）。
+本项目受影响的只有两处，均已确认无碍：
+
+1. **`rememberLayerBackdrop` 移除 `onDraw` 参数** —— 本项目从未使用该参数，
+   全部走 `backgroundColor = MiuixTheme.colorScheme.surface`，无需改动。
+2. **`NavigationBarDefaults.ItemHeight` 64.dp → 56.dp** —— 本项目未硬编码该项高度，
+   底栏高度由组件自身决定，自动跟随。
+
+另有一项**收益**：rc06 的 `LayerBackdrop` 新增了祖先捕获检测与自采样保护
+（`BackdropCaptureObserver` + `activeBackdropRecordings`），
+会自动跳过自身采样并打印一次性诊断警告 —— 正好治「玻璃层采样到自己」的常见错误。
 
 ### 0.1 四条必须知道的工具链约束
 
@@ -272,13 +288,69 @@ CDN 在签名过期或风控时**不返回错误码**，而是返回 200 + 一�
 | `MediaStore.Images` | `DCIM/`、`Pictures/` |
 | `MediaStore.Video` | `DCIM/`、`Movies/`、`Video/` |
 | `MediaStore.Audio` | `Music/`、`Audio/`、`Podcasts/`、`Ringtones/` |
-| `MediaStore.Downloads` | `Download/`（**接受任意 MIME**） |
+| `MediaStore.Downloads` | 任意非受保护目录（**接受任意 MIME**） |
 
 往 Images 写 `RELATIVE_PATH = Download/xxx` 会崩：
 `IllegalArgumentException: Primary directory Download not allowed`。
 
+#### 路径约定（`OmniPaths`）
+
+| 产物 | `RELATIVE_PATH` | 实际落点 | UI 展示 |
+|---|---|---|---|
+| 下载 | `Omni/Download` | `/storage/emulated/0/Omni/Download/` | `/Omni/Download` |
+| 转换 | `Omni/格式转换` | `/storage/emulated/0/Omni/格式转换/` | `/Omni/格式转换` |
+
+关键点：`RELATIVE_PATH` 相对**存储卷根**，不是相对集合默认目录。
+所以写 `Omni/Download` 就落到 `/storage/emulated/0/Omni/Download/`，
+**不需要**加 `Download/` 前缀（加了会变成 `Download/Omni/Download`）。
+
+展示时统一用 `OmniPaths.displayPath()` 折叠掉 `/storage/emulated/0/` 前缀 ——
+这个前缀恒长 19 字符，对用户没有信息量。
+
+自定义目录走 SAF，`treeUriToDisplayPath()` 把
+`primary:Omni/Download` 解析成 `/Omni/Download`。
+
+两条路都保留 ROM 兼容回退：主路径 insert 被 MediaProvider 拒绝时
+自动降级到 `Download/Omni/...`，保证不因一次 insert 失败丢掉产物。
+降级只影响落盘位置，UI 文案恒按主路径展示。
+
 **已知代价**：落在 Downloads 的图片/视频**不会出现在系统相册**。
-这是「全部放 Download」的必然结果，不是 bug。
+这是「全部放 Omni 目录」的必然结果，不是 bug。
+
+### 4.4.1 智能调度（并发与分片）
+
+`0`（智能）不再是写死的常数，而是按三个维度动态决策（`SmartScheduling`）：
+
+**并发数** = 网络特征基线 ± 文件大小修正，再受任务数上限约束
+
+| 网络 | 基线 | 说明 |
+|---|---|---|
+| 高速网络（以太网/Wi-Fi 6+） | 4 | 带宽充裕 |
+| Wi-Fi | 3 | |
+| 5G | 2 | 运营商 QoS 对多连接更严 |
+| 4G 及以下 | 1 | 并发收益低，易触发限速 |
+| 按流量计费 | 1 | |
+| 未知 | 2 | 保守取值 |
+
+修正项：
+- 平均文件 < 4 MiB → +2（等待时间可重叠，并发更划算）
+- 平均文件 > 512 MiB → −1（受单流带宽限制，提高并发反而每个流都变慢）
+- 待下载 ≤ 2 个任务 → 上限 2（开满没意义）
+
+**分片数** = min(网络建议上限, 文件大小档位)，且 `supportsRange=false` 或计量网络时固定 1
+
+| 文件大小 | 分片因子 |
+|---|---|
+| < 8 MiB | 1（分片得不偿失） |
+| 8–64 MiB | 2 |
+| 64–512 MiB | 4 |
+| ≥ 512 MiB | 8 |
+
+分片收益随数量**递减**：4 片约拿到 80% 理论收益，8 片约 90%，
+16 片之后基本被建连与乱序重传吃掉。
+
+**每次调度都重新探测网络**：用户可能中途从 Wi-Fi 切到移动网络，
+若沿用启动时的并发数会瞬间吃掉几百 MB 流量。
 
 ### 4.5 实况内容产出三份
 
@@ -298,7 +370,6 @@ CDN 在签名过期或风控时**不返回错误码**，而是返回 200 + 一�
 若一张图产出三份再处理下一张，用户会看到图片和动图交错出现。
 
 ### 4.7 常态化持久化（金标联盟适配的真正底座）
-
 每 5 秒把进行中任务的进度写一次 Room。
 
 金标联盟「公平运行内存」的适配核心**不在「收到广播再处理」**，

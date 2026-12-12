@@ -31,7 +31,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *
  * ## 背景采样链（关键）
  *
- * 1. 内部创建 `backdrop = rememberLayerBackdrop()`
+ * 1. 内部创建 `backdrop = rememberLayerBackdrop(backgroundColor = surface)`
  * 2. 内容层用 `layerBackdrop(backdrop)` 记录，且**必须同时画背景色**
  * 3. `GlassTopAppBar` 在外层采样这份 backdrop
  *
@@ -41,21 +41,25 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *
  * ## 顶栏玻璃按钮常驻
  *
- * `isContentScrolled` 只驱动标题折叠与渐进模糊带的强度，
+ * `isContentScrolled` 只驱动标题折叠与按钮材质进度，
  * **不用它门控 backdrop** —— 否则内容不足一屏时（`canScrollBackward` 恒 false）
  * 顶栏按钮会没有玻璃底，表现为「只有长列表才有玻璃」。
+ * 因此这里恒传 `isContentScrolled = true`。
  *
- * @param isContentScrolled 内容是否已偏离顶部；仅影响模糊带强度与标题折叠
+ * @param isContentScrolled 保留参数仅为兼容；当前恒按「常驻玻璃」处理，传什么都不影响材质
  * @param contentAlpha 整页内容透明度（0..1）；搜索展开时用它把舞台让给搜索层
  * @param navigationIcon 左侧按钮；`backdrop` 应传给内部的 GlassIconButton
  * @param actions 右侧按钮；同上
  */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun GlassPageScaffold(
     title: String,
     scrollBehavior: ScrollBehavior,
     modifier: Modifier = Modifier,
     blurEnabled: Boolean = true,
+    // 已废弃：玻璃按钮改为常驻后不再需要这个开关。
+    // 保留参数只为不破坏既有调用点签名，传任何值都不影响材质。
     isContentScrolled: Boolean = false,
     contentAlpha: () -> Float = { 1f },
     topBarContentModifier: Modifier = Modifier,
@@ -63,7 +67,9 @@ fun GlassPageScaffold(
     actions: @Composable RowScope.(backdrop: Backdrop?) -> Unit = { },
     content: @Composable (innerPadding: PaddingValues, backdrop: Backdrop?) -> Unit,
 ) {
-    val backdrop = rememberLayerBackdrop()
+    // 采样源自带不透明底色：单趟不透明填充，避免录制到透明层后玻璃采到黑块。
+    // 内容层同时画了 .background(surface)，两道保险。
+    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     // 玻璃材质常驻：只要有采样源就始终提供，
     // 保证无论列表长短，顶栏按钮都呈现玻璃采样而非纯色填充。
@@ -77,8 +83,11 @@ fun GlassPageScaffold(
             GlassTopAppBar(
                 title = title,
                 backdrop = sharedBackdrop,
-                isContentScrolled = isContentScrolled,
+                // 玻璃按钮常驻：isContentScrolled 只驱动按钮材质进度，不门控 backdrop。
+                // 传常量 true，内容不足一屏（无法真正滚动）时按钮也带玻璃底。
+                isContentScrolled = true,
                 scrollBehavior = scrollBehavior,
+                // 渐进式模糊：需要非空 backdrop + 运行时 shader 支持
                 progressiveBlur = blurEnabled,
                 contentModifier = topBarContentModifier,
                 navigationIcon = { navigationIcon(sharedBackdrop) },

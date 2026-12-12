@@ -392,7 +392,11 @@ fun IosLiquidGlassNavigationBar(
             ) {
                 BadgedBox(badge = { item.badge?.invoke() }) {
                     Icon(
-                        modifier = Modifier.size(if (showLabels) 22.dp else 24.dp),
+                        // 图标尺寸跟随 Miuix 版底栏一起放大（22/24 → 26/28）：
+                        // 22.dp 在高 DPI 屏上笔画过细，与「实色图标」的观感差距明显。
+                        // 这里必须写死尺寸（`Icon` 会优先用 modifier 的 size），
+                        // 因此 Miuix 版 navItems 里的 `defaultSize = 28.dp` 不会自动生效。
+                        modifier = Modifier.size(if (showLabels) 26.dp else 28.dp),
                         imageVector = item.icon,
                         // 显示 label 时图标为纯装饰（相邻 label 已描述该项），置 null 避免 TalkBack 重复朗读。
                         contentDescription = if (showLabels) null else (item.contentDescription ?: item.label),

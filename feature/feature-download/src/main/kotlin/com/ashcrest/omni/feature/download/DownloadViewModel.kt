@@ -55,12 +55,21 @@ class DownloadViewModel @Inject constructor(
         val tasks: List<TaskUi> = emptyList(),
         val filter: Filter = Filter.ALL,
     ) {
+        /**
+         * 按指定筛选条件取任务列表。
+         *
+         * 单独暴露方法而不是只留 [filtered]，是因为切 Tab 的过渡动画里
+         * 同一帧会同时渲染**旧筛选**与**新筛选**两份内容，
+         * 那时 `state.filter` 已经指向新值，拿不到旧列表。
+         */
+        fun tasksFor(filter: Filter): List<TaskUi> = when (filter) {
+            Filter.ALL -> tasks
+            Filter.ACTIVE -> tasks.filter { it.isActive }
+            Filter.DONE -> tasks.filter { !it.isActive }
+        }
+
         val filtered: List<TaskUi>
-            get() = when (filter) {
-                Filter.ALL -> tasks
-                Filter.ACTIVE -> tasks.filter { it.isActive }
-                Filter.DONE -> tasks.filter { !it.isActive }
-            }
+            get() = tasksFor(filter)
 
         val activeCount: Int get() = tasks.count { it.isActive }
         val totalSpeed: Long

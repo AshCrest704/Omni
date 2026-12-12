@@ -76,9 +76,16 @@ class SettingsRepository @Inject constructor(
 
     // ---- 下载 ----
 
-    suspend fun setConcurrency(value: Int) = put(Keys.CONCURRENCY, value.coerceIn(0, 6))
+    /**
+     * 任务并发：`0` = 智能，`-1` = 无限制，`>0` = 具体值。
+     *
+     * 下限放 -1 是给「无限制」留哨兵值 —— 旧的 `coerceIn(0, 6)` 会把它夹成 0，
+     * 用户在下拉里选「无限制」会静默退回智能模式。
+     */
+    suspend fun setConcurrency(value: Int) = put(Keys.CONCURRENCY, value.coerceIn(-1, 6))
 
-    suspend fun setThreadsPerFile(value: Int) = put(Keys.THREADS, value.coerceIn(0, 8))
+    /** 单文件分片：`0` = 智能，1..16 为具体分片数（与 ChunkPlanner.MAX_PARTS 一致） */
+    suspend fun setThreadsPerFile(value: Int) = put(Keys.THREADS, value.coerceIn(0, 16))
 
     suspend fun setPreferSystemDownloader(value: Boolean) = put(Keys.PREFER_SYSTEM, value)
 

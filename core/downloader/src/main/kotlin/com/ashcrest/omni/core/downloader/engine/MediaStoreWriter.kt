@@ -4,10 +4,10 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
+import com.ashcrest.omni.core.common.media.OmniPaths
 import com.ashcrest.omni.core.common.text.MediaNames
 import timber.log.Timber
 import java.io.File
@@ -76,6 +76,9 @@ class MediaStoreWriter(private val context: Context) {
      *
      * `IS_PENDING` 两段式：先置 1 写内容，写完置 0。
      * 这样其他应用在写入期间看不到半成品文件。
+     *
+     * 主路径被 ROM 拒绝时自动降级到 [OmniPaths.fallbackOf] 推导的回退路径，
+     * 保证不因一次 insert 失败让用户丢掉整个下载结果。
      */
     private fun writeToDownloads(
         temp: File,
@@ -83,12 +86,39 @@ class MediaStoreWriter(private val context: Context) {
         mimeType: String,
         relativeDir: String,
     ): Uri {
-        val dir = relativeDir.ifBlank { Environment.DIRECTORY_DOWNLOADS }
+        val primary = relativeDir.ifBlank { OmniPaths.DOWNLOAD_RELATIVE_DIR }
 
+        return runCatching {
+            insertIntoDownloads(temp, displayName, mimeType, primary)
+        }.getOrElse { primaryError ->
+            val fallback = OmniPaths.fallbackOf(primary)
+            Timber.w(
+                primaryError,
+                "主路径 %s 写入失败，降级到 %s",
+                primary,
+                fallback,
+            )
+            runCatching {
+                insertIntoDownloads(temp, displayName, mimeType, fallback)
+            }.getOrElse { fallbackError ->
+                // 两条路都失败才抛，并把原始错误挂上，便于定位是 ROM 限制还是磁盘问题
+                fallbackError.addSuppressed(primaryError)
+                throw fallbackError
+            }
+        }
+    }
+
+    /** 真正执行一次 MediaStore insert + 写入 */
+    private fun insertIntoDownloads(
+        temp: File,
+        displayName: String,
+        mimeType: String,
+        relativeDir: String,
+    ): Uri {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, dir)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
 
@@ -171,8 +201,8 @@ class MediaStoreWriter(private val context: Context) {
         }.getOrDefault(false)
     }
 
-    /** 默认下载目录的展示路径 */
-    fun defaultDirHint(): String = Environment.DIRECTORY_DOWNLOADS
+    /** 默认下载目录的展示路径（省略存储根前缀） */
+    fun defaultDirHint(): String = OmniPaths.DOWNLOAD_DISPLAY_PATH
 
     companion object {
         private const val DEFAULT_BUFFER = 128 * 1024

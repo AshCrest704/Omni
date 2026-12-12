@@ -1,15 +1,20 @@
 package com.ashcrest.omni.feature.settings
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ashcrest.omni.core.common.media.OmniPaths
 import com.ashcrest.omni.core.datastore.OmniSettings
-import com.ashcrest.omni.core.datastore.ThemeMode
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
+import timber.log.Timber
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -46,15 +51,39 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings = state.settings
+    val context = LocalContext.current
 
-    // 三个下拉行各自持有独立的锚点状态，互不干扰
+    // 四个下拉行各自持有独立的锚点状态，互不干扰
     val downloaderDropdown = rememberDropdownState()
     val concurrencyDropdown = rememberDropdownState()
     val threadsDropdown = rememberDropdownState()
+    val downloadLocationDropdown = rememberDropdownState()
 
     val downloaderItems = DOWNLOADER_ITEMS
     val concurrencyItems = CONCURRENCY_ITEMS
     val threadsItems = THREAD_ITEMS
+    val downloadLocationItems = DOWNLOAD_LOCATION_ITEMS
+
+    // 存储值 → 下拉下标（-1 / 0 这类语义值不能直接当 index 用）
+    val concurrencyIndex = CONCURRENCY_VALUES.indexOf(settings.concurrency).takeIf { it >= 0 } ?: 0
+    val threadsIndex = THREAD_VALUES.indexOf(settings.threadsPerFile).takeIf { it >= 0 } ?: 0
+    val downloadLocationIndex = if (settings.customDownloadTreeUri.isBlank()) 0 else 1
+
+    // SAF 目录选择：用户选完后持久化读写权限，否则进程重启后 uri 失效
+    val downloadTreePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }.onFailure { Timber.w(it, "下载目录持久化授权失败") }
+            viewModel.setCustomDownloadTreeUri(uri.toString())
+        }
+    }
 
     SettingsPage(
         title = "设置",
@@ -73,15 +102,30 @@ fun SettingsScreen(
                 state = concurrencyDropdown,
                 backdrop = backdrop,
                 items = concurrencyItems,
-                selectedIndex = settings.concurrency.coerceIn(0, 6),
-                onSelect = { index -> viewModel.setConcurrency(index) },
+                selectedIndex = concurrencyIndex,
+                onSelect = { index -> viewModel.setConcurrency(CONCURRENCY_VALUES[index]) },
             )
             DropdownPopup(
                 state = threadsDropdown,
                 backdrop = backdrop,
                 items = threadsItems,
-                selectedIndex = THREAD_VALUES.indexOf(settings.threadsPerFile).takeIf { it >= 0 } ?: 0,
+                selectedIndex = threadsIndex,
                 onSelect = { index -> viewModel.setThreads(THREAD_VALUES[index]) },
+            )
+            DropdownPopup(
+                state = downloadLocationDropdown,
+                backdrop = backdrop,
+                items = downloadLocationItems,
+                selectedIndex = downloadLocationIndex,
+                onSelect = { index ->
+                    if (index == 0) {
+                        // 默认：清掉自定义 uri，回到 Omni/Download
+                        viewModel.setCustomDownloadTreeUri("")
+                    } else {
+                        // 自定义：立即拉起 SAF 选择器，选完再落库
+                        downloadTreePicker.launch(null)
+                    }
+                },
             )
         },
     ) {
@@ -99,13 +143,23 @@ fun SettingsScreen(
                 )
                 DropdownSettingRow(
                     title = "任务并发",
-                    value = concurrencyItems[settings.concurrency.coerceIn(0, 6)],
+                    value = concurrencyItems[concurrencyIndex],
+                    summary = concurrencySummary(CONCURRENCY_VALUES[concurrencyIndex]),
                     state = concurrencyDropdown,
                 )
                 DropdownSettingRow(
                     title = "单文件分片",
-                    value = threadsItems[THREAD_VALUES.indexOf(settings.threadsPerFile).takeIf { it >= 0 } ?: 0],
+                    value = threadsItems[threadsIndex],
                     state = threadsDropdown,
+                )
+                DropdownSettingRow(
+                    title = "下载位置",
+                    value = downloadLocationItems[downloadLocationIndex],
+                    summary = OmniPaths.displayPath(
+                        treeUri = settings.customDownloadTreeUri,
+                        defaultDisplay = OmniPaths.DOWNLOAD_DISPLAY_PATH,
+                    ),
+                    state = downloadLocationDropdown,
                 )
                 ArrowPreference(
                     title = "转换设置",
@@ -158,16 +212,7 @@ fun SettingsScreen(
             SettingsGroup(title = "主题") {
                 ArrowPreference(
                     title = "主题设置",
-                    summary = buildString {
-                        append(
-                            when (settings.themeMode) {
-                                ThemeMode.SYSTEM -> "跟随系统"
-                                ThemeMode.LIGHT -> "浅色"
-                                ThemeMode.DARK -> "深色"
-                            },
-                        )
-                        if (settings.useMonet) append(" · Monet 动态色彩")
-                    },
+                    summary = "自定义更多主题选项",
                     onClick = onOpenTheme,
                 )
             }
@@ -257,14 +302,33 @@ fun DefaultContentScreen(
 
 // ---------------------------------------------------------------- 内部常量与小工具
 
-private val DOWNLOADER_ITEMS = listOf("自建下载器", "系统下载")
+private val DOWNLOADER_ITEMS = listOf("自建下载器", "系统下载器")
 
-/** 索引即并发数：0 = 智能，1..6 = 具体任务数 */
-private val CONCURRENCY_ITEMS = listOf("智能") + (1..6).map { it.toString() }
+/** 下载位置的两个选项：默认 / 自定义（自定义会拉起 SAF 目录选择器） */
+private val DOWNLOAD_LOCATION_ITEMS = listOf("默认", "自定义")
+
+/**
+ * 任务并发的落盘取值：`0` = 智能，`-1` = 无限制，`>0` = 具体任务数。
+ *
+ * 显示下标与落盘值**不再一一对应**（-1 排在 0 后面），
+ * 所以凡是把下标往回调的地方都必须过一遍 [CONCURRENCY_VALUES]。
+ */
+private val CONCURRENCY_VALUES = listOf(0, -1, 1, 2, 3, 4, 5, 6)
+private val CONCURRENCY_ITEMS = listOf("智能", "无限制") + CONCURRENCY_VALUES.drop(2).map { it.toString() }
 
 /** 分片的合法取值；下拉显示文案与落盘值一一对应 */
-private val THREAD_VALUES = listOf(0, 1, 2, 4, 6, 8)
+private val THREAD_VALUES = listOf(0, 1, 2, 4, 6, 8, 16)
 private val THREAD_ITEMS = listOf("智能") + THREAD_VALUES.drop(1).map { it.toString() }
+
+/**
+ * 「无限制」只是「不主动限流」，并不真的开无限个任务：
+ * `DownloadManager` 内部仍会收敛到一个安全上限（16）。
+ * 在 UI 上把这条事实讲清楚，免得用户以为能把线程与带宽全占满。
+ */
+private fun concurrencySummary(value: Int): String? = when (value) {
+    -1 -> "排队任务全部开始（内部仍有安全上限）"
+    else -> null
+}
 
 /** 把四个勾选状态压成一行摘要，让二级页里的值在首页也能看见 */
 private fun defaultContentSummary(settings: OmniSettings): String {

@@ -238,6 +238,14 @@ object ChunkPlanner {
     /** 单片最小字节数：小于 8 MiB 的文件分片得不偿失（建连开销 > 并行收益） */
     const val MIN_PARALLEL_BYTES = 8L * 1024 * 1024
 
+    /**
+     * 分片数上限。
+     *
+     * 设置页「单文件分片」的最高档就是 16，`DownloadManager.resolveThreads`
+     * 直接引用这个常量，避免「UI 显示 16 片、实际只切 8 片」的两套上限。
+     */
+    const val MAX_PARTS = 16
+
     data class Part(val index: Int, val start: Long, val end: Long) {
         val length: Long get() = end - start + 1
     }
@@ -251,7 +259,7 @@ object ChunkPlanner {
         if (total <= 0 || count <= 1) return emptyList()
         if (total < MIN_PARALLEL_BYTES) return emptyList()
 
-        val n = count.coerceIn(1, 16)
+        val n = count.coerceIn(1, MAX_PARTS)
         // 向上取整，保证 n 段能覆盖 total
         val chunk = (total - 1) / n + 1
 

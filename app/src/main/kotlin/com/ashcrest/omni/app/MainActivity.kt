@@ -7,8 +7,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -35,6 +39,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import timber.log.Timber
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
@@ -132,6 +137,30 @@ class MainActivity : ComponentActivity() {
             val edgeBack by shell.edgeBackGesture.collectAsStateWithLifecycle()
             val predictiveBack by shell.predictiveBack.collectAsStateWithLifecycle()
 
+            // 预测性返回是**系统级开关**，改它必须重建 Activity 才会生效。
+            //
+            // 记录「上次实际应用的值」，只有用户真的改动时才触发重建，
+            // 否则每次进入页面都会因为初始值回流而误重建。
+            var appliedPredictiveBack by rememberSaveable { mutableStateOf<Boolean?>(null) }
+            LaunchedEffect(predictiveBack) {
+                val previous = appliedPredictiveBack
+                if (previous == null) {
+                    // 首次进入：只记录，不重建
+                    appliedPredictiveBack = predictiveBack
+                    return@LaunchedEffect
+                }
+                if (previous != predictiveBack) {
+                    appliedPredictiveBack = predictiveBack
+                    val written = PredictiveBackSwitch.apply(applicationInfo, predictiveBack)
+                    // 即使反射失败也重建：让 manifest 静态值重新生效，
+                    // 用户至少能看到「重载了」的反馈，而不是开关毫无动静
+                    if (!written) {
+                        Timber.w("预测性返回开关未能动态改写，仅重载 Activity")
+                    }
+                    recreateWithoutTransition()
+                }
+            }
+
             OmniTheme(
                 mode = themeMode,
                 dynamicColor = useMonet,
@@ -158,6 +187,19 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /**
+     * 重建 Activity 且不播放转场动画。
+     *
+     * 预测性返回开关改写的是 `ApplicationInfo`，只有重建后系统才会重新读取。
+     * 不加 `overridePendingTransition(0, 0)` 的话，用户会看到一次
+     * 明显的页面切换动画 —— 对一个「设置项」来说过重。
+     */
+    private fun recreateWithoutTransition() {
+        recreate()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
+    }
 }
 
 /**
@@ -166,15 +208,19 @@ class MainActivity : ComponentActivity() {
  * ## 两套返回机制（务必区分）
  *
  * 1. **预测性返回手势**（[predictiveBack]）
- *    Android 13+ 的系统能力。开启后返回时能看到目标页预览动画，
- *    靠 `NavigationBackHandler` 把手势进度交给 `NavDisplay` 的转场。
- *    Manifest 里已声明 `android:enableOnBackInvokedCallback="true"`。
+ *    这是**系统级开关**，改的是 `ApplicationInfo.isOnBackInvokedCallbackEnabled()`。
+ *    系统在进程绑定阶段读一次，之后固定 —— 所以切换它必须走
+ *    [PredictiveBackSwitch] + `recreate()`，见 `MainActivity.onCreate` 里的
+ *    `LaunchedEffect`。**在 Compose 里改任何 state 都不影响系统派发决策。**
+ *
+ *    这里注册 `NavigationBackHandler` 只是把系统派发过来的进度交给
+ *    `NavDisplay` 渲染目标页预览。注意：**它始终注册**（只要 `canGoBack`），
+ *    因为系统是否真的派发 predictive back 由 `ApplicationInfo` 决定，
+ *    不注册反而会导致返回事件无人处理而退出应用。
  *
  * 2. **横移返回手势**（[edgeBackGesture]）
- *    Miuix 的 `NavSwipeDirection`，从屏幕任意位置横滑拖动当前页返回。
- *
- * 两者独立开关，但**同一个返回事件只能被一个 handler 消费**，
- * 所以按 predictiveBack 二选一注册（见下）。
+ *    Miuix 的 `NavSwipeDirection`，纯 Compose 手势，与系统无关，
+ *    由 `swipeDismiss` 参数控制。
  *
  * `swipeDismiss` 只在**二级页**启用 —— 一级页内部是横向 pager，
  * 若在 Main 上也开 `LeftToRight`，手势会和 pager 抢同一个方向。
@@ -183,27 +229,23 @@ class MainActivity : ComponentActivity() {
 private fun OmniRoot(
     blurEnabled: Boolean,
     edgeBackGesture: Boolean,
-    predictiveBack: Boolean,
+    @Suppress("UNUSED_PARAMETER") predictiveBack: Boolean,
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val systemCornerRadius = rememberNavSystemCornerRadius()
     val canGoBack = backStack.size > 1
     val onBack: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
 
-    // ---- 返回事件分发 ----
+    // ---- 返回事件处理 ----
     //
-    // 预测性返回开着时用 NavigationBackHandler：它会把手势进度通过
-    // NavigationEventState 暴露给 NavDisplay，于是拖动时能看到目标页预览。
-    // 关掉时它完全不参与事件分发（isBackEnabled = false），
-    // 由下面的 BackHandler 兜底，否则系统返回键会直接退出应用。
+    // NavigationBackHandler 始终注册：系统若派发 predictive back 事件，
+    // 它会收到进度并交给 NavDisplay 渲染预览；系统未派发时它静默不工作。
+    // 不能因为 predictiveBack == false 就不注册 —— 那样返回事件会落到
+    // Activity 默认处理（退出应用）。
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = predictiveBack && canGoBack,
+        isBackEnabled = canGoBack,
         onBackCompleted = onBack,
-    )
-    BackHandler(
-        enabled = !predictiveBack && canGoBack,
-        onBack = onBack,
     )
 
     val secondarySwipe = if (edgeBackGesture) {

@@ -1,6 +1,8 @@
 package com.ashcrest.omni.feature.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,13 +21,22 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,11 +49,13 @@ import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -50,14 +63,20 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorRow
+import top.yukonga.miuix.kmp.glass.glassPopupAnchorValue
+import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -84,8 +103,14 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  *
  * - 卡片水平 `12.dp`、组间底部 `12.dp`（`GroupGutter`）
  * - 分区标题用 `SmallTitle`，**紧邻** `Card` 之前，中间不加 `Spacer`
- * - 清晰度/内容勾选全部用 Miuix 的 `RadioButtonPreference` / `CheckboxPreference`，
- *   不再自绘行
+ * - 清晰度用玻璃下拉（[QualityDropdownPopup]），内容勾选用 `CheckboxPreference`
+ *
+ * ## 清晰度为什么是下拉而不是单选列表
+ *
+ * 一个作品动辄十几个档位（1080P / 720P / 仅音频 …），
+ * `RadioButtonPreference` 平铺会把这屏撑出好几屏高度，
+ * 用户想找「下载」按钮要先划过一长串清晰度。
+ * 下拉把 N 行压成 1 行，展开时才占空间。
  */
 @Composable
 fun HomeScreen(
@@ -100,6 +125,13 @@ fun HomeScreen(
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
 
+    // 关闭模糊时传 null：玻璃组件会回落到不透明填充，而不是采样一个空层变黑块
+    val samplingBackdrop: Backdrop? = if (blurEnabled) backdrop else null
+
+    // 全屏只可能有一个清晰度下拉展开，状态提到屏幕级，
+    // 面板才能放在「录制层之外」的同一个 Box 里
+    val qualityDropdown = remember { QualityDropdownState() }
+
     // 自动读取剪贴板：仅在用户主动进入首页且应用处于前台时读一次。
     // 默认关闭（需用户在设置里显式开启），符合「安全访问控件」的最小权限原则。
     LaunchedEffect(Unit) {
@@ -112,13 +144,25 @@ fun HomeScreen(
         topBar = {
             GlassTopAppBar(
                 title = "Omni",
-                backdrop = if (blurEnabled) backdrop else null,
+                // 渐进式模糊：顶栏自上而下从「模糊 32dp」渐变到「清晰」，
+                // 内容滚到顶栏下方时才有明显的渐进带。
+                // 前提是 backdrop 非空且运行时支持 shader，否则自动回退渐变 band。
+                progressiveBlur = blurEnabled,
+                backdrop = samplingBackdrop,
                 scrollBehavior = scrollBehavior,
+                // 玻璃按钮常驻（关键修复）：
+                // 该参数只决定「按钮材质进度/floating」，不参与 backdrop 采样门控。
+                // 传常量 true 而不是 `listState.canScrollBackward` —— 后者在内容不足一屏时
+                // 恒为 false，按钮材质进度一直是 0，于是「只有长列表才有玻璃」。
+                // 渐进模糊带仍由 scrollBehavior.collapsedFraction 驱动，不受此值影响。
+                isContentScrolled = true,
                 actions = {
                     // 右上角：悬浮圆形玻璃按钮 → 下载任务中心（不再显示文字）
                     GlassIconButton(onClick = onNavigateToDownloads) {
                         Icon(
-                            imageVector = remember { MiuixIcons.Symbol.Download.toImageVector() },
+                            imageVector = remember {
+                                MiuixIcons.Symbol.Download.toImageVector(defaultSize = 28.dp)
+                            },
                             contentDescription = "查看下载任务",
                             tint = MiuixTheme.colorScheme.onSurface,
                         )
@@ -127,85 +171,172 @@ fun HomeScreen(
             )
         },
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                // 记录内容层供玻璃顶栏采样；必须排在内容绘制之前
-                .layerBackdrop(backdrop)
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding(),
-                bottom = contentPadding.calculateBottomPadding(),
-            ),
-        ) {
-            // ---- 输入区 ----
-            item(key = "input") {
-                InputCard(
-                    state = state,
-                    onInputChange = viewModel::onInputChange,
-                    onClear = viewModel::clear,
-                    onPaste = {
-                        val text = clipboard.getText()?.text.orEmpty()
-                        if (text.isBlank()) {
-                            viewModel.onInputChange("")
-                        } else {
-                            viewModel.paste(text)
-                        }
-                    },
-                    onParse = viewModel::parse,
-                )
-            }
-
-            // ---- 错误 ----
-            state.error?.let { error ->
-                item(key = "error") {
-                    ErrorCard(error)
-                }
-            }
-
-            // ---- 解析中 ----
-            if (state.isParsing) {
-                item(key = "loading") {
-                    LoadingCard()
-                }
-            }
-
-            // ---- 结果 ----
-            if (state.hasResults) {
-                item(key = "result_title") {
-                    SmallTitle(text = "解析结果（${state.results.size}）")
-                }
-
-                items(state.results, key = { it.media.workId }) { item ->
-                    ResultSection(
-                        item = item,
-                        onSelectVariant = { variantId ->
-                            viewModel.selectVariant(item.media.workId, variantId)
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 记录内容层供玻璃顶栏采样；必须排在内容绘制之前
+                    .layerBackdrop(backdrop)
+                    .scrollEndHaptic()
+                    .overScrollVertical()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding(),
+                    bottom = contentPadding.calculateBottomPadding(),
+                ),
+            ) {
+                // ---- 输入区 ----
+                item(key = "input") {
+                    InputCard(
+                        state = state,
+                        onInputChange = viewModel::onInputChange,
+                        onClear = viewModel::clear,
+                        onPaste = {
+                            val text = clipboard.getText()?.text.orEmpty()
+                            if (text.isBlank()) {
+                                viewModel.onInputChange("")
+                            } else {
+                                viewModel.paste(text)
+                            }
                         },
-                        onToggleContent = { kind ->
-                            viewModel.toggleContent(item.media.workId, kind)
-                        },
-                        onDownload = { viewModel.downloadOne(item.media.workId) },
+                        onParse = viewModel::parse,
                     )
                 }
 
-                item(key = "download_all") {
-                    DownloadAllButton(
-                        count = state.results.sumOf { it.downloadCount },
-                        onDownload = viewModel::downloadAll,
-                    )
+                // ---- 错误 ----
+                state.error?.let { error ->
+                    item(key = "error") {
+                        ErrorCard(error)
+                    }
                 }
+
+                // ---- 解析中 ----
+                if (state.isParsing) {
+                    item(key = "loading") {
+                        LoadingCard()
+                    }
+                }
+
+                // ---- 结果 ----
+                if (state.hasResults) {
+                    item(key = "result_title") {
+                        SmallTitle(text = "解析结果（${state.results.size}）")
+                    }
+
+                    items(state.results, key = { it.media.workId }) { item ->
+                        ResultSection(
+                            item = item,
+                            qualityDropdown = qualityDropdown,
+                            onSelectVariant = { variantId ->
+                                viewModel.selectVariant(item.media.workId, variantId)
+                            },
+                            onToggleContent = { kind ->
+                                viewModel.toggleContent(item.media.workId, kind)
+                            },
+                            onDownload = { viewModel.downloadOne(item.media.workId) },
+                        )
+                    }
+
+                    item(key = "download_all") {
+                        DownloadAllButton(
+                            count = state.results.sumOf { it.downloadCount },
+                            onDownload = viewModel::downloadAll,
+                        )
+                    }
+                }
+
+                item(key = "bottom") { PageBottomSpacer() }
             }
 
-            item(key = "bottom") { PageBottomSpacer() }
+            // 清晰度下拉浮层：留在录制层之外，且必须保持 composed（内部用 show 控制显隐）
+            QualityDropdownPopup(
+                state = qualityDropdown,
+                results = state.results,
+                backdrop = samplingBackdrop,
+                onSelect = viewModel::selectVariant,
+            )
         }
     }
 
     // 一次性提示
     LaunchedEffect(state.toast) {
         if (state.toast != null) viewModel.consumeToast()
+    }
+}
+
+// ---------------------------------------------------------------- 清晰度下拉
+
+/**
+ * 首页清晰度下拉的显隐 / 锚点状态。
+ *
+ * 与设置页 `DropdownState` 同一套写法，只是多了 [workId]：
+ * 首页一屏可能有多个作品，面板内容要按「最后打开的那个作品」渲染。
+ *
+ * **[workId] 在收起时不清空** —— 离场动画期间面板还要继续画内容，
+ * 一收起就清空会让面板瞬间缩成空壳。
+ */
+@Stable
+private class QualityDropdownState {
+    /** 是否展开（驱动 `GlassDropdownPopup` 的进出场动画） */
+    var show by mutableStateOf(false)
+
+    /** 最后打开的作品 id；收起后保留，供离场动画继续渲染 */
+    var workId by mutableStateOf<String?>(null)
+
+    /** 当前展开行的锚点（每个作品各自持有，面板据此对齐到该行的值） */
+    var anchor by mutableStateOf<GlassPopupAnchor?>(null)
+
+    /** 锚点行在窗口坐标系中的范围 */
+    var anchorBounds by mutableStateOf(Rect.Zero)
+
+    fun open(workId: String, anchor: GlassPopupAnchor, bounds: Rect) {
+        this.workId = workId
+        this.anchor = anchor
+        this.anchorBounds = bounds
+        this.show = true
+    }
+}
+
+/**
+ * 玻璃清晰度下拉面板。
+ *
+ * 必须放在首页 `Scaffold` 内容区那个**与锚点同级的 Box** 里：
+ * 它采样的是录制层之外的 backdrop，放进 `LazyColumn`（录制层内部）
+ * 会自己采样自己，浮层边缘出现拖影。
+ *
+ * 触感照 Miuix `GlassDropdownPreference` 的做法：
+ * 打开时 `ContextClick`（在行里发），选中时 `Confirm`（在这里发）。
+ */
+@Composable
+private fun BoxScope.QualityDropdownPopup(
+    state: QualityDropdownState,
+    results: List<HomeViewModel.ResultItem>,
+    backdrop: Backdrop?,
+    onSelect: (workId: String, variantId: String) -> Unit,
+) {
+    val hapticFeedback = LocalHapticFeedback.current
+    val item = state.workId?.let { id -> results.firstOrNull { it.media.workId == id } }
+
+    GlassDropdownPopup(
+        show = state.show,
+        onDismissRequest = { state.show = false },
+        anchorBounds = state.anchorBounds,
+        backdrop = backdrop,
+        anchor = state.anchor,
+    ) {
+        item?.media?.variants?.forEach { variant ->
+            GlassPopupItem(
+                text = variant.label,
+                // detail 里是编码/码率这类补充信息，作为第二行
+                summary = variant.detail.takeIf { it.isNotBlank() },
+                selected = variant.id == item.selectedVariantId,
+                onClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onSelect(item.media.workId, variant.id)
+                    state.show = false
+                },
+            )
+        }
     }
 }
 
@@ -373,10 +504,13 @@ private fun LoadingCard() {
  * 拆成「信息卡 / 清晰度卡 / 内容卡」三张卡 + 各自的分区标题：
  * 一张卡里塞三种交互（选择、勾选、提交）会让点击热区互相打架，
  * 也让「本次下载内容」的勾选项失去独立的分组语义。
+ *
+ * @param qualityDropdown 屏幕级的清晰度下拉状态（面板本体在 [HomeScreen] 的 Box 里）
  */
 @Composable
 private fun ResultSection(
     item: HomeViewModel.ResultItem,
+    qualityDropdown: QualityDropdownState,
     onSelectVariant: (String) -> Unit,
     onToggleContent: (MediaType) -> Unit,
     onDownload: () -> Unit,
@@ -469,7 +603,7 @@ private fun ResultSection(
             }
         }
 
-        // ---- 清晰度（RadioButtonPreference 自带选中态与右侧圆点）----
+        // ---- 清晰度（玻璃下拉：N 个档位压成一行）----
         if (media.variants.size > 1) {
             SmallTitle(text = "选择清晰度")
             Card(
@@ -479,14 +613,10 @@ private fun ResultSection(
                     .padding(bottom = GroupGutter),
                 cornerRadius = CardDefaults.CornerRadius,
             ) {
-                media.variants.forEach { variant ->
-                    RadioButtonPreference(
-                        title = variant.label,
-                        summary = variant.detail.takeIf { it.isNotBlank() },
-                        selected = variant.id == item.selectedVariantId,
-                        onClick = { onSelectVariant(variant.id) },
-                    )
-                }
+                QualityDropdownRow(
+                    item = item,
+                    state = qualityDropdown,
+                )
             }
         }
 
@@ -535,6 +665,61 @@ private fun ResultSection(
             }
         }
     }
+}
+
+/**
+ * 清晰度下拉的锚点行：「清晰度」+ 当前档位 + 下拉箭头。
+ *
+ * 每个作品各持有一个 `GlassPopupAnchor`，这样同一屏里的多个下拉行
+ * 不会共用一份锚点坐标，面板永远从被点的那一行弹出。
+ *
+ * `glassPopupAnchorRow` 记录整行范围用于面板定位，
+ * `glassPopupAnchorValue` 让面板与右侧的值对齐、并在展开时淡出该值
+ * （与 MIUI 下拉偏好观感一致）。
+ */
+@Composable
+private fun QualityDropdownRow(
+    item: HomeViewModel.ResultItem,
+    state: QualityDropdownState,
+) {
+    val anchor = rememberGlassPopupAnchor()
+    val hapticFeedback = LocalHapticFeedback.current
+    val actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions
+    val currentLabel = item.selectedVariant?.label.orEmpty().ifBlank { "默认" }
+
+    // 本行的窗口范围：每次布局变化都刷新，点开时把最新值交给面板
+    var rowBounds by remember { mutableStateOf(Rect.Zero) }
+
+    BasicComponent(
+        title = "清晰度",
+        modifier = Modifier
+            .glassPopupAnchorRow(anchor)
+            .onGloballyPositioned { rowBounds = it.boundsInWindow() },
+        onClick = {
+            state.open(workId = item.media.workId, anchor = anchor, bounds = rowBounds)
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+        },
+        onClickLabel = "选择清晰度",
+        role = Role.DropdownList,
+        // 展开期间保持按下态反馈（与 GlassDropdownPreference 一致）
+        holdDownState = state.show && state.workId == item.media.workId,
+        endActions = {
+            Row(
+                modifier = Modifier.glassPopupAnchorValue(anchor),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = currentLabel,
+                    modifier = Modifier.padding(end = 8.dp),
+                    fontSize = MiuixTheme.textStyles.body2.fontSize,
+                    color = actionColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                DropdownArrowEndAction(actionColor = actionColor)
+            }
+        },
+    )
 }
 
 /** 底部「全部下载」 */

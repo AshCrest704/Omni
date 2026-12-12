@@ -200,25 +200,45 @@ fun MainShell(
         snapshotFlow { pagerState.currentPage }.collect { tabState.syncPage() }
     }
 
+    // 底栏图标：28.dp + Demibold（参考 Mishka `AppSymbols`）。
+    // Miuix 的 Symbol 变量字体只有 4 个 Fill 变体（CloudFill/FavoritesFill/FolderFill/NotesFill），
+    // 都不适合这 4 个 Tab，所以「实色观感」只能靠加粗字重 + 放大尺寸实现：
+    // - `defaultSize = 28.dp`：Miuix 默认 24dp、`GlassNavigationBarDefaults.IconSize` 25dp，
+    //   28dp 在 54dp 胶囊里视觉更饱满、更像实心块；
+    // - `SymbolWeights.Demibold`（500）：Regular 是 330，Demibold 笔画明显更粗、接近实色。
+    // 图标必须用 `remember` 缓存：`toImageVector` 会展开轮廓路径，每次重组都算一遍很贵，
+    // 且 `GlassNavigationItem` 是 @Stable data class，稳定实例能避免底栏无谓重组。
     val navItems = remember {
         listOf(
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.HomeScreen.toImageVector(weight = SymbolWeights.Regular),
+                icon = MiuixIcons.Symbol.HomeScreen.toImageVector(
+                    weight = SymbolWeights.Demibold,
+                    defaultSize = 28.dp,
+                ),
                 label = Destination.HOME.label,
                 contentDescription = Destination.HOME.label,
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.Download.toImageVector(weight = SymbolWeights.Regular),
+                icon = MiuixIcons.Symbol.Download.toImageVector(
+                    weight = SymbolWeights.Demibold,
+                    defaultSize = 28.dp,
+                ),
                 label = Destination.DOWNLOADS.label,
                 contentDescription = Destination.DOWNLOADS.label,
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.ConvertFile.toImageVector(weight = SymbolWeights.Regular),
+                icon = MiuixIcons.Symbol.ConvertFile.toImageVector(
+                    weight = SymbolWeights.Demibold,
+                    defaultSize = 28.dp,
+                ),
                 label = Destination.CONVERT.label,
                 contentDescription = Destination.CONVERT.label,
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.Settings.toImageVector(weight = SymbolWeights.Regular),
+                icon = MiuixIcons.Symbol.Settings.toImageVector(
+                    weight = SymbolWeights.Demibold,
+                    defaultSize = 28.dp,
+                ),
                 label = Destination.SETTINGS.label,
                 contentDescription = Destination.SETTINGS.label,
             ),

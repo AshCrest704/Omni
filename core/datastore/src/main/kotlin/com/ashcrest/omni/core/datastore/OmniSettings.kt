@@ -14,13 +14,19 @@ package com.ashcrest.omni.core.datastore
  */
 data class OmniSettings(
     // ---- 下载 ----
-    /** 下载并发数；0 = 智能 */
+    /**
+     * 下载任务并发数。语义三档：
+     * - `0`：智能 —— 由下载器按任务数与机型自行决定（默认）
+     * - `-1`：无限制 —— 排队任务全部开始；下载器内部仍收敛到安全上限（16），
+     *   不是真的开无限个线程
+     * - `> 0`：具体并发任务数（1..6）
+     */
     val concurrency: Int = 0,
-    /** 单文件分片线程数；0 = 智能 */
+    /** 单文件分片线程数。`0` = 智能，其余为 1..16 的具体分片数 */
     val threadsPerFile: Int = 0,
     /** 是否优先交给系统下载器（大文件） */
     val preferSystemDownloader: Boolean = false,
-    /** 自定义下载目录（SAF tree uri）；空串 = 用系统 Download 目录 */
+    /** 自定义下载目录（SAF tree uri）；空串 = 用默认目录 `Omni/Download` */
     val customDownloadTreeUri: String = "",
 
     // ---- 下载内容默认勾选 ----

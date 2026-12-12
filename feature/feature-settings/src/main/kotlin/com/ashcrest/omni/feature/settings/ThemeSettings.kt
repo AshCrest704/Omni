@@ -1,6 +1,12 @@
 package com.ashcrest.omni.feature.settings
 
+import androidx.compose.animation.CapturedAnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +30,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -45,6 +52,9 @@ import com.ashcrest.omni.core.datastore.ThemeMode
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
+import com.ashcrest.omni.core.ui.theme.MonetAccent
+import com.ashcrest.omni.core.ui.theme.MonetColorSpecOption
+import com.ashcrest.omni.core.ui.theme.parsePaletteStyle
 import com.ashcrest.omni.core.ui.theme.rememberIllustrationColors
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -61,6 +71,7 @@ import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 import kotlin.math.roundToInt
 
 /** 界面缩放下限（与 SettingsRepository.setUiScale 的 coerceIn 保持一致） */
@@ -76,28 +87,67 @@ private const val BOTTOM_BAR_IOS = "iOS"
 private val BottomBarItems = listOf("默认", "iOS")
 private val BottomBarValues = listOf(BOTTOM_BAR_DEFAULT, BOTTOM_BAR_IOS)
 
+/** Monet 强调色：9 项（跟随壁纸 + 8 个种子色），顺序即落盘索引 */
+private val AccentOptions: List<MonetAccent> = MonetAccent.entries
+private val AccentItems: List<String> = AccentOptions.map { it.label }
+
+/** 调色板风格：Miuix `ThemePaletteStyle` 的全部枚举，落盘值为枚举名 */
+private val PaletteStyles: List<ThemePaletteStyle> = ThemePaletteStyle.entries
+private val PaletteItems: List<String> = PaletteStyles.map { paletteStyleLabel(it) }
+
+/** 色彩规范：2021 / 2025 */
+private val ColorSpecOptions: List<MonetColorSpecOption> = MonetColorSpecOption.entries
+private val ColorSpecItems: List<String> = ColorSpecOptions.map { it.label }
+
+/**
+ * 调色板风格的中文名。
+ *
+ * 覆盖 Miuix `ThemePaletteStyle` 的**全部**枚举（core/ui 的 `PaletteStyleOption`
+ * 只翻译了其中 5 个，这里补齐剩余 5 个，保证下拉里不会出现英文枚举名）。
+ */
+private fun paletteStyleLabel(style: ThemePaletteStyle): String = when (style) {
+    ThemePaletteStyle.TonalSpot -> "柔和"
+    ThemePaletteStyle.Neutral -> "中性"
+    ThemePaletteStyle.Vibrant -> "鲜艳"
+    ThemePaletteStyle.Expressive -> "表现力"
+    ThemePaletteStyle.Rainbow -> "彩虹"
+    ThemePaletteStyle.FruitSalad -> "果味"
+    ThemePaletteStyle.Monochrome -> "单色"
+    ThemePaletteStyle.Fidelity -> "还原"
+    ThemePaletteStyle.Content -> "内容取色"
+    ThemePaletteStyle.Cmf -> "材质配色"
+}
+
 /**
  * 主题设置（二级页）。
  *
  * ## 结构（顺序严格，不可调整）
  *
  * 1. 深浅模式配图（浅色 / 深色两张卡片，点击直接切换）
- * 2. 跟随系统
- * 3. Monet 动态色彩
- * 4. 分类：界面
+ * 2. 分类：模式
+ *    - 跟随系统
+ *    - 纯黑背景（**条件显示**：当前实际处于深色时才出现）
+ *    - Monet 动态色彩
+ *    - 强调色 / 调色板风格 / 色彩规范（**展开动画**，仅 Monet 开启时出现）
+ * 3. 分类：界面
  *    - 模糊
- *    - 界面缩放
+ *    - 界面缩放（行尾显示当前百分比）
+ * 4. 分类：导航
  *    - 悬浮底栏
  *    - 预测性返回手势
  *    - 横移返回手势
- *
- * 「跟随系统」与「Monet 动态色彩」是**主题页顶层开关**，不属于「界面」分类。
  *
  * ## 配图的两种形态
  *
  * 配图按 Mishka 的做法用 Compose `Canvas` 绘制：渐变底 + 两张圆角卡片模拟界面。
  * 未开启 Monet 时用固定蓝紫渐变；开启 Monet 时改用当前主题实际解析出的配色，
  * 于是用户能在点开开关之前就看到「开 / 不开」的差别。
+ *
+ * ## 配图选中框与「跟随系统」
+ *
+ * 配图只有「浅色 / 深色」两张，而模式有三档。选「跟随系统」时不能两张都不加框
+ * （用户会以为没选中任何一项），所以按**系统当前实际深浅**给对应的那张加框 ——
+ * 这也正是用户此刻看到的界面。
  */
 @Composable
 fun ThemeSettingsScreen(
@@ -106,6 +156,14 @@ fun ThemeSettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings = state.settings
+
+    // 系统实际深浅：配图选中框、纯黑背景开关的显隐都依赖它
+    val systemDark = isSystemInDarkTheme()
+    val isDarkNow = when (settings.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
 
     // 界面缩放：滑块拖拽期间用本地草稿，松手才落盘，
     // 避免每帧写一次 DataStore 触发全应用重组。
@@ -131,23 +189,57 @@ fun ThemeSettingsScreen(
         showScaleDialog = true
     }
 
+    // ---- 四个下拉行各自独立的锚点状态 ----
     val bottomBarDropdown = rememberDropdownState()
+    val accentDropdown = rememberDropdownState()
+    val paletteDropdown = rememberDropdownState()
+    val colorSpecDropdown = rememberDropdownState()
+
     val bottomBarIndex = BottomBarValues.indexOf(settings.bottomBarStyle).takeIf { it >= 0 } ?: 0
+
+    // 落盘值可能是历史遗留/未知字符串，统一走 core/ui 的解析函数兜底
+    val currentPaletteStyle = parsePaletteStyle(settings.monetPaletteStyle)
+    val currentColorSpec = MonetColorSpecOption.fromStorage(settings.monetColorSpec)
+    val accentIndex = settings.monetAccent.coerceIn(0, AccentOptions.lastIndex)
+    val paletteIndex = PaletteStyles.indexOf(currentPaletteStyle).coerceAtLeast(0)
+    val colorSpecIndex = ColorSpecOptions.indexOf(currentColorSpec).coerceAtLeast(0)
 
     // 大屏（>= 600dp）时配图换横向构图，否则手机上两张大卡片会又高又窄
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
 
     SettingsPage(
-        title = "主题",
+        title = "主题设置",
         onBack = onBack,
         blurEnabled = settings.blurEnabled,
         popups = { backdrop ->
+            // 下拉浮层必须留在录制层之外、且始终 composed（靠 show 参数跑离场动画）
             DropdownPopup(
                 state = bottomBarDropdown,
                 backdrop = backdrop,
                 items = BottomBarItems,
                 selectedIndex = bottomBarIndex,
                 onSelect = { index -> viewModel.setBottomBarStyle(BottomBarValues[index]) },
+            )
+            DropdownPopup(
+                state = accentDropdown,
+                backdrop = backdrop,
+                items = AccentItems,
+                selectedIndex = accentIndex,
+                onSelect = viewModel::setMonetAccent,
+            )
+            DropdownPopup(
+                state = paletteDropdown,
+                backdrop = backdrop,
+                items = PaletteItems,
+                selectedIndex = paletteIndex,
+                onSelect = { index -> viewModel.setPaletteStyle(PaletteStyles[index].name) },
+            )
+            DropdownPopup(
+                state = colorSpecDropdown,
+                backdrop = backdrop,
+                items = ColorSpecItems,
+                selectedIndex = colorSpecIndex,
+                onSelect = { index -> viewModel.setColorSpec(ColorSpecOptions[index].storage) },
             )
         },
         dialogs = { backdrop ->
@@ -186,7 +278,8 @@ fun ThemeSettingsScreen(
                     accentIndex = settings.monetAccent,
                     paletteStyle = settings.monetPaletteStyle,
                     colorSpec = settings.monetColorSpec,
-                    isSelected = settings.themeMode == ThemeMode.LIGHT,
+                    // 跟随系统时按系统实际深浅给对应那张加框
+                    isSelected = !isDarkNow,
                     onClick = { viewModel.setThemeMode(ThemeMode.LIGHT) },
                     modifier = Modifier.weight(1f),
                 )
@@ -198,17 +291,14 @@ fun ThemeSettingsScreen(
                     accentIndex = settings.monetAccent,
                     paletteStyle = settings.monetPaletteStyle,
                     colorSpec = settings.monetColorSpec,
-                    isSelected = settings.themeMode == ThemeMode.DARK,
+                    isSelected = isDarkNow,
                     onClick = { viewModel.setThemeMode(ThemeMode.DARK) },
                     modifier = Modifier.weight(1f),
                 )
             }
         }
 
-        // ---- 2 / 3. 跟随系统 + Monet ----
-        //
-        // 这两项刻意**不加 summary**：标题本身已经说明了一切，
-        // 加小字只会把页面撑长、把用户的注意力从配图上带走。
+        // ---- 2. 分类：模式（跟随系统 / 纯黑背景 / Monet 及其展开项） ----
         item(key = "mode") {
             SettingsGroup(title = "模式") {
                 SwitchPreference(
@@ -217,23 +307,60 @@ fun ThemeSettingsScreen(
                     onCheckedChange = { follow ->
                         val next = when {
                             follow -> ThemeMode.SYSTEM
-                            // 关掉跟随时，保持用户当前看到的明暗，避免画面突然翻转
-                            settings.themeMode == ThemeMode.DARK -> ThemeMode.DARK
-                            settings.themeMode == ThemeMode.LIGHT -> ThemeMode.LIGHT
+                            // 关掉跟随时保持用户当前看到的明暗，避免画面突然翻转
+                            isDarkNow -> ThemeMode.DARK
                             else -> ThemeMode.LIGHT
                         }
                         viewModel.setThemeMode(next)
                     },
                 )
+
+                // 纯黑背景只在深色下有意义（浅色下没有任何可「变黑」的区域），
+                // 所以按当前**实际**深浅决定是否出现，而不是固定常驻。
+                if (isDarkNow) {
+                    SwitchPreference(
+                        title = "纯黑背景",
+                        summary = "深色模式下使用纯黑背景",
+                        checked = settings.pureBlack,
+                        onCheckedChange = viewModel::setPureBlack,
+                    )
+                }
+
                 SwitchPreference(
                     title = "Monet 动态色彩",
                     checked = settings.useMonet,
                     onCheckedChange = viewModel::setUseMonet,
                 )
+
+                // Monet 扩展项：展开/收起走 Miuix 官方写法（Mishka 同款）。
+                // 三个下拉与开关同处一个 Card，视觉上属于同一组。
+                CapturedAnimatedVisibility(
+                    visible = settings.useMonet,
+                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                ) {
+                    Column {
+                        DropdownSettingRow(
+                            title = "强调色",
+                            value = AccentItems[accentIndex],
+                            state = accentDropdown,
+                        )
+                        DropdownSettingRow(
+                            title = "调色板风格",
+                            value = PaletteItems[paletteIndex],
+                            state = paletteDropdown,
+                        )
+                        DropdownSettingRow(
+                            title = "色彩规范",
+                            value = ColorSpecItems[colorSpecIndex],
+                            state = colorSpecDropdown,
+                        )
+                    }
+                }
             }
         }
 
-        // ---- 4. 分类：界面 ----
+        // ---- 3. 分类：界面 ----
         item(key = "interface") {
             SettingsGroup(title = "界面") {
                 SwitchPreference(
@@ -249,6 +376,15 @@ fun ThemeSettingsScreen(
                     value = scaleDraft.coerceIn(MinUiScale * 100f, MaxUiScale * 100f),
                     onValueChange = { value -> scaleDraft = value },
                     valueRange = (MinUiScale * 100f)..(MaxUiScale * 100f),
+                    // 行尾先显示当前百分比，箭头（由 onClick != null 自动追加）排在它右边
+                    endActions = {
+                        Text(
+                            text = "${scaleDraft.roundToInt()}%",
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                            fontSize = MiuixTheme.textStyles.body2.fontSize,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                        )
+                    },
                     // 自定义关键点：让 100% 能被精确吸附回来，而不是停在 99.4%
                     showKeyPoints = true,
                     keyPoints = listOf(80f, 90f, 100f, 110f, 120f, 130f),
@@ -261,7 +397,12 @@ fun ThemeSettingsScreen(
                     onClick = ::openScaleDialog,
                     holdDownState = showScaleDialog,
                 )
+            }
+        }
 
+        // ---- 4. 分类：导航 ----
+        item(key = "navigation") {
+            SettingsGroup(title = "导航") {
                 DropdownSettingRow(
                     title = "悬浮底栏",
                     value = BottomBarItems[bottomBarIndex],
@@ -368,6 +509,9 @@ private val PercentDigitsOnly = InputTransformation {
  *
  * 选中态用 `squircleBorder` 描一圈主题色 —— 用 `border` 会让圆角与
  * 内部配图的 squircle 几何对不上，接缝处出现毛刺。
+ *
+ * 卡片里**只有**配图和「浅色 / 深色」标签，不放任何说明性文字：
+ * 配图本身就是说明，多余文案会把两张卡片撑高、把页面节奏打散。
  */
 @Composable
 private fun ThemeModePreview(

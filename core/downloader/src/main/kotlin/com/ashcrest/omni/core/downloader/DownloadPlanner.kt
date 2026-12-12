@@ -3,6 +3,7 @@ package com.ashcrest.omni.core.downloader
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.text.MediaNames
+import com.ashcrest.omni.core.common.media.OmniPaths
 import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
 import com.ashcrest.omni.parser.core.MediaInfo
 import com.ashcrest.omni.parser.core.TrackVariant
@@ -244,13 +245,17 @@ object DownloadPlanner {
     /**
      * 目标相对目录。
      *
-     * 默认落 `Download/` 根（产品要求），开启分组时落
-     * `Download/{平台}/{作者}`。
+     * 默认落 `Omni/Download`（相对 `/storage/emulated/0/`，
+     * 即 `/storage/emulated/0/Omni/Download/`），
+     * 开启分组时落 `Omni/Download/{平台}/{作者}`。
+     *
+     * 路径常量的语义论证见 [OmniPaths]。
      */
     private fun buildRelativeDir(media: MediaInfo, groupByPlatformAuthor: Boolean): String {
-        if (!groupByPlatformAuthor) return "Download"
+        val base = OmniPaths.DOWNLOAD_RELATIVE_DIR
+        if (!groupByPlatformAuthor) return base
         val author = MediaNames.baseName(media.author.ifBlank { "未知作者" })
-        return "Download/${media.platform.label}/$author"
+        return "$base/${media.platform.label}/$author"
     }
 
     /** 与 DownloadManager 约定的 extras key */

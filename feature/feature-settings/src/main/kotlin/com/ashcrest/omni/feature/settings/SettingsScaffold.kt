@@ -21,9 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -93,7 +96,8 @@ internal fun SettingsPage(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
-    val backdrop = rememberLayerBackdrop()
+    // 采样源自带不透明底色：单趟不透明填充，避免录制到透明层后玻璃采到黑块
+    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
     // 关闭模糊时把 backdrop 传成 null：GlassTopAppBar / GlassIconButton 会回落到
     // 不透明填充色，而不是「采样一个空层」导致黑块。
@@ -106,14 +110,23 @@ internal fun SettingsPage(
         topBar = {
             GlassTopAppBar(
                 title = title,
-                isContentScrolled = listState.canScrollBackward,
+                // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
+                // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
+                progressiveBlur = blurEnabled,
+                // 玻璃按钮常驻（关键修复）：
+                // 该参数只驱动按钮材质进度，**不门控** backdrop 采样。
+                // 传常量 true 而不是 listState.canScrollBackward —— 后者在内容不足一屏时
+                // 恒为 false，导致返回按钮没有玻璃底，表现为「只有长列表才有玻璃」。
+                isContentScrolled = true,
                 backdrop = samplingBackdrop,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
                     if (onBack != null) {
                         GlassIconButton(onClick = onBack) {
                             Icon(
-                                imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
+                                imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(
+                                    defaultSize = 28.dp,
+                                ),
                                 contentDescription = "返回",
                                 tint = MiuixTheme.colorScheme.onSurface,
                             )
@@ -129,6 +142,9 @@ internal fun SettingsPage(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    // 记录次序：layerBackdrop 在外、background 在内，所以底色也进录制层。
+                    // 底色同时在采样源的 backgroundColor 里给了一份（模糊关闭时由这里的
+                    // .background 兜底），保证任何分支下玻璃都不会采到透明层。
                     .then(if (blurEnabled) Modifier.layerBackdrop(backdrop) else Modifier)
                     .background(MiuixTheme.colorScheme.surface)
                     .scrollEndHaptic()
@@ -175,6 +191,12 @@ internal fun rememberDropdownState(): DropdownState {
  *
  * `glassPopupAnchorRow` 记录整行范围用于面板定位，`glassPopupAnchorValue`
  * 让面板与右侧的值对齐（与 MIUI 下拉偏好观感一致）。
+ *
+ * 触感反馈照抄 Miuix `GlassDropdownPreference` 的标准做法：
+ * 打开面板时 `ContextClick`，选中项时 `Confirm`（见 [DropdownPopup]）。
+ * Miuix 的 `GlassPopupItem` / `BasicComponent` 自身**不内置**任何 haptic，
+ * 只有 `*DropdownPreference` / `*DropdownMenu` 系列在调用点自己发，
+ * 所以自绘下拉行必须由调用方补上。
  */
 @Composable
 internal fun DropdownSettingRow(
@@ -184,6 +206,7 @@ internal fun DropdownSettingRow(
     summary: String? = null,
 ) {
     val actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions
+    val hapticFeedback = LocalHapticFeedback.current
 
     BasicComponent(
         title = title,
@@ -191,8 +214,14 @@ internal fun DropdownSettingRow(
         modifier = Modifier
             .glassPopupAnchorRow(state.anchor)
             .onGloballyPositioned { state.anchorBounds = it.boundsInWindow() },
-        onClick = { state.show = true },
+        onClick = {
+            state.show = true
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
+        },
         onClickLabel = title,
+        // 与 GlassDropdownPreference 一致：面板展开期间保持按下态反馈
+        role = Role.DropdownList,
+        holdDownState = state.show,
         endActions = {
             Row(
                 modifier = Modifier.glassPopupAnchorValue(state.anchor),
@@ -215,6 +244,9 @@ internal fun DropdownSettingRow(
  *
  * 必须作为 [SettingsPage] 的 `popups` 插槽内容（BoxScope 且位于录制层外）。
  * 不要用 `if (state.show)` 包裹调用 —— 组件靠 `show` 参数跑离场动画。
+ *
+ * 选中项的 `Confirm` 触感属于本组件的职责：`GlassPopupItem` 只做
+ * `selectable`，没有任何 haptic（Miuix 把触感交给上层容器）。
  */
 @Composable
 internal fun BoxScope.DropdownPopup(
@@ -224,6 +256,8 @@ internal fun BoxScope.DropdownPopup(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
+    val hapticFeedback = LocalHapticFeedback.current
+
     GlassDropdownPopup(
         show = state.show,
         onDismissRequest = { state.show = false },
@@ -236,6 +270,7 @@ internal fun BoxScope.DropdownPopup(
                 text = text,
                 selected = index == selectedIndex,
                 onClick = {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                     onSelect(index)
                     state.show = false
                 },

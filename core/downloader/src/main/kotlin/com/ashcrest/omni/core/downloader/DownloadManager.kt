@@ -8,8 +8,11 @@ import com.ashcrest.omni.core.database.DownloadTaskDao
 import com.ashcrest.omni.core.database.DownloadTaskEntity
 import com.ashcrest.omni.core.datastore.OmniSettings
 import com.ashcrest.omni.core.datastore.SettingsRepository
+import com.ashcrest.omni.core.downloader.engine.ChunkPlanner
 import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
+import com.ashcrest.omni.core.downloader.engine.NetworkProbe
 import com.ashcrest.omni.core.downloader.engine.ResumableTransfer
+import com.ashcrest.omni.core.downloader.engine.SmartScheduling
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +63,7 @@ class DownloadManager @Inject constructor(
     private val convertDao: ConvertTaskDao,
     private val settingsRepository: SettingsRepository,
     private val transfer: ResumableTransfer,
+    private val networkProbe: NetworkProbe,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -165,12 +169,13 @@ class DownloadManager @Inject constructor(
      * 调度：按并发上限启动排队中的任务。
      */
     private suspend fun scheduleNext() = scheduleMutex.withLock {
-        val maxConcurrency = resolveConcurrency(settings)
         val active = dao.loadActive().filter { it.status == DownloadStatus.RUNNING.name }
 
         val queued = dao.loadActive()
             .filter { it.status == DownloadStatus.QUEUED.name }
             .sortedBy { it.createdAt }
+
+        val maxConcurrency = resolveConcurrency(settings, queued, active.size)
 
         val slots = (maxConcurrency - active.size).coerceAtLeast(0)
         queued.take(slots).forEach { task -> launchTask(task) }
@@ -181,18 +186,70 @@ class DownloadManager @Inject constructor(
     /**
      * 并发数决策。
      *
-     * 用户显式设置优先；`0` 表示智能模式：
-     * 待下载任务数少时不冒进（2 个任务开 5 并发没意义）。
+     * 三档语义（与 `OmniSettings.concurrency` 一致）：
+     * - `> 0`：用户点名的并发数，上限 6
+     * - `-1`：无限制 —— **不真的无限**，收敛到 [MAX_CONCURRENCY]（16）。
+     *   真的开无限个任务会让连接池、内存与运营商的 QoS 一起崩，
+     *   16 已经远超单机网络能真正吃满的并行度。
+     * - `0`：**智能** —— 按当前网络特征、待下载任务数与平均文件大小动态决策
+     *   （见 [SmartScheduling.concurrency]）。
+     *
+     * 智能模式每次调度都重新探测网络：用户可能中途从 Wi-Fi 切到移动网络，
+     * 若沿用启动时的并发数，会瞬间吃掉几百 MB 流量。
      */
-    private fun resolveConcurrency(settings: OmniSettings): Int {
-        if (settings.concurrency > 0) return settings.concurrency.coerceIn(1, 6)
-        return 3 // 智能模式的保守值：3 个并发在绝大多数网络上都不会打满
+    private fun resolveConcurrency(
+        settings: OmniSettings,
+        queued: List<DownloadTaskEntity>,
+        activeCount: Int,
+    ): Int {
+        val value = settings.concurrency
+        return when {
+            value == UNLIMITED_CONCURRENCY -> MAX_CONCURRENCY
+            value > 0 -> value.coerceIn(1, 6)
+            else -> {
+                val profile = networkProbe.probe()
+                val pending = queued.size + activeCount
+                val totalBytes = queued.sumOf { task ->
+                    if (task.totalBytes > 0) task.totalBytes else 0L
+                }
+                SmartScheduling.concurrency(
+                    profile = profile,
+                    pendingTasks = pending,
+                    totalBytes = totalBytes,
+                ).also {
+                    Timber.d(
+                        "智能并发：%s，待下载 %d 个任务，总计 %d 字节 → %d 并发",
+                        profile.label, pending, totalBytes, it,
+                    )
+                }
+            }
+        }
     }
 
-    /** 单文件分片线程数 */
-    private fun resolveThreads(settings: OmniSettings): Int {
-        if (settings.threadsPerFile > 0) return settings.threadsPerFile.coerceIn(1, 8)
-        return 4
+    /**
+     * 单文件分片线程数。
+     *
+     * 上限与 `ChunkPlanner` 的分片上限保持一致（都取 [ChunkPlanner.MAX_PARTS]），
+     * 否则用户选了 16 片、这里被截到 8 片，UI 显示与实际行为不符。
+     *
+     * `0`（智能）时按 [SmartScheduling.chunks] 决策：网络越慢分片越少
+     * （移动网络多分片会被 QoS 限速），文件越大分片越多。
+     * 真正的文件大小要等探测响应才知道，所以这里用任务记录里的
+     * `totalBytes`（续传任务已知）或 0（未知，按中等文件处理）。
+     */
+    private fun resolveThreads(settings: OmniSettings, task: DownloadTaskEntity? = null): Int {
+        if (settings.threadsPerFile > 0) {
+            return settings.threadsPerFile.coerceIn(1, ChunkPlanner.MAX_PARTS)
+        }
+        val profile = networkProbe.probe()
+        val knownBytes = task?.totalBytes ?: 0L
+        return SmartScheduling.chunks(
+            profile = profile,
+            fileBytes = knownBytes,
+            // 探测阶段还不知道是否支持 Range，先按支持处理；
+            // ResumableTransfer 内部会二次校验，不支持时自动退化为串行
+            supportsRange = true,
+        )
     }
 
     /**
@@ -227,7 +284,7 @@ class DownloadManager @Inject constructor(
                         target = tempFile,
                         referer = task.referer,
                         userAgent = task.userAgent,
-                        threads = resolveThreads(settings),
+                        threads = resolveThreads(settings, task),
                     ) { downloaded, total, speed ->
                         // 内存态立刻更新（UI 无延迟）
                         liveProgress.value = liveProgress.value + (
@@ -498,5 +555,20 @@ class DownloadManager @Inject constructor(
     private companion object {
         /** 常态化持久化间隔：5 秒 */
         const val PERSIST_INTERVAL_MS = 5_000L
+
+        /**
+         * `concurrency` 的「无限制」哨兵值。
+         *
+         * 与 `OmniSettings.concurrency` 的语义约定：0=智能，-1=无限制，>0=具体值。
+         */
+        const val UNLIMITED_CONCURRENCY = -1
+
+        /**
+         * 「无限制」实际收敛到的并发上限。
+         *
+         * 真开无限个任务会同时压垮连接池、堆内存和运营商的 QoS，
+         * 16 已经超过单机网络能真正吃满的并行度，够用且安全。
+         */
+        const val MAX_CONCURRENCY = 16
     }
 }

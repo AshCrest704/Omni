@@ -1,5 +1,10 @@
 package com.ashcrest.omni.feature.download
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -78,6 +82,15 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  *
  * 通过 `contentPadding.bottom` 传递，不占 modifier padding ——
  * 否则列表滚不到底栏下方，玻璃底栏就没有内容可以透出来。
+ *
+ * ## Tab 切换动画
+ *
+ * `GlassSegmentedTabRow` 只负责**指示器**的滑动（它内置了可拖拽的
+ * 弹簧 indicator），内容区原本是瞬间替换的。现在内容区包一层
+ * `AnimatedContent` 做交叉淡化，与指示器的弹簧滑动同步。
+ *
+ * 只做透明度、不做位移/缩放：内容区是整页列表，
+ * 位移会让人误以为页面本身在跳转，而指示器已经承担了「位置在变」的表达。
  */
 @Composable
 fun DownloadScreen(
@@ -89,7 +102,6 @@ fun DownloadScreen(
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
-    val listState: LazyListState = rememberLazyListState()
 
     val filters = DownloadViewModel.Filter.entries.toList()
     val selectedIndex = filters.indexOf(state.filter).coerceAtLeast(0)
@@ -100,13 +112,22 @@ fun DownloadScreen(
         topBar = {
             GlassTopAppBar(
                 title = "下载",
+                // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
+                // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
+                progressiveBlur = blurEnabled,
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
+                // 玻璃按钮常驻（关键修复）：
+                // 此参数只驱动按钮材质进度，**不门控** backdrop 采样。
+                // 传常量 true，避免内容不足一屏（canScrollBackward 恒 false）时按钮没有玻璃底。
+                isContentScrolled = true,
                 actions = {
                     // 右上角：悬浮圆形玻璃按钮 → 清理已结束任务（不再显示文字）
                     GlassIconButton(onClick = viewModel::clearFinished) {
                         Icon(
-                            imageVector = remember { MiuixIcons.Symbol.Delete.toImageVector() },
+                            imageVector = remember {
+                                MiuixIcons.Symbol.Delete.toImageVector(defaultSize = 28.dp)
+                            },
                             contentDescription = "清理已结束任务",
                             tint = MiuixTheme.colorScheme.onSurface,
                         )
@@ -131,66 +152,97 @@ fun DownloadScreen(
             )
         },
     ) { innerPadding ->
-        val tasks = state.filtered
-
-        // 始终用 LazyColumn：空状态也是 item，保证滚动/回弹/触感始终生效
-        LazyColumn(
-            state = listState,
+        // 录制层提到最外层：AnimatedContent 过渡期间会有两份内容同时绘制，
+        // 若把 layerBackdrop 挂在每个 LazyColumn 上，玻璃顶栏会在过渡中
+        // 采到「正在淡出的那一份」而闪一下。
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop)
-                .scrollEndHaptic()
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding(),
-                bottom = contentPadding.calculateBottomPadding(),
-            ),
+                .layerBackdrop(backdrop),
         ) {
-            if (tasks.isEmpty()) {
-                item(key = "empty") {
-                    EmptyState(
-                        filter = state.filter,
-                        modifier = Modifier.fillParentMaxHeight(0.6f),
-                    )
-                }
-            } else {
-                // 汇总条
-                if (state.activeCount > 0) {
-                    item(key = "summary") {
-                        SummaryRow(
-                            activeCount = state.activeCount,
-                            totalSpeed = state.totalSpeed,
-                        )
+            AnimatedContent(
+                targetState = state.filter,
+                modifier = Modifier.fillMaxSize(),
+                // 只做透明度交叉淡化：内容区是整页列表，位移/缩放会让人误以为页面在跳
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(ContentFadeInMillis)) togetherWith
+                        fadeOut(animationSpec = tween(ContentFadeOutMillis))
+                },
+                label = "downloadFilterContent",
+            ) { filter ->
+                // 每个筛选各持一份列表状态：过渡期间新旧两份内容同时存在，
+                // 共用同一个 LazyListState 会让正在淡出的那份被新列表的滚动位置拽动。
+                val filterListState = rememberLazyListState()
+                val tasks = state.tasksFor(filter)
+
+                // 始终用 LazyColumn：空状态也是 item，保证滚动/回弹/触感始终生效
+                LazyColumn(
+                    state = filterListState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scrollEndHaptic()
+                        .overScrollVertical()
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = contentPadding.calculateBottomPadding(),
+                    ),
+                ) {
+                    if (tasks.isEmpty()) {
+                        item(key = "empty") {
+                            EmptyState(
+                                filter = filter,
+                                modifier = Modifier.fillParentMaxHeight(0.6f),
+                            )
+                        }
+                    } else {
+                        // 汇总条
+                        if (state.activeCount > 0) {
+                            item(key = "summary") {
+                                SummaryRow(
+                                    activeCount = state.activeCount,
+                                    totalSpeed = state.totalSpeed,
+                                )
+                            }
+                        }
+
+                        items(tasks, key = { it.entity.taskKey }) { task ->
+                            TaskCard(
+                                task = task,
+                                onPause = { viewModel.pause(task.entity.taskKey) },
+                                onResume = { viewModel.resume(task.entity.taskKey) },
+                                onCancel = { viewModel.cancel(task.entity.taskKey) },
+                                onRetry = { viewModel.retry(task.entity.taskKey) },
+                            )
+                        }
+
+                        item(key = "clear") {
+                            TextButton(
+                                text = "清理已结束任务",
+                                onClick = viewModel::clearFinished,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = GroupGutter)
+                                    .padding(top = GroupGutter),
+                            )
+                        }
                     }
-                }
 
-                items(tasks, key = { it.entity.taskKey }) { task ->
-                    TaskCard(
-                        task = task,
-                        onPause = { viewModel.pause(task.entity.taskKey) },
-                        onResume = { viewModel.resume(task.entity.taskKey) },
-                        onCancel = { viewModel.cancel(task.entity.taskKey) },
-                        onRetry = { viewModel.retry(task.entity.taskKey) },
-                    )
-                }
-
-                item(key = "clear") {
-                    TextButton(
-                        text = "清理已结束任务",
-                        onClick = viewModel::clearFinished,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = GroupGutter)
-                            .padding(top = GroupGutter),
-                    )
+                    item(key = "bottom") { PageBottomSpacer() }
                 }
             }
-
-            item(key = "bottom") { PageBottomSpacer() }
         }
     }
 }
+
+/**
+ * 内容区交叉淡化的时长。
+ *
+ * 入场比出场略长：新内容先铺开，旧内容再收尾，
+ * 两者重叠时页面不会出现「先空一帧再出现」的闪烁。
+ */
+private const val ContentFadeInMillis = 180
+private const val ContentFadeOutMillis = 120
 
 /** 汇总行 */
 @Composable
