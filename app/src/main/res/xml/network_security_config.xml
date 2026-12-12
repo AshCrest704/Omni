@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  网络安全配置。
+
+  `cleartextTrafficPermitted="false"`：全部走 HTTPS。
+  少数平台的 CDN 会给 http 直链，解析器已统一 `Urls.withScheme()` 转 https。
+
+  不做证书固定（pinning）：这些平台的 CDN 会频繁换证书，
+  固定会让应用在平台换证后整体不可用，收益远小于风险。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

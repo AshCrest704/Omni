@@ -1,0 +1,189 @@
+package com.ashcrest.omni.core.converter
+
+/**
+ * 支持的转换目标格式。
+ *
+ * ## 引擎分层
+ *
+ * 打包 FFmpeg（`dev.ffmpegkit-maintained:ffmpeg-kit-full`，LGPL-3.0）后，
+ * 转换分四条路径，按**代价从低到高**优先选择：
+ *
+ * | 路径 | 能力 | 耗时 |
+ * |---|---|---|
+ * | [Engine.MUXER] | 容器重封装（不重编码） | 秒级，无损 |
+ * | [Engine.IMAGE] | 图片格式转换（Android Bitmap） | 毫秒级 |
+ * | [Engine.FFMPEG] | 真正的全格式转码 | 与文件大小成正比 |
+ * | [Engine.MEDIACODEC] | 平台硬件编解码（FFmpeg 不可用时的兜底） | 较快 |
+ *
+ * 选 MUXER 优先是因为**同格式族内的容器转换不需要重编码**：
+ * mp4 → mkv 直接搬流，1 GB 视频 5 秒完成且画质零损失。
+ * 只有当目标容器装不下源编码时才降级到 FFMPEG 重编码。
+ *
+ * ## FFmpeg 档位说明
+ *
+ * 用的是 `ffmpeg-kit-full`（LGPL-3.0），含：
+ * `libmp3lame` `libvpx` `libopus` `libaom` `libvorbis` `speex`
+ * + `h264_mediacodec` `hevc_mediacodec` `aac_mediacodec` `mp3_mediacodec`
+ *
+ * **不含** `libx264` / `libx265`（软件 H.264/H.265 编码器）——
+ * 那两个只在 `ffmpeg-kit-full-gpl` 里，会传染 GPL-3.0 到整个应用。
+ * 因此 H.264/H.265 编码走 MediaCodec 硬件路径，兼容性由设备决定。
+ */
+enum class TargetFormat(
+    val key: String,
+    val label: String,
+    val extension: String,
+    val mimeType: String,
+    val kind: FormatKind,
+    val engine: Engine,
+    /** 该目标需要重编码吗（false = 可 remux，快且无损） */
+    val reEncode: Boolean = true,
+) {
+    // ---- 视频容器 ----
+    MP4("mp4", "MP4 视频", "mp4", "video/mp4", FormatKind.VIDEO, Engine.FFMPEG),
+    MKV("mkv", "MKV 视频", "mkv", "video/x-matroska", FormatKind.VIDEO, Engine.FFMPEG),
+    MOV("mov", "MOV 视频", "mov", "video/quicktime", FormatKind.VIDEO, Engine.FFMPEG),
+    WEBM("webm", "WebM 视频", "webm", "video/webm", FormatKind.VIDEO, Engine.FFMPEG),
+    TS("ts", "TS 视频", "ts", "video/mp2t", FormatKind.VIDEO, Engine.FFMPEG),
+
+    /** 动态 GIF：调色板量化，无 FFmpeg 做不好 */
+    GIF("gif", "GIF 动图", "gif", "image/gif", FormatKind.VIDEO, Engine.FFMPEG),
+
+    /** 动态 WebP */
+    ANIMATED_WEBP(
+        "anim_webp", "WebP 动图", "webp", "image/webp",
+        FormatKind.VIDEO, Engine.FFMPEG,
+    ),
+
+    // ---- 音频 ----
+    MP3("mp3", "MP3 音频", "mp3", "audio/mpeg", FormatKind.AUDIO, Engine.FFMPEG),
+    M4A("m4a", "M4A 音频", "m4a", "audio/mp4", FormatKind.AUDIO, Engine.FFMPEG),
+    AAC("aac", "AAC 音频", "aac", "audio/aac", FormatKind.AUDIO, Engine.FFMPEG),
+    FLAC("flac", "FLAC 无损", "flac", "audio/flac", FormatKind.AUDIO, Engine.FFMPEG),
+    WAV("wav", "WAV 音频", "wav", "audio/wav", FormatKind.AUDIO, Engine.FFMPEG),
+    OGG("ogg", "OGG 音频", "ogg", "audio/ogg", FormatKind.AUDIO, Engine.FFMPEG),
+    OPUS("opus", "OPUS 音频", "opus", "audio/opus", FormatKind.AUDIO, Engine.FFMPEG),
+
+    // ---- 图片 ----
+    JPG("jpg", "JPG 图片", "jpg", "image/jpeg", FormatKind.IMAGE, Engine.IMAGE),
+    PNG("png", "PNG 图片", "png", "image/png", FormatKind.IMAGE, Engine.IMAGE),
+    WEBP("webp", "WebP 图片", "webp", "image/webp", FormatKind.IMAGE, Engine.IMAGE),
+
+    /** 图片转视频时用（静态图 → 短视频），少见但有用 */
+    IMAGE_TO_PDF("pdf", "PDF 文档", "pdf", "application/pdf", FormatKind.IMAGE, Engine.FFMPEG),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): TargetFormat? =
+            entries.firstOrNull { it.key == key }
+
+        /** 某类源可选的转换目标 */
+        fun targetsFor(kind: FormatKind): List<TargetFormat> =
+            entries.filter { it.kind == kind }
+    }
+}
+
+/** 内容大类 */
+enum class FormatKind(val label: String) {
+    VIDEO("视频"),
+    AUDIO("音频"),
+    IMAGE("图片"),
+    UNKNOWN("未知"),
+    ;
+
+    companion object {
+        /** 从 MIME 推断大类 */
+        fun fromMime(mime: String?): FormatKind {
+            val m = mime?.lowercase().orEmpty()
+            return when {
+                m.startsWith("video/") -> VIDEO
+                m.startsWith("audio/") -> AUDIO
+                m.startsWith("image/") -> IMAGE
+                else -> UNKNOWN
+            }
+        }
+
+        /** 从扩展名推断大类 */
+        fun fromExtension(ext: String?): FormatKind {
+            val e = ext?.lowercase().orEmpty()
+            return when (e) {
+                "mp4", "mkv", "ts", "webm", "mov", "avi", "flv", "m4v", "3gp", "wmv", "mpg" -> VIDEO
+                "mp3", "m4a", "aac", "wav", "ogg", "flac", "opus", "amr", "wma", "aiff" -> AUDIO
+                "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "tiff", "avif" -> IMAGE
+                else -> UNKNOWN
+            }
+        }
+    }
+}
+
+/** 执行引擎 */
+enum class Engine(val label: String) {
+    /** MediaExtractor + MediaMuxer：只换容器，不重编码，秒级完成 */
+    MUXER("容器重封装"),
+
+    /** MediaCodec 编解码：平台硬件路径，FFmpeg 不可用时兜底 */
+    MEDIACODEC("硬件转码"),
+
+    /** Android Bitmap / ImageDecoder：图片格式转换 */
+    IMAGE("图片处理"),
+
+    /** FFmpeg：全格式转码，能力最全 */
+    FFMPEG("FFmpeg 转码"),
+}
+
+/**
+ * 一次转换请求。
+ */
+data class ConvertRequest(
+    val taskKey: String,
+    val sourceUri: String,
+    val sourceName: String,
+    val sourceMime: String,
+    val sourceSize: Long,
+    val target: TargetFormat,
+    /** 目标目录 URI（SAF tree）；空串 = 用系统下载目录 */
+    val outputTreeUri: String = "",
+    /** 视频/音频转码时的目标码率（bps）；0 = 沿用源 */
+    val targetBitrate: Long = 0,
+    /** 音频重采样目标采样率；0 = 沿用源 */
+    val targetSampleRate: Int = 0,
+    /** 图片/视频缩放的最大边长；0 = 不缩放 */
+    val maxDimension: Int = 0,
+    /** 视频转 GIF/动图时的帧率；0 = 用默认 12 */
+    val targetFrameRate: Int = 0,
+    /** 质量档位 1..100，影响 CRF/质量参数 */
+    val quality: Int = 80,
+) {
+    val sourceKind: FormatKind
+        get() = FormatKind.fromMime(sourceMime).takeIf { it != FormatKind.UNKNOWN }
+            ?: FormatKind.fromExtension(sourceName.substringAfterLast('.', ""))
+}
+
+/**
+ * 转换进度回调。
+ */
+sealed interface ConvertProgress {
+    /** 0f..1f；不确定进度时为 null */
+    data class Running(val fraction: Float?, val stage: String) : ConvertProgress
+    data class Done(val outputUri: String, val outputName: String) : ConvertProgress
+    data class Failed(val message: String, val cause: Throwable? = null) : ConvertProgress
+}
+
+/**
+ * 转换引擎契约。
+ */
+interface IConverter {
+    /** 该引擎能否处理这对格式 */
+    fun supports(source: FormatKind, target: TargetFormat): Boolean
+
+    /**
+     * 执行转换。实现必须：
+     * 1. 通过 [onProgress] 持续汇报进度
+     * 2. 失败时抛出带**中文消息**的异常，由上层包装
+     * 3. 成功后返回产物的 URI 与文件名
+     */
+    suspend fun convert(
+        request: ConvertRequest,
+        onProgress: (ConvertProgress) -> Unit,
+    ): ConvertProgress.Done
+}

@@ -1,0 +1,336 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.hilt)
+}
+
+// ---------------------------------------------------------------------------
+// 版本号：读取 version.properties，versionCode 每次 release 递增。
+// **versionName 独立配置**（不再从 code 推导）。
+//
+// 为什么要解耦：versionCode 是给系统做升级判断的整数，必须单调递增；
+// versionName 是给人看的语义版本，由开发者决定何时从 1.0.0 跳到 1.1.0。
+// ---------------------------------------------------------------------------
+val versionPropsFile = rootProject.file("version.properties")
+val versionProps: Properties = Properties().apply {
+    if (versionPropsFile.exists()) versionPropsFile.inputStream().use { load(it) }
+}
+
+/** 已发布版本的 code（本次构建在此基础 +1） */
+val baseVersionCode: Int = versionProps.getProperty("versionCode")?.toIntOrNull() ?: 0
+
+/** 语义版本名，直接取自 version.properties，与 code 无关 */
+val appVersionName: String = versionProps.getProperty("versionName")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+
+val buildVersionCode: Int = baseVersionCode + 1
+val buildVersionName: String = appVersionName
+
+/**
+ * Debug 构建的版本号：**与 release 同号，同样自增**。
+ *
+ * 需求原文是「code 版本从 1 开始每次构建增加 1 次」——
+ * 所以 debug 也占号段，两者共用同一个 version.properties。
+ *
+ * 注意 **不能设成 0**：`versionCode = 0` 被 Android 视为无效，
+ * `aapt` 会把它从清单里整个丢掉（表现为 `versionCode=''`），
+ * 安装时直接报 `INSTALL_PARSE_FAILED_NO_CERTIFICATES` 或无法覆盖安装。
+ */
+val debugVersionCode: Int = buildVersionCode
+val debugVersionName: String = appVersionName
+
+// ---------------------------------------------------------------------------
+// 签名配置
+//
+// 刻意**不放在项目目录内**：keystore.properties 含明文口令，
+// 放在仓库根目录会持续触发敏感信息告警，也容易被误提交。
+//
+// 查找顺序：
+//   1. 环境变量 OMNI_SIGNING_FILE 指定的路径
+//   2. D:/Android/Key/omni-signing.properties（本机默认位置，项目外）
+//   3. D:/Android/Key/keystore.properties（共用 AshCrest 密钥）
+//
+// 找不到时 release 构建退化为未签名，debug 构建不受影响。
+// ---------------------------------------------------------------------------
+val keystorePropsFile: File = run {
+    val fromEnv = System.getenv("OMNI_SIGNING_FILE")?.takeIf { it.isNotBlank() }?.let(::File)
+    when {
+        fromEnv != null && fromEnv.exists() -> fromEnv
+        File("D:/Android/Key/omni-signing.properties").exists() ->
+            File("D:/Android/Key/omni-signing.properties")
+        File("D:/Android/Key/keystore.properties").exists() ->
+            File("D:/Android/Key/keystore.properties")
+        else -> File("D:/Android/Key/omni-signing.properties")
+    }
+}
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
+}
+val keystoreStoreFile: File? = keystoreProps.getProperty("storeFile")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { File(it) }
+    ?.takeIf { it.exists() }
+val hasReleaseSigning = keystoreStoreFile != null
+
+android {
+    namespace = "com.ashcrest.omni"
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
+
+    defaultConfig {
+        applicationId = "com.ashcrest.omni"
+        minSdk = 36
+        targetSdk = 37
+        versionCode = buildVersionCode
+        versionName = buildVersionName
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        vectorDrawables.useSupportLibrary = true
+
+        // 仅 arm64-v8a（PROMPT.md 第 1 节）
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    // 仅中文语言资源
+    androidResources {
+        localeFilters += listOf("zh")
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = keystoreStoreFile
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            isMinifyEnabled = false
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
+    }
+
+    compileOptions {
+        // miuix-nav 的内联函数按 JVM 21 编译；
+        // 若本项目仍是 17，调用 rememberNavBackStack 会报
+        // "Cannot inline bytecode built with JVM target 21 into ... JVM target 17"。
+        // AGP 9 + JDK 25 工具链下 21 是安全的目标版本。
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/DEPENDENCIES",
+                "/META-INF/LICENSE",
+                "/META-INF/LICENSE.txt",
+                "/META-INF/NOTICE",
+                "/META-INF/NOTICE.txt",
+                "/META-INF/*.kotlin_module",
+                "kotlin/**",
+            )
+        }
+
+        /**
+         * FFmpegKit 必须用 legacy packaging（未压缩 .so）。
+         *
+         * ## 为什么
+         *
+         * Android 15+ 默认把 jniLibs 以**未对齐的压缩格式**打包，
+         * 而 FFmpegKit 的 vendored 链接器和 `libc++_shared.so` 依赖 ELF 的
+         * PT_LOAD 段按页对齐。压缩后加载会在 `dlopen` 阶段报：
+         * `cannot locate symbol` / `RELRO` 段校验失败 / SIGSEGV。
+         *
+         * `useLegacyPackaging = true` 让 AGP 用传统方式（STORE 不压缩 + 页对齐）
+         * 打包 .so，代价是 APK 体积增大（无法用 zip 压缩 native 库），
+         * 但这是 FFmpegKit 官方要求的前置条件，不可省。
+         */
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.isReturnDefaultValues = true
+    }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+}
+
+/**
+ * Debug 变体的版本号覆盖。
+ *
+ * buildType 块里没有 `versionCode`/`versionName` 属性（这是 defaultConfig 的），
+ * 必须通过 variant API 在构建时覆盖。
+ * 语义：debug **不占用号段**，始终等于 version.properties 的当前值
+ * （也就是最近一次成功发布的版本），避免与随后发布的 release 撞号。
+ */
+androidComponents {
+    onVariants { variant ->
+        if (variant.buildType == "debug") {
+            variant.outputs.forEach { output ->
+                output.versionCode.set(debugVersionCode)
+                output.versionName.set(debugVersionName)
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation(project(":core:common"))
+    implementation(project(":core:ui"))
+    implementation(project(":core:network"))
+    implementation(project(":core:datastore"))
+    implementation(project(":core:database"))
+    implementation(project(":core:downloader"))
+    implementation(project(":core:system"))
+    implementation(project(":core:converter"))
+
+    implementation(project(":parser:parser-core"))
+    implementation(project(":parser:parser-douyin"))
+    implementation(project(":parser:parser-kuaishou"))
+    implementation(project(":parser:parser-bilibili"))
+    implementation(project(":parser:parser-xiaohongshu"))
+    implementation(project(":parser:parser-weibo"))
+    implementation(project(":parser:parser-netease"))
+    implementation(project(":parser:parser-toutiao"))
+    implementation(project(":parser:parser-pipixia"))
+    implementation(project(":parser:parser-pipigaoxiao"))
+    implementation(project(":parser:parser-zuiyou"))
+    implementation(project(":parser:parser-doubao"))
+    implementation(project(":parser:parser-jimeng"))
+    implementation(project(":parser:parser-youtube"))
+    implementation(project(":parser:parser-x"))
+    implementation(project(":parser:parser-instagram"))
+
+    implementation(project(":feature:feature-home"))
+    implementation(project(":feature:feature-download"))
+    implementation(project(":feature:feature-convert"))
+    implementation(project(":feature:feature-settings"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.hilt.navigation.compose)
+    implementation(libs.hilt.android)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.timber)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+
+    ksp(libs.hilt.compiler)
+    // 覆盖 dagger-compiler 传递的 2.3.21：其内置解析器最高只认元数据 2.4.0，
+    // Kotlin 2.5.0 编译产物会触发 Hilt 的 Metadata 版本异常
+    ksp(libs.kotlin.metadata.jvm)
+
+    debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+// ---------------------------------------------------------------------------
+// 产物落盘 + 版本号自增
+//
+// 用 finalizedBy 挂在 assemble 任务上：构建成功后才执行，失败不会误触发。
+// 逻辑放在独立任务里，避免在配置阶段做 IO。
+// ---------------------------------------------------------------------------
+val apkRoot = "D:/Android/Apk"
+
+fun publishApk(variant: String, bumpVersion: Boolean = true) {
+    val kind = if (variant == "release") "Release" else "Debug"
+    val outDir = layout.buildDirectory.dir("outputs/apk/$variant").get().asFile
+    val apk = outDir.listFiles { f ->
+        f.isFile && f.extension.equals("apk", ignoreCase = true) && !f.name.contains("unsigned")
+    }?.maxByOrNull { it.lastModified() } ?: run {
+        println("[Omni] 未找到 $variant APK，跳过落盘")
+        return
+    }
+
+    // 产物命名：软件名 + 版本号 + （code版本），如 Omni-1.0.0(1).apk
+    // debug 在末尾追加 -debug 标记，便于与 release 区分。
+    val suffix = if (variant == "release") "" else "-debug"
+    val code = if (variant == "release") buildVersionCode else debugVersionCode
+    val name = if (variant == "release") buildVersionName else debugVersionName
+    val fileName = "Omni-${name}(${code})${suffix}.apk"
+    val destRoot = File(apkRoot, kind)
+    val historyDir = File(destRoot, "历史版本")
+    historyDir.mkdirs()
+
+    // 分类根目录只保留最新一版；历史版本子目录累积
+    destRoot.listFiles { f -> f.isFile && f.extension.equals("apk", ignoreCase = true) }?.forEach { it.delete() }
+
+    apk.copyTo(File(destRoot, fileName), overwrite = true)
+    apk.copyTo(File(historyDir, fileName), overwrite = true)
+    println("[Omni] 产物已落盘：${File(destRoot, fileName).absolutePath}")
+
+    // versionCode 自增回写；debug 构建不占用号段。
+    // versionName 原样保留 —— 它由开发者手动决定，构建流程不得覆盖。
+    if (bumpVersion) {
+        versionPropsFile.writeText(
+            "versionCode=$buildVersionCode\nversionName=$appVersionName\n",
+        )
+        println("[Omni] versionCode 已回写为 $buildVersionCode，versionName 保持 $appVersionName")
+    }
+}
+
+tasks.register("publishReleaseApk") {
+    group = "omni"
+    description = "把 release APK 复制到 D:\\Android\\Apk\\Release 并自增 versionCode"
+    doLast { publishApk("release") }
+}
+
+tasks.register("publishDebugApk") {
+    group = "omni"
+    description = "把 debug APK 复制到 D:\\Android\\Apk\\Debug 并自增 versionCode"
+    doLast { publishApk("debug") }
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy("publishReleaseApk") }
+tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy("publishDebugApk") }

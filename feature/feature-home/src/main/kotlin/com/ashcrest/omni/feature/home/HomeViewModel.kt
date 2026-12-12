@@ -1,0 +1,355 @@
+package com.ashcrest.omni.feature.home
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ashcrest.omni.core.common.media.MediaType
+import com.ashcrest.omni.core.common.platform.Platform
+import com.ashcrest.omni.core.common.result.AppError
+import com.ashcrest.omni.core.common.url.Urls
+import com.ashcrest.omni.core.datastore.OmniSettings
+import com.ashcrest.omni.core.datastore.SettingsRepository
+import com.ashcrest.omni.core.downloader.DownloadManager
+import com.ashcrest.omni.core.downloader.DownloadPlanner
+import com.ashcrest.omni.parser.core.MediaInfo
+import com.ashcrest.omni.parser.core.ParseResult
+import com.ashcrest.omni.parser.core.ParserRegistry
+import com.ashcrest.omni.parser.core.TrackVariant
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import timber.log.Timber
+import javax.inject.Inject
+
+/**
+ * 首页 ViewModel。
+ *
+ * ## 职责
+ *
+ * 1. 输入链接、识别平台
+ * 2. 解析、展示结果、勾选内容与清晰度
+ * 3. 提交下载任务
+ *
+ * ## 状态设计
+ *
+ * 用单一的 [UiState] 而不是一堆散落的 `MutableStateFlow`：
+ * 解析结果、勾选、清晰度、错误是**同一份业务状态的不同侧面**，
+ * 拆开会导致「解析成功后旧错误还在」「换作品后勾选没重置」这类不一致。
+ */
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    private val registry: ParserRegistry,
+    private val downloadManager: DownloadManager,
+    private val settingsRepository: SettingsRepository,
+    private val clipboardReader: ClipboardReader,
+) : ViewModel() {
+
+    /** 一个解析结果 + 它的临时勾选状态 */
+    data class ResultItem(
+        val media: MediaInfo,
+        val selectedVariantId: String?,
+        val wantsVideo: Boolean,
+        val wantsImage: Boolean,
+        val wantsLive: Boolean,
+        val wantsAudio: Boolean,
+        /** 该作品可下载的内容类型 */
+        val availableKinds: Set<MediaType>,
+    ) {
+        val selectedVariant: TrackVariant?
+            get() = media.variants.firstOrNull { it.id == selectedVariantId }
+                ?: media.variants.firstOrNull()
+
+        val downloadCount: Int
+            get() {
+                var count = 0
+                if (wantsImage) count += media.images.size
+                if (wantsLive) count += media.liveVideos.count { it.isNotBlank() }
+                if (wantsVideo && selectedVariant != null) count += 1
+                if (wantsAudio && (media.musicUrl.isNotBlank() ||
+                        media.extras.any { it.first == DownloadPlanner.AUDIO_TRACK_KEY })
+                ) {
+                    count += 1
+                }
+                return count
+            }
+    }
+
+    /** 页面状态 */
+    data class UiState(
+        val input: String = "",
+        val detectedPlatform: Platform = Platform.UNKNOWN,
+        val isParsing: Boolean = false,
+        val results: List<ResultItem> = emptyList(),
+        val error: String? = null,
+        val toast: String? = null,
+        val settings: OmniSettings = OmniSettings(),
+    ) {
+        val canParse: Boolean get() = input.isNotBlank() && !isParsing
+        val hasResults: Boolean get() = results.isNotEmpty()
+    }
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private var parseJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                _state.value = _state.value.copy(settings = settings)
+            }
+        }
+    }
+
+    /**
+     * 更新输入并识别平台。
+     *
+     * 识别是**纯本地**的（正则匹配 host），不发请求 ——
+     * 用户粘贴后要立刻看到「识别到抖音」徽标，不能等网络。
+     */
+    fun onInputChange(text: String) {
+        val extracted = Urls.extractFirst(text) ?: text.trim()
+        val platform = if (extracted.isBlank()) {
+            Platform.UNKNOWN
+        } else {
+            runCatching { registry.detect(extracted) }.getOrDefault(Platform.UNKNOWN)
+        }
+        _state.value = _state.value.copy(
+            input = text,
+            detectedPlatform = platform,
+            // 输入变化时清掉旧错误，否则用户会看到与当前输入无关的报错
+            error = null,
+        )
+    }
+
+    /** 清空输入与结果 */
+    fun clear() {
+        parseJob?.cancel()
+        _state.value = _state.value.copy(
+            input = "",
+            detectedPlatform = Platform.UNKNOWN,
+            results = emptyList(),
+            error = null,
+            isParsing = false,
+        )
+    }
+
+    /** 粘贴剪贴板内容 */
+    fun paste(text: String) {
+        if (text.isBlank()) return
+        onInputChange(text)
+        parse()
+    }
+
+    /**
+     * 自动填充剪贴板。
+     *
+     * 仅在设置开启且输入框为空时生效。**不自动解析** ——
+     * 只把链接填进输入框，由用户确认后再发起网络请求。
+     * 这样既不越权，也符合「用户知情、用户可控」的隐私原则。
+     */
+    fun autoFillFromClipboard() {
+        viewModelScope.launch {
+            if (_state.value.input.isNotBlank()) return@launch
+            val result = clipboardReader.readLinkIfEnabled() ?: return@launch
+            _state.value = _state.value.copy(
+                input = result.url,
+                detectedPlatform = runCatching { registry.detect(result.url) }
+                    .getOrDefault(Platform.UNKNOWN),
+                toast = "已从剪贴板填入链接",
+            )
+        }
+    }
+
+    /**
+     * 解析。
+     *
+     * 结果里每个作品的初始勾选取「全局默认设置」，
+     * 用户在本页的改动**不写回设置**（需求：解析页临时勾选不影响默认）。
+     */
+    fun parse() {
+        val current = _state.value
+        val raw = Urls.extractFirst(current.input) ?: current.input.trim()
+        if (raw.isBlank()) {
+            _state.value = current.copy(error = "请先粘贴作品链接")
+            return
+        }
+
+        parseJob?.cancel()
+        _state.value = current.copy(isParsing = true, error = null, results = emptyList())
+
+        parseJob = viewModelScope.launch {
+            val settings = settingsRepository.settings.first()
+            val result = runCatching { registry.parse(raw) }
+                .onFailure { Timber.w(it, "解析异常") }
+                .getOrNull()
+
+            when (result) {
+                is ParseResult.Success -> {
+                    val items = result.items.map { media -> toResultItem(media, settings) }
+                    _state.value = _state.value.copy(
+                        isParsing = false,
+                        results = items,
+                        error = if (items.isEmpty()) "未解析到可下载的内容" else null,
+                    )
+                }
+
+                is ParseResult.Failure -> {
+                    _state.value = _state.value.copy(
+                        isParsing = false,
+                        error = result.message,
+                    )
+                }
+
+                null -> {
+                    _state.value = _state.value.copy(
+                        isParsing = false,
+                        error = "解析失败，请重试",
+                    )
+                }
+            }
+        }
+    }
+
+    /** 把一个作品转成可勾选的结果项 */
+    private fun toResultItem(media: MediaInfo, settings: OmniSettings): ResultItem {
+        val available = buildSet {
+            if (media.variants.isNotEmpty() || media.url != null) add(MediaType.VIDEO)
+            if (media.images.isNotEmpty()) add(MediaType.IMAGE)
+            if (media.hasLive) add(MediaType.LIVE)
+            if (media.musicUrl.isNotBlank() ||
+                media.extras.any { it.first == DownloadPlanner.AUDIO_TRACK_KEY }
+            ) {
+                add(MediaType.AUDIO)
+            }
+        }
+
+        return ResultItem(
+            media = media,
+            selectedVariantId = media.variants.firstOrNull()?.id,
+            // 全局默认 + 实际可用性求交：没有图集的作品不该显示「图片已勾选」
+            wantsVideo = settings.defaultDownloadVideo && MediaType.VIDEO in available,
+            wantsImage = settings.defaultDownloadImage && MediaType.IMAGE in available,
+            wantsLive = settings.defaultDownloadLive && MediaType.LIVE in available,
+            wantsAudio = settings.defaultDownloadAudio && MediaType.AUDIO in available,
+            availableKinds = available,
+        )
+    }
+
+    /** 切换清晰度 */
+    fun selectVariant(workId: String, variantId: String) {
+        _state.value = _state.value.copy(
+            results = _state.value.results.map { item ->
+                if (item.media.workId == workId) {
+                    item.copy(selectedVariantId = variantId)
+                } else {
+                    item
+                }
+            },
+        )
+    }
+
+    /** 切换内容勾选 */
+    fun toggleContent(workId: String, kind: MediaType) {
+        _state.value = _state.value.copy(
+            results = _state.value.results.map { item ->
+                if (item.media.workId != workId) return@map item
+                when (kind) {
+                    MediaType.VIDEO -> item.copy(wantsVideo = !item.wantsVideo)
+                    MediaType.IMAGE -> item.copy(wantsImage = !item.wantsImage)
+                    MediaType.LIVE -> item.copy(wantsLive = !item.wantsLive)
+                    MediaType.AUDIO -> item.copy(wantsAudio = !item.wantsAudio)
+                    MediaType.UNKNOWN -> item
+                }
+            },
+        )
+    }
+
+    /**
+     * 下载全部解析结果。
+     *
+     * 若某个作品一个内容都没勾，跳过它并提示，而不是报错中断整批。
+     */
+    fun downloadAll() {
+        val current = _state.value
+        if (current.results.isEmpty()) return
+
+        viewModelScope.launch {
+            val settings = settingsRepository.settings.first()
+            var totalJobs = 0
+            var skipped = 0
+
+            for (item in current.results) {
+                val contents = DownloadPlanner.Contents(
+                    video = item.wantsVideo,
+                    image = item.wantsImage,
+                    live = item.wantsLive,
+                    audio = item.wantsAudio,
+                )
+
+                if (!contents.video && !contents.image && !contents.live && !contents.audio) {
+                    skipped++
+                    continue
+                }
+
+                val jobs = DownloadPlanner.plan(
+                    media = item.media,
+                    contents = contents,
+                    variantId = item.selectedVariantId,
+                    useTitleAsFileName = settings.useTitleAsFileName,
+                    groupByPlatformAuthor = settings.groupByPlatformAuthor,
+                )
+                if (jobs.isEmpty()) {
+                    skipped++
+                    continue
+                }
+
+                downloadManager.enqueue(jobs)
+                totalJobs += jobs.size
+            }
+
+            val message = when {
+                totalJobs == 0 && skipped > 0 -> "请先勾选要下载的内容"
+                totalJobs == 0 -> "没有可下载的内容"
+                skipped > 0 -> "已加入 $totalJobs 个下载任务（$skipped 个作品已跳过）"
+                else -> "已加入 $totalJobs 个下载任务"
+            }
+
+            _state.value = _state.value.copy(toast = message)
+        }
+    }
+
+    /** 下载单个作品 */
+    fun downloadOne(workId: String) {
+        val item = _state.value.results.firstOrNull { it.media.workId == workId } ?: return
+        viewModelScope.launch {
+            val settings = settingsRepository.settings.first()
+            val jobs = DownloadPlanner.plan(
+                media = item.media,
+                contents = DownloadPlanner.Contents(
+                    video = item.wantsVideo,
+                    image = item.wantsImage,
+                    live = item.wantsLive,
+                    audio = item.wantsAudio,
+                ),
+                variantId = item.selectedVariantId,
+                useTitleAsFileName = settings.useTitleAsFileName,
+                groupByPlatformAuthor = settings.groupByPlatformAuthor,
+            )
+            if (jobs.isEmpty()) {
+                _state.value = _state.value.copy(toast = "请先勾选要下载的内容")
+                return@launch
+            }
+            downloadManager.enqueue(jobs)
+            _state.value = _state.value.copy(toast = "已加入 ${jobs.size} 个下载任务")
+        }
+    }
+
+    /** 消费一次性提示 */
+    fun consumeToast() {
+        _state.value = _state.value.copy(toast = null)
+    }
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  应用图标。
+
+  图标设计待定（用户明确说「软件图标待定」），这里先放一个
+  可用的占位：白色底的圆角方形 + 单色前景，符合 Android 13+
+  的主题图标（monochrome）规范。
+
+  替换时只需换 drawable 下的两个矢量即可，不需要改 manifest。
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/omni_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
+</adaptive-icon>

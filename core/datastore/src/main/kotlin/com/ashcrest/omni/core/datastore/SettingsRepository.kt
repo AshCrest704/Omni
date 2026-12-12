@@ -1,0 +1,187 @@
+package com.ashcrest.omni.core.datastore
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "omni_settings")
+
+/**
+ * 用户设置仓库。
+ *
+ * ## 类型泄漏陷阱（踩过）
+ *
+ * `androidx.datastore:datastore-preferences` 在 `core:datastore` 里必须是
+ * `api(...)` 而不是 `implementation(...)`，否则下游模块编译时报
+ * `MISSING_DEPENDENCY_CLASS: Preferences`。
+ *
+ * 同时 **不要把 `Preferences` 出现在公开签名里** —— 这里所有 setter
+ * 都用私有的 [store] 属性，公开 API 只有 `Flow<OmniSettings>` 与具体类型参数。
+ */
+@Singleton
+class SettingsRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private val store: DataStore<Preferences> get() = context.dataStore
+
+    val settings: Flow<OmniSettings> = store.data.map { prefs ->
+        OmniSettings(
+            concurrency = prefs[Keys.CONCURRENCY] ?: 0,
+            threadsPerFile = prefs[Keys.THREADS] ?: 0,
+            preferSystemDownloader = prefs[Keys.PREFER_SYSTEM] ?: false,
+            customDownloadTreeUri = prefs[Keys.DOWNLOAD_TREE] ?: "",
+
+            defaultDownloadVideo = prefs[Keys.DL_VIDEO] ?: true,
+            defaultDownloadImage = prefs[Keys.DL_IMAGE] ?: true,
+            defaultDownloadLive = prefs[Keys.DL_LIVE] ?: true,
+            defaultDownloadAudio = prefs[Keys.DL_AUDIO] ?: false,
+
+            useTitleAsFileName = prefs[Keys.USE_TITLE] ?: true,
+            groupByPlatformAuthor = prefs[Keys.GROUP_DIR] ?: false,
+
+            notifyProgress = prefs[Keys.NOTIFY_PROGRESS] ?: true,
+            notifyResult = prefs[Keys.NOTIFY_RESULT] ?: true,
+            autoReadClipboard = prefs[Keys.AUTO_CLIPBOARD] ?: false,
+
+            themeMode = ThemeMode.fromStorage(prefs[Keys.THEME_MODE]),
+            useMonet = prefs[Keys.USE_MONET] ?: true,
+            monetAccent = prefs[Keys.MONET_ACCENT] ?: 0,
+            monetPaletteStyle = prefs[Keys.PALETTE_STYLE] ?: "TonalSpot",
+            monetColorSpec = prefs[Keys.COLOR_SPEC] ?: "Spec2025",
+            pureBlack = prefs[Keys.PURE_BLACK] ?: false,
+            uiScale = prefs[Keys.UI_SCALE] ?: 1f,
+            blurEnabled = prefs[Keys.BLUR] ?: true,
+
+            predictiveBack = prefs[Keys.PREDICTIVE_BACK] ?: true,
+            edgeBackGesture = prefs[Keys.EDGE_BACK] ?: true,
+            pagerInterceptionMode = prefs[Keys.PAGER_MODE] ?: "Default",
+            bottomBarStyle = prefs[Keys.BOTTOM_BAR] ?: "Glass",
+
+            convertOutputTreeUri = prefs[Keys.CONVERT_TREE] ?: "",
+            convertKeepSource = prefs[Keys.CONVERT_KEEP_SOURCE] ?: true,
+            convertConcurrency = prefs[Keys.CONVERT_CONCURRENCY] ?: 1,
+        )
+    }
+
+    // ---- 下载 ----
+
+    suspend fun setConcurrency(value: Int) = put(Keys.CONCURRENCY, value.coerceIn(0, 6))
+
+    suspend fun setThreadsPerFile(value: Int) = put(Keys.THREADS, value.coerceIn(0, 8))
+
+    suspend fun setPreferSystemDownloader(value: Boolean) = put(Keys.PREFER_SYSTEM, value)
+
+    suspend fun setCustomDownloadTreeUri(uri: String) = put(Keys.DOWNLOAD_TREE, uri)
+
+    // ---- 默认下载内容 ----
+
+    suspend fun setDefaultDownloadVideo(value: Boolean) = put(Keys.DL_VIDEO, value)
+
+    suspend fun setDefaultDownloadImage(value: Boolean) = put(Keys.DL_IMAGE, value)
+
+    suspend fun setDefaultDownloadLive(value: Boolean) = put(Keys.DL_LIVE, value)
+
+    suspend fun setDefaultDownloadAudio(value: Boolean) = put(Keys.DL_AUDIO, value)
+
+    // ---- 文件名 ----
+
+    suspend fun setUseTitleAsFileName(value: Boolean) = put(Keys.USE_TITLE, value)
+
+    suspend fun setGroupByPlatformAuthor(value: Boolean) = put(Keys.GROUP_DIR, value)
+
+    // ---- 通知 ----
+
+    suspend fun setNotifyProgress(value: Boolean) = put(Keys.NOTIFY_PROGRESS, value)
+
+    suspend fun setNotifyResult(value: Boolean) = put(Keys.NOTIFY_RESULT, value)
+
+    suspend fun setAutoReadClipboard(value: Boolean) = put(Keys.AUTO_CLIPBOARD, value)
+
+    // ---- 外观 ----
+
+    suspend fun setThemeMode(mode: ThemeMode) = put(Keys.THEME_MODE, mode.storage)
+
+    suspend fun setUseMonet(value: Boolean) = put(Keys.USE_MONET, value)
+
+    suspend fun setMonetAccent(index: Int) = put(Keys.MONET_ACCENT, index)
+
+    suspend fun setPaletteStyle(value: String) = put(Keys.PALETTE_STYLE, value)
+
+    suspend fun setColorSpec(value: String) = put(Keys.COLOR_SPEC, value)
+
+    suspend fun setPureBlack(value: Boolean) = put(Keys.PURE_BLACK, value)
+
+    suspend fun setUiScale(value: Float) = put(Keys.UI_SCALE, value.coerceIn(0.8f, 1.3f))
+
+    suspend fun setBlurEnabled(value: Boolean) = put(Keys.BLUR, value)
+
+    // ---- 交互 ----
+
+    suspend fun setPredictiveBack(value: Boolean) = put(Keys.PREDICTIVE_BACK, value)
+
+    suspend fun setEdgeBackGesture(value: Boolean) = put(Keys.EDGE_BACK, value)
+
+    suspend fun setPagerInterceptionMode(value: String) = put(Keys.PAGER_MODE, value)
+
+    suspend fun setBottomBarStyle(value: String) = put(Keys.BOTTOM_BAR, value)
+
+    // ---- 转换 ----
+
+    suspend fun setConvertOutputTreeUri(uri: String) = put(Keys.CONVERT_TREE, uri)
+
+    suspend fun setConvertKeepSource(value: Boolean) = put(Keys.CONVERT_KEEP_SOURCE, value)
+
+    suspend fun setConvertConcurrency(value: Int) = put(Keys.CONVERT_CONCURRENCY, value.coerceIn(1, 4))
+
+    private suspend fun <T> put(key: Preferences.Key<T>, value: T) {
+        store.edit { it[key] = value }
+    }
+
+    private object Keys {
+        val CONCURRENCY = intPreferencesKey("concurrency")
+        val THREADS = intPreferencesKey("threads_per_file")
+        val PREFER_SYSTEM = booleanPreferencesKey("prefer_system_downloader")
+        val DOWNLOAD_TREE = stringPreferencesKey("download_tree_uri")
+
+        val DL_VIDEO = booleanPreferencesKey("dl_video")
+        val DL_IMAGE = booleanPreferencesKey("dl_image")
+        val DL_LIVE = booleanPreferencesKey("dl_live")
+        val DL_AUDIO = booleanPreferencesKey("dl_audio")
+
+        val USE_TITLE = booleanPreferencesKey("use_title_as_name")
+        val GROUP_DIR = booleanPreferencesKey("group_by_platform_author")
+
+        val NOTIFY_PROGRESS = booleanPreferencesKey("notify_progress")
+        val NOTIFY_RESULT = booleanPreferencesKey("notify_result")
+        val AUTO_CLIPBOARD = booleanPreferencesKey("auto_read_clipboard")
+
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val USE_MONET = booleanPreferencesKey("use_monet")
+        val MONET_ACCENT = intPreferencesKey("monet_accent")
+        val PALETTE_STYLE = stringPreferencesKey("palette_style")
+        val COLOR_SPEC = stringPreferencesKey("color_spec")
+        val PURE_BLACK = booleanPreferencesKey("pure_black")
+        val UI_SCALE = floatPreferencesKey("ui_scale")
+        val BLUR = booleanPreferencesKey("blur_enabled")
+
+        val PREDICTIVE_BACK = booleanPreferencesKey("predictive_back")
+        val EDGE_BACK = booleanPreferencesKey("edge_back_gesture")
+        val PAGER_MODE = stringPreferencesKey("pager_interception_mode")
+        val BOTTOM_BAR = stringPreferencesKey("bottom_bar_style")
+
+        val CONVERT_TREE = stringPreferencesKey("convert_tree_uri")
+        val CONVERT_KEEP_SOURCE = booleanPreferencesKey("convert_keep_source")
+        val CONVERT_CONCURRENCY = intPreferencesKey("convert_concurrency")
+    }
+}

@@ -1,0 +1,115 @@
+package com.ashcrest.omni.core.datastore
+
+/**
+ * 用户设置的数据模型。
+ *
+ * ## 设计约束
+ *
+ * 1. 全部字段有明确默认值 —— 首次启动不需要「初始化写入」，
+ *    读不到就用默认，避免首启时 DataStore 文件还没建立导致的空态。
+ * 2. 枚举以 `String` 形式落盘（见 [ThemeMode] 等），
+ *    **不要**存 `ordinal`：一旦枚举顺序调整，老用户的设置会错位。
+ * 3. 新增字段只需加属性 + 在 [SettingsRepository] 里加 key，
+ *    不需要迁移脚本。
+ */
+data class OmniSettings(
+    // ---- 下载 ----
+    /** 下载并发数；0 = 智能 */
+    val concurrency: Int = 0,
+    /** 单文件分片线程数；0 = 智能 */
+    val threadsPerFile: Int = 0,
+    /** 是否优先交给系统下载器（大文件） */
+    val preferSystemDownloader: Boolean = false,
+    /** 自定义下载目录（SAF tree uri）；空串 = 用系统 Download 目录 */
+    val customDownloadTreeUri: String = "",
+
+    // ---- 下载内容默认勾选 ----
+    val defaultDownloadVideo: Boolean = true,
+    val defaultDownloadImage: Boolean = true,
+    val defaultDownloadLive: Boolean = true,
+    /** 音频默认**不下载**：多数场景只需要视频/图 */
+    val defaultDownloadAudio: Boolean = false,
+
+    // ---- 文件名 ----
+    /** 是否用作品文案作文件名；false 则用「平台_作品ID」 */
+    val useTitleAsFileName: Boolean = true,
+    /** 是否按「平台/作者」建子目录 */
+    val groupByPlatformAuthor: Boolean = false,
+
+    // ---- 通知与剪贴板 ----
+    val notifyProgress: Boolean = true,
+    val notifyResult: Boolean = true,
+    /** 打开应用时自动读取剪贴板（仅在用户主动进入首页时） */
+    val autoReadClipboard: Boolean = false,
+
+    // ---- 外观 ----
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val useMonet: Boolean = true,
+    val monetAccent: Int = 0,
+    val monetPaletteStyle: String = "TonalSpot",
+    val monetColorSpec: String = "Spec2025",
+    val pureBlack: Boolean = false,
+    val uiScale: Float = 1f,
+    /** 是否启用玻璃/模糊材质 */
+    val blurEnabled: Boolean = true,
+
+    // ---- 交互 ----
+    val predictiveBack: Boolean = true,
+    val edgeBackGesture: Boolean = true,
+    val pagerInterceptionMode: String = "Default",
+    val bottomBarStyle: String = "Glass",
+
+    // ---- 转换 ----
+    /** 转换产物目录（SAF tree uri）；空串 = 与源文件同目录 */
+    val convertOutputTreeUri: String = "",
+    /** 转换完成后是否保留源文件 */
+    val convertKeepSource: Boolean = true,
+    /** 转换并发数 */
+    val convertConcurrency: Int = 1,
+)
+
+/** 深浅模式 */
+enum class ThemeMode(val storage: String, val label: String) {
+    SYSTEM("system", "跟随系统"),
+    LIGHT("light", "浅色"),
+    DARK("dark", "深色"),
+    ;
+
+    companion object {
+        fun fromStorage(value: String?): ThemeMode =
+            entries.firstOrNull { it.storage == value } ?: SYSTEM
+    }
+}
+
+/**
+ * 下载器选择。
+ */
+enum class DownloaderKind(val storage: String, val label: String) {
+    /** 自建下载引擎（分片、断点续传、进度聚合） */
+    BUILTIN("builtin", "内置下载器"),
+
+    /** 系统 DownloadManager（省电，但请求头受限） */
+    SYSTEM("system", "系统下载器"),
+    ;
+
+    companion object {
+        fun fromStorage(value: String?): DownloaderKind =
+            entries.firstOrNull { it.storage == value } ?: BUILTIN
+    }
+}
+
+/**
+ * 清晰度偏好。
+ */
+enum class QualityPreference(val storage: String, val label: String) {
+    HIGHEST("highest", "最高清晰度"),
+    P1080("1080", "优先 1080P"),
+    P720("720", "优先 720P"),
+    SMALLEST("smallest", "最小体积"),
+    ;
+
+    companion object {
+        fun fromStorage(value: String?): QualityPreference =
+            entries.firstOrNull { it.storage == value } ?: HIGHEST
+    }
+}

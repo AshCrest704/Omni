@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 网络 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <!--
+      仅 arm64-v8a。
+
+      本项目没有 native 依赖（无 ffmpeg、无 yt-dlp），
+      abiFilters 只作声明，防止将来引入 native 库时漏配。
+    -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+
+    <application
+        android:name=".app.OmniApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="false"
+        android:theme="@style/Theme.Omni"
+        tools:targetApi="37">
+
+        <!--
+          金标联盟开放能力适配：声明本应用支持深色模式与动态字体。
+          系统在「深色模式」「字体大小」设置中会把本应用列为已适配，
+          避免被强制反色或强制缩放。
+        -->
+        <meta-data
+            android:name="com.android.settings.support_dark_mode"
+            android:value="true" />
+        <meta-data
+            android:name="android.settings.support_font_scale"
+            android:value="true" />
+
+        <!--
+          OriginOS（vivo）强制反色：必须显式关闭。
+
+          vivo 系统会为「未声明适配」的应用做强制深色转换，
+          表现是配色全乱、图片反相。Miuix 的 VariableSymbolPainter
+          与 RuntimeShader 也有内部的 vivo 守卫，但 manifest 声明是前提。
+        -->
+        <meta-data
+            android:name="android.vivo_nightmode_support"
+            android:value="false" />
+
+        <!-- 最大宽高比：允许在长屏/折叠屏上全屏 -->
+        <meta-data
+            android:name="android.max_aspect"
+            android:value="2.4" />
+
+        <activity
+            android:name=".app.MainActivity"
+            android:exported="true"
+            android:configChanges="uiMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen"
+            android:launchMode="singleTop"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.Omni">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- 从其他应用分享链接进来 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+    </application>
+
+</manifest>

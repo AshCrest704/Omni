@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  数据提取规则（Android 12+）。
+
+  全部关闭：本应用不备份任何数据。
+  - 下载任务记录含平台链接，属于用户行为数据，不应离开设备
+  - 设置项虽不含敏感信息，但恢复时可能把「自定义下载目录」这类
+    URI 权限一起带过来，在新设备上必然失效，反而制造困惑
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="file" />
+        <exclude domain="external" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" />
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="file" />
+        <exclude domain="external" />
+    </device-transfer>
+</data-extraction-rules>

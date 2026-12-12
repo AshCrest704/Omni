@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!--
+      应用主题。
+
+      用 `Theme.AppCompat.DayNight.NoActionBar` 而不是 Material3 主题：
+      UI 全部是 Compose + Miuix，Activity 主题只负责窗口背景与启动画面，
+      不需要任何 Material 组件样式。
+
+      `windowBackground` 与 Compose 首帧背景一致，避免冷启动闪白/闪黑。
+      `windowLightStatusBar` 由 Compose 侧（OmniTheme 的 SideEffect）按实际
+      主题动态设置，这里只给一个合理默认值。
+    -->
+    <style name="Theme.Omni" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/omni_window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <!--
+          导航条适配（金标联盟要求）：不强制对比度遮罩。
+          强制遮罩会在手势条下方画一条半透明色带，破坏 Edge-to-Edge 观感。
+        -->
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <!-- 允许内容延伸到刘海/挖孔区，由 Compose 侧 insets 避让 -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+
+</resources>

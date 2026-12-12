@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      启动窗口背景。
+
+      必须与 Compose 首帧的背景色一致，否则冷启动会看到一瞬白屏/黑屏闪烁。
+      用 surface 的静态浅色值（Miuix 静态浅色主题的 surface）。
+    -->
+    <color name="omni_window_background">#FFF7F7F7</color>
+    <color name="omni_launcher_background">#FFFFFFFF</color>
+</resources>

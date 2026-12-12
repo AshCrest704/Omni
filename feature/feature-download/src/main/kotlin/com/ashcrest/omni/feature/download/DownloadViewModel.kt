@@ -1,0 +1,120 @@
+package com.ashcrest.omni.feature.download
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ashcrest.omni.core.database.DownloadStatus
+import com.ashcrest.omni.core.database.DownloadTaskEntity
+import com.ashcrest.omni.core.downloader.DownloadManager
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+/**
+ * 下载任务中心 ViewModel。
+ *
+ * 直接把 DAO 的 Flow 与内存进度合并成 UI 状态：
+ * Room 的进度最多滞后 5 秒（常态化持久化间隔），
+ * 内存进度是实时的，两者合并后 UI 既流畅又能在进程恢复后接上。
+ */
+@HiltViewModel
+class DownloadViewModel @Inject constructor(
+    private val downloadManager: DownloadManager,
+) : ViewModel() {
+
+    /** 一条任务 + 其实时进度 */
+    data class TaskUi(
+        val entity: DownloadTaskEntity,
+        val downloaded: Long,
+        val total: Long,
+        val speed: Long,
+    ) {
+        val fraction: Float
+            get() = if (total > 0) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
+
+        val status: DownloadStatus get() = DownloadStatus.fromName(entity.status)
+
+        val isActive: Boolean
+            get() = status in setOf(
+                DownloadStatus.QUEUED,
+                DownloadStatus.RUNNING,
+                DownloadStatus.PAUSED,
+            )
+
+        val canPause: Boolean get() = status == DownloadStatus.RUNNING
+        val canResume: Boolean get() = status == DownloadStatus.PAUSED
+        val canCancel: Boolean get() = isActive
+        val canRetry: Boolean get() = status == DownloadStatus.FAILED
+    }
+
+    /** 页面状态 */
+    data class UiState(
+        val tasks: List<TaskUi> = emptyList(),
+        val filter: Filter = Filter.ALL,
+    ) {
+        val filtered: List<TaskUi>
+            get() = when (filter) {
+                Filter.ALL -> tasks
+                Filter.ACTIVE -> tasks.filter { it.isActive }
+                Filter.DONE -> tasks.filter { !it.isActive }
+            }
+
+        val activeCount: Int get() = tasks.count { it.isActive }
+        val totalSpeed: Long
+            get() = tasks.filter { it.status == DownloadStatus.RUNNING }.sumOf { it.speed }
+    }
+
+    enum class Filter(val label: String) {
+        ALL("全部"),
+        ACTIVE("进行中"),
+        DONE("已完成"),
+    }
+
+    private val filterFlow = kotlinx.coroutines.flow.MutableStateFlow(Filter.ALL)
+
+    val state: StateFlow<UiState> = combine(
+        downloadManager.observeAll(),
+        downloadManager.observeProgress(),
+        filterFlow,
+    ) { entities, progress, filter ->
+        UiState(
+            tasks = entities.map { entity ->
+                val live = progress[entity.taskKey]
+                TaskUi(
+                    entity = entity,
+                    downloaded = live?.downloaded ?: entity.downloadedBytes,
+                    total = live?.total ?: entity.totalBytes,
+                    speed = live?.speed ?: 0,
+                )
+            },
+            filter = filter,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
+
+    fun setFilter(filter: Filter) {
+        filterFlow.value = filter
+    }
+
+    fun pause(taskKey: String) {
+        viewModelScope.launch { downloadManager.pause(taskKey) }
+    }
+
+    fun resume(taskKey: String) {
+        viewModelScope.launch { downloadManager.resume(taskKey) }
+    }
+
+    fun cancel(taskKey: String) {
+        viewModelScope.launch { downloadManager.cancel(taskKey) }
+    }
+
+    fun retry(taskKey: String) {
+        viewModelScope.launch { downloadManager.retry(taskKey) }
+    }
+
+    fun clearFinished() {
+        viewModelScope.launch { downloadManager.clearFinished() }
+    }
+}
