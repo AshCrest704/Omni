@@ -12,6 +12,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -50,6 +51,26 @@ fun rememberHorizontalCutoutInsets(): WindowInsets {
         displayCutout.union(navigationBars).only(WindowInsetsSides.Horizontal)
     }
 }
+
+/**
+ * 顶栏标题的透明度（0..1），由宽屏侧边栏的 morph 进度驱动。
+ *
+ * ## 为什么需要它
+ *
+ * 宽屏 Rail **展开**时，面板自己已经标出了当前页（选中项高亮），
+ * 顶栏再显示一遍标题属于重复信息；而 Rail **收起**成一颗居中胶囊后，
+ * 面板上的文字全部消失，此时顶栏标题必须出现，否则用户不知道自己在哪一页。
+ *
+ * 所以标题透明度 = `railState.progress`：
+ * - Rail 展开（progress = 1）→ 标题透明（隐藏）
+ * - Rail 收起（progress = 0）→ 标题不透明（显示）
+ *
+ * 窄屏没有 Rail，恒为 1（始终显示）。
+ *
+ * 与 [LocalSidebarStartInset] 一样，这里传的是 **lambda**，
+ * 让读取推迟到 draw 阶段 —— morph 期间不触发顶栏重组。
+ */
+val LocalTopAppBarTitleAlpha = compositionLocalOf<() -> Float> { { 1f } }
 
 /**
  * 宽屏侧边导航栏占用的起始边宽度（`progress` 驱动的动态值）。
@@ -127,6 +148,28 @@ fun Modifier.sidebarStartInset(): Modifier {
  */
 @Composable
 fun rememberSidebarStartInset(): Dp = LocalSidebarStartInset.current()
+
+/**
+ * 顶栏是否应该「展开式」（大标题 + 滚动收起）。
+ *
+ * 宽屏有侧边栏时**必须关闭**：
+ * - 侧栏本身已经承担了「我在哪一页」的指示；
+ * - 大标题在宽屏下会占据内容区顶部一大块，把页面内容压得很低（用户反馈的问题）；
+ * - Mishka 的做法就是 `expandable = !rememberIsWideScreen()`。
+ *
+ * 窄屏保持开启 —— 大标题是 HyperOS / iOS 风格的标志性元素，滚动时收进顶栏。
+ */
+@Composable
+fun rememberTopAppBarExpandable(): Boolean =
+    LocalConfiguration.current.screenWidthDp < WideScreenBreakpointDp
+
+/**
+ * 宽屏断点：窗口宽度达到此值改用侧边导航栏。
+ *
+ * 与 `MainShell` 里的判断保持同一个数字（600dp 是 Material 的通用断点，
+ * 也是 Mishka 的取值）。放在 core/ui 是因为顶栏与页面都要用它。
+ */
+private const val WideScreenBreakpointDp = 600
 
 /**
  * 让内容避开横屏缺口 / 侧边导航栏，**并**避开宽屏侧边栏（若启用）。

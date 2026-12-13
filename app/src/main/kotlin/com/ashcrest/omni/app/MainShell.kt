@@ -33,6 +33,7 @@ import com.ashcrest.omni.core.ui.component.BottomBarStyle
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
 import com.ashcrest.omni.core.ui.component.LocalSidebarStartInset
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
 import com.ashcrest.omni.core.ui.component.rememberHorizontalCutoutInsets
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import com.ashcrest.omni.feature.convert.ConvertScreen
@@ -343,7 +344,26 @@ private fun MainShellContent(
         }
     }
 
-    CompositionLocalProvider(LocalSidebarStartInset provides sidebarStartInset) {
+    // 顶栏标题透明度：**等于 Rail 的 morph 进度**。
+    //
+    // - Rail 展开（progress = 1）→ 标题透明。面板自己已高亮当前项，
+    //   顶栏再显示一遍标题属于重复（用户截图里「侧栏展开时标题还在」）。
+    // - Rail 收起（progress = 0）→ 标题不透明。收起后胶囊上没有文字，
+    //   此时顶栏标题是唯一的位置指示。
+    //
+    // 同样传 lambda：读取推迟到 draw 阶段，morph 期间顶栏不重组。
+    val topAppBarTitleAlpha: () -> Float = remember(railState) {
+        if (railState != null) {
+            { railState.progress.coerceIn(0f, 1f) }
+        } else {
+            { 1f }
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalSidebarStartInset provides sidebarStartInset,
+        LocalTopAppBarTitleAlpha provides topAppBarTitleAlpha,
+    ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         // 透明容器：背景由 pager 所在的 Box 绘制（同时作为玻璃采样源）

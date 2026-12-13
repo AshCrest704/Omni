@@ -37,6 +37,8 @@ import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
+import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
@@ -136,6 +138,10 @@ fun ConvertScreen(
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
                 // 小窗/分屏保持开启，只有极端小窗口才降级（见 allowProgressiveBlur 注释）。
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
+                // 宽屏有侧栏时关闭大标题：侧栏已指示当前页，大标题只会把内容压低
+                expandable = rememberTopAppBarExpandable(),
+                // 标题透明度跟随 Rail morph：展开时隐藏（侧栏已高亮）、收起时显示（胶囊无文字）
+                titleAlpha = LocalTopAppBarTitleAlpha.current,
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
