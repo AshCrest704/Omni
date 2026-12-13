@@ -33,8 +33,8 @@ class OmniPathsTest {
 
     @Test
     fun `display paths omit storage root`() {
-        assertEquals("/Omni/Download", OmniPaths.DOWNLOAD_DISPLAY_PATH)
-        assertEquals("/Omni/格式转换", OmniPaths.CONVERT_DISPLAY_PATH)
+        assertEquals("Omni/Download", OmniPaths.DOWNLOAD_DISPLAY_PATH)
+        assertEquals("Omni/格式转换", OmniPaths.CONVERT_DISPLAY_PATH)
         assertFalse(OmniPaths.DOWNLOAD_DISPLAY_PATH.contains("/storage/emulated/0"))
         assertFalse(OmniPaths.CONVERT_DISPLAY_PATH.contains("/storage/emulated/0"))
     }
@@ -64,11 +64,11 @@ class OmniPathsTest {
     @Test
     fun `displayPath returns default when tree uri blank`() {
         assertEquals(
-            "/Omni/Download",
+            "Omni/Download",
             OmniPaths.displayPath("", OmniPaths.DOWNLOAD_DISPLAY_PATH),
         )
         assertEquals(
-            "/Omni/Download",
+            "Omni/Download",
             OmniPaths.displayPath("   ", OmniPaths.DOWNLOAD_DISPLAY_PATH),
         )
     }
@@ -77,7 +77,7 @@ class OmniPathsTest {
     fun `displayPath parses saf tree uri`() {
         val uri = "content://com.android.externalstorage.documents/tree/primary%3AOmni%2FDownload"
         assertEquals(
-            "/Omni/Download",
+            "Omni/Download",
             OmniPaths.displayPath(uri, OmniPaths.DOWNLOAD_DISPLAY_PATH),
         )
     }

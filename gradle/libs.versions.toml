@@ -25,6 +25,13 @@ jsoup = "1.24.1"
 coil = "3.7.0"
 timber = "5.0.1"
 
+# HiddenApiBypass（LSPosed）：解除 Android 隐藏 API 名单拦截。
+# 本项目只用它做一件事 —— 调用 ApplicationInfo.setEnableOnBackInvokedCallback
+# 这一个 @SystemApi，让「预测性返回手势」开关能在运行时真正切换。
+# 没有它，getDeclaredMethod 会被隐藏 API 名单直接拦下抛 NoSuchMethodException，
+# 反射静默失败，开关就成了摆设。版本与 Mishka 保持一致（6.2）。
+hiddenApiBypass = "6.2"
+
 junit = "4.13.2"
 robolectric = "4.16"
 okhttpMockWebServer = "5.5.1"
@@ -106,6 +113,9 @@ jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
 timber = { module = "com.jakewharton.timber:timber", version.ref = "timber" }
+
+# 仅用于 setEnableOnBackInvokedCallback（预测性返回开关的运行时切换）
+hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenApiBypass" }
 
 javax-inject = { module = "javax.inject:javax.inject", version = "1" }
 

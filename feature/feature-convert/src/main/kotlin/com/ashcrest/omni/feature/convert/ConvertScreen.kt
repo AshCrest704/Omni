@@ -31,6 +31,7 @@ import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
+import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -90,6 +91,17 @@ fun ConvertScreen(
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
 
+    // 「滚动后才浮起」：contentOffset < -1f 表示已向上滚过，
+    // overscrollOffset != 0 表示正在过滚（内容不足一屏时唯一能触发的路径）。
+    // 不能用 canScrollBackward —— 它在内容不足一屏时恒为 false。
+    val topBarState = scrollBehavior.state
+    val isContentScrolled = topBarState.contentOffset < -1f || topBarState.overscrollOffset != 0f
+
+    // 小窗 / 分屏下渐进式模糊会把下方内容生硬截断（Miuix rc06 内部 band 裁剪区
+    // 按 systemBars + 常量算高度，窗口变矮时与顶栏可见范围对不齐）。
+    // 这是**规避而非修复**：多窗口形态下退化为普通玻璃顶栏（渐变 band 仍在）。
+    val allowProgressiveBlur = rememberAllowProgressiveBlur()
+
     val picker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -113,13 +125,14 @@ fun ConvertScreen(
                 title = "转格式",
                 // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
-                progressiveBlur = blurEnabled,
+                // 小窗/分屏时强制关闭（见 allowProgressiveBlur 注释）。
+                progressiveBlur = blurEnabled && allowProgressiveBlur,
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮常驻（关键修复）：
                 // 此参数只驱动按钮材质进度，**不门控** backdrop 采样。
                 // 传常量 true，避免内容不足一屏（canScrollBackward 恒 false）时按钮没有玻璃底。
-                isContentScrolled = true,
+                isContentScrolled = isContentScrolled,
                 actions = {
                     // 右上角：悬浮圆形玻璃按钮 → 转换设置（不再显示「设置」文字）
                     GlassIconButton(onClick = onOpenSettings) {

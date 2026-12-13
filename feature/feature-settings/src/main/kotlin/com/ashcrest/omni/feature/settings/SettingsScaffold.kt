@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ashcrest.omni.core.ui.component.TopLayer
+import com.ashcrest.omni.core.ui.component.TopLayerHostScope
+import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Icon
@@ -94,14 +97,64 @@ internal fun SettingsPage(
     // list 必须放最后：调用点用尾随 lambda 传列表内容
     list: LazyListScope.() -> Unit,
 ) {
+    // 兜底提供 TopLayer 宿主。
+    //
+    // 一级页（设置 Tab）在 `MainShell` 内部，已经有一份宿主，这里会**直接复用**
+    // （TopLayerHostScope 在检测到父宿主后不再自建，避免双份宿主导致浮层提交错层）。
+    // 二级页（主题设置 / 关于 / 转换设置 …）由 `NavDisplay` 整页压栈，
+    // 是 `MainShell` 的**兄弟节点**，看不到它的 CompositionLocal —— 此时这里自建
+    // 一份全屏宿主，保证「强调色」这类玻璃下拉依旧渲染在页面所有兄弟元素之上。
+    TopLayerHostScope {
+        SettingsPageContent(
+            title = title,
+            onBack = onBack,
+            blurEnabled = blurEnabled,
+            extraBottomPadding = extraBottomPadding,
+            actions = actions,
+            popups = popups,
+            dialogs = dialogs,
+            list = list,
+        )
+    }
+}
+
+/** [SettingsPage] 的实际骨架；拆出来只为让 [TopLayerHostScope] 包在整页外层。 */
+@Composable
+private fun SettingsPageContent(
+    title: String,
+    onBack: (() -> Unit)?,
+    blurEnabled: Boolean,
+    extraBottomPadding: Dp,
+    actions: @Composable RowScope.() -> Unit,
+    popups: @Composable BoxScope.(Backdrop?) -> Unit,
+    dialogs: @Composable (Backdrop?) -> Unit,
+    list: LazyListScope.() -> Unit,
+) {
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
     // 采样源自带不透明底色：单趟不透明填充，避免录制到透明层后玻璃采到黑块
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
+    // 「滚动后才浮起」的判定（Mishka `AdaptiveTopAppBar` 同款）：
+    //   contentOffset < -1f   → 列表已向上滚过（第一项被顶出视口）
+    //   overscrollOffset != 0 → 正在下拉过滚（内容不足一屏时唯一能触发的路径）
+    // 两者任一成立即让玻璃按钮浮起。这样内容不足一屏时强行上滑也能浮现控件，
+    // 而页面静止时按钮保持无玻璃底（符合 HyperOS 观感）。
+    //
+    // 用 `scrollBehavior.state` 而不是 `listState.canScrollBackward`：
+    // 后者在内容不足一屏时恒为 false，且不感知 overscroll。
+    val topBarState = scrollBehavior.state
+    val isContentScrolled = topBarState.contentOffset < -1f || topBarState.overscrollOffset != 0f
+
     // 关闭模糊时把 backdrop 传成 null：GlassTopAppBar / GlassIconButton 会回落到
     // 不透明填充色，而不是「采样一个空层」导致黑块。
     val samplingBackdrop: Backdrop? = if (blurEnabled) backdrop else null
+
+    // 小窗 / 分屏下渐进式模糊会把下方内容生硬截断（Miuix rc06 内部 band 裁剪区
+    // 按 systemBars + 常量算高度，窗口变矮时与顶栏可见范围对不齐）。
+    // 这是**规避而非修复**：多窗口形态下退化为普通玻璃顶栏（渐变 band 仍在），
+    // 判定条件见 rememberAllowProgressiveBlur。
+    val allowProgressiveBlur = rememberAllowProgressiveBlur()
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -112,12 +165,17 @@ internal fun SettingsPage(
                 title = title,
                 // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
-                progressiveBlur = blurEnabled,
-                // 玻璃按钮常驻（关键修复）：
-                // 该参数只驱动按钮材质进度，**不门控** backdrop 采样。
-                // 传常量 true 而不是 listState.canScrollBackward —— 后者在内容不足一屏时
-                // 恒为 false，导致返回按钮没有玻璃底，表现为「只有长列表才有玻璃」。
-                isContentScrolled = true,
+                // 小窗/分屏时强制关闭（见 allowProgressiveBlur 注释）。
+                progressiveBlur = blurEnabled && allowProgressiveBlur,
+                // 悬浮玻璃按钮：**滚动后才出现**。
+                //
+                // 语义（与 Mishka `AdaptiveTopAppBar` 一致）：
+                // `contentOffset < -1f` 表示列表已向上滚动过（第一项被顶出视口），
+                // 或 `overscrolled` 表示正在下拉过滚。两者任一成立就显示玻璃底。
+                //
+                // 注意**不能**恒传 true —— 那会让按钮在页面静止时就带玻璃底，
+                // 看起来像「常驻悬浮」，与 HyperOS 的「滚动才浮起」不符。
+                isContentScrolled = isContentScrolled,
                 backdrop = samplingBackdrop,
                 scrollBehavior = scrollBehavior,
                 navigationIcon = {
@@ -245,6 +303,21 @@ internal fun DropdownSettingRow(
  * 必须作为 [SettingsPage] 的 `popups` 插槽内容（BoxScope 且位于录制层外）。
  * 不要用 `if (state.show)` 包裹调用 —— 组件靠 `show` 参数跑离场动画。
  *
+ * ## 为什么包一层 [TopLayer]
+ *
+ * `GlassDropdownPopup` 是 **`BoxScope` 浮层**（不是 `Scaffold` 托管的
+ * `MiuixPopupHost` 家族），写在页面 content 里就必然被 `Scaffold` 的
+ * `bottomBar` 盖住 —— `Scaffold` 的放置顺序是 content 先、bottomBar 后。
+ * 表现就是「设置页点『强调色』，菜单下半部分被悬浮底栏吃掉」。
+ *
+ * 提交到 [TopLayer] 后，面板由 `MainShell` 最外层的 [TopLayerHost] 渲染，
+ * 位于底栏之上。注意以下几点不能动：
+ * - **`backdrop` 必须显式传参**（不能从 CompositionLocal 隐式摸）：
+ *   浮层要采样的是**本页**的 backdrop，而宿主在录制层之外，拿不到页面的隐式值。
+ * - **`anchorBounds` 仍是窗口坐标**（`boundsInWindow()`），
+ *   `TopLayerHost` 是贴窗口原点的全屏 Box，所以对位不变。
+ * - **保持 `show` 驱动、不要 `if (show)` 包裹**：离场动画依赖组件一直留在组合里。
+ *
  * 选中项的 `Confirm` 触感属于本组件的职责：`GlassPopupItem` 只做
  * `selectable`，没有任何 haptic（Miuix 把触感交给上层容器）。
  */
@@ -258,23 +331,25 @@ internal fun BoxScope.DropdownPopup(
 ) {
     val hapticFeedback = LocalHapticFeedback.current
 
-    GlassDropdownPopup(
-        show = state.show,
-        onDismissRequest = { state.show = false },
-        anchorBounds = state.anchorBounds,
-        backdrop = backdrop,
-        anchor = state.anchor,
-    ) {
-        items.forEachIndexed { index, text ->
-            GlassPopupItem(
-                text = text,
-                selected = index == selectedIndex,
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onSelect(index)
-                    state.show = false
-                },
-            )
+    TopLayer {
+        GlassDropdownPopup(
+            show = state.show,
+            onDismissRequest = { state.show = false },
+            anchorBounds = state.anchorBounds,
+            backdrop = backdrop,
+            anchor = state.anchor,
+        ) {
+            items.forEachIndexed { index, text ->
+                GlassPopupItem(
+                    text = text,
+                    selected = index == selectedIndex,
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onSelect(index)
+                        state.show = false
+                    },
+                )
+            }
         }
     }
 }

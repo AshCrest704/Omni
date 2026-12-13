@@ -143,6 +143,24 @@
 -dontwarn android.os.SystemProperties
 
 # ---------------------------------------------------------------------------
+# HiddenApiBypass（预测性返回开关）
+#
+# 只用它解除 ApplicationInfo.setEnableOnBackInvokedCallback 的隐藏 API 拦截。
+# AAR 自带 consumer proguard 规则（-keepclassmembers Helper$* { *; }），
+# 这里再显式保留一份：release 会 minify，若 Helper 的内部成员被改名/裁掉，
+# 它靠 Unsafe 反射写入方法签名的逻辑会静默失效 —— 表现就是开关再次变成摆设。
+# ---------------------------------------------------------------------------
+
+-keep class org.lsposed.hiddenapibypass.** { *; }
+-keepclassmembers class org.lsposed.hiddenapibypass.Helper$* { *; }
+-dontwarn org.lsposed.hiddenapibypass.**
+-dontwarn dalvik.system.VMRuntime
+
+# setEnableOnBackInvokedCallback 是 @hide 方法，编译期不可见，
+# 用字符串反射调用，R8 无从判断，必须关掉这一类的告警
+-dontwarn android.content.pm.ApplicationInfo
+
+# ---------------------------------------------------------------------------
 # 枚举
 # ---------------------------------------------------------------------------
 

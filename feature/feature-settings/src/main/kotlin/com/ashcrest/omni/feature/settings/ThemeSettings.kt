@@ -315,17 +315,6 @@ fun ThemeSettingsScreen(
                     },
                 )
 
-                // 纯黑背景只在深色下有意义（浅色下没有任何可「变黑」的区域），
-                // 所以按当前**实际**深浅决定是否出现，而不是固定常驻。
-                if (isDarkNow) {
-                    SwitchPreference(
-                        title = "纯黑背景",
-                        summary = "深色模式下使用纯黑背景",
-                        checked = settings.pureBlack,
-                        onCheckedChange = viewModel::setPureBlack,
-                    )
-                }
-
                 SwitchPreference(
                     title = "Monet 动态色彩",
                     checked = settings.useMonet,
@@ -333,7 +322,7 @@ fun ThemeSettingsScreen(
                 )
 
                 // Monet 扩展项：展开/收起走 Miuix 官方写法（Mishka 同款）。
-                // 三个下拉与开关同处一个 Card，视觉上属于同一组。
+                // 四个控件与开关同处一个 Card，视觉上属于同一组。
                 CapturedAnimatedVisibility(
                     visible = settings.useMonet,
                     enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
@@ -355,6 +344,18 @@ fun ThemeSettingsScreen(
                             value = ColorSpecItems[colorSpecIndex],
                             state = colorSpecDropdown,
                         )
+
+                        // 纯黑背景：属于「动态配色」的深度定制，放在 Monet 展开项里。
+                        // 只在深色下有意义（浅色下没有任何可「变黑」的区域），
+                        // 所以按当前**实际**深浅决定是否出现。
+                        if (isDarkNow) {
+                            SwitchPreference(
+                                title = "纯黑背景",
+                                summary = "深色模式下使用纯黑背景",
+                                checked = settings.pureBlack,
+                                onCheckedChange = viewModel::setPureBlack,
+                            )
+                        }
                     }
                 }
             }

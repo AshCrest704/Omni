@@ -17,6 +17,14 @@ android {
     }
 
     buildFeatures { compose = true }
+
+    testOptions {
+        // MonetGlassThemeTest 直接驱动 Compose Runtime 跑最小组合。
+        // Compose Runtime 在组合出错时会走 android.util.Log.e，而 android.jar 的
+        // 单元测试桩默认抛 "not mocked"。returnDefaultValues 让这些桩返回默认值，
+        // 这样单测不需要 Robolectric 也能跑起来（也不需要 android-all jar）。
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -46,4 +54,12 @@ dependencies {
     api(libs.coil.network.okhttp)
     implementation(libs.kotlinx.coroutines.core)
     debugImplementation(libs.androidx.compose.ui.tooling)
+
+    // 主题的 JVM 单测（MonetGlassThemeTest）。
+    // 只需要 Compose Runtime + JUnit：测试手写 Recomposer 驱动最小组合，
+    // 不引 Robolectric（它要下载 android-all jar 并按 SDK 版本起沙箱，
+    // 对「验证 CompositionLocal 是否下发」这件事是纯负担且更易碎）。
+    // 真实壁纸取色仍需真机验证，见测试类 KDoc。
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.core)
 }

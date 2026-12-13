@@ -10,6 +10,7 @@
 | v1.1 | 2026-12-12 | 打包 FFmpeg（LGPL-3.0）；修复启动闪退（manifest 类名）；Kotlin 升至 2.5.0 并解决 Hilt 元数据冲突。release APK 19.07 MB |
 | v2.0 | 2026-12-12 | 全面转向 Miuix Glass：所有顶栏改 `GlassTopAppBar`、功能按钮改 `GlassIconButton`、下载页改 `GlassSegmentedTabRow`、设置下拉改 `GlassDropdownPopup`；新增 iOS 液态玻璃底栏；主题默认关闭 Monet 并加配图选择；转换页按源类型过滤目标格式；抖音新增 WebView 注入兜底。148 个单元测试全绿 |
 | v2.1 | 2026-12-13 | Miuix 升级 rc06；顶栏开启渐进模糊；悬浮玻璃按钮常驻；底栏图标加大加粗；主题页拆分「界面/导航」、跟随系统也有配图选中框、加纯黑背景、Monet 扩展项带动画；下载页切换加过渡动画；清晰度改下拉；下拉补触感；并发加「无限制」、分片加 16，智能模式改为按网络与文件大小动态决策；下载与转换统一落到 `Omni/` 下 |
+| v2.2 | 2026-12-13 | 修复 Monet 配色未下发给 Glass（双层 MiuixTheme）；修复预测性返回开关（HiddenApiBypass + manifest 去静态声明）；新增 TopLayer 解决浮层被底栏遮挡；宽屏适配 GlassNavigationRail；小窗渐进模糊裁切规避；悬浮按钮改回「滚动才浮起」；路径展示去掉前导 `/` |
 
 ### 验收状态（实测，v2.0）
 
@@ -502,11 +503,42 @@ CDN 在签名过期或风控时**不返回错误码**，而是返回 200 + 一�
 
 ### 7.1 唯一主题调用点
 
-**整个应用只能有一个 `MiuixTheme(...)` 调用点。**
+**整个应用只有一个主题根**，但内部允许**双层嵌套**：
 
-曾在 `if (pureBlack) MiuixTheme(...) else MiuixTheme(...)` 两个分支各写一次，
-Compose 把它们当成两个不同调用位置 —— 切换纯黑背景时整棵子树被销毁重建，
-导航栈随之丢失，页面跳回首页。
+```kotlin
+MiuixTheme(controller = controller) {           // 外层：建立完整主题上下文
+    MiuixTheme(colors = effectiveColors, content = content)  // 内层：局部覆盖（pureBlack）
+}
+```
+
+### 为什么必须双层（这是 Monet 失效的根因）
+
+Miuix 的两个 `MiuixTheme` 重载提供的 CompositionLocal 不同：
+
+| 重载 | `LocalColors` | `LocalColorSchemeMode` |
+|---|---|---|
+| `MiuixTheme(controller=...)` | 提供 | **提供** |
+| `MiuixTheme(colors=...)` | 提供 | **不提供** |
+
+`LocalColorSchemeMode` 默认 `null`，公开 API `MiuixTheme.isDynamicColor` 读的就是它。
+
+只调 `colors` 重载时 `isDynamicColor` **恒为 false**，于是 14 处 Glass 组件
+（`GlassCardDefaults.color()`、`dynamicGlassMaterial()`、`GlassNavigationBar` 选中色、
+`GlassTabRow` indicator、`GlassBottomSheetDefaults`、`GlassDialogButtonDefaults` 等）
+全部走**静态材质分支**，表现为「开了 Monet 跟没开一样」。
+
+注意：颜色 token 本身一直是对的（`LocalColors` 有下发），坏的是**分流开关**。
+
+### 内层不能 remember Colors
+
+Miuix 外层实现是 `remember { rawColors.copy() }.apply { updateColorsFrom(rawColors) }` ——
+`updateColorsFrom` **原地改写同一个实例**（每个字段是 `mutableStateOf`）。
+所以 `remember(colors)` 按实例身份做 key 会拿到过期副本。内层每次组合重新 copy。
+
+### 仍然成立的约束
+
+「只有一个主题根」是为了防止 `if/else` 两个分支导致子树重建丢导航栈。
+双层是**固定结构**，不是条件分支，两者不冲突。
 
 ### 7.2 背景采样链
 
@@ -548,6 +580,115 @@ Compose 把它们当成两个不同调用位置 —— 切换纯黑背景时整�
 - 动画期间 `isNavigating = true`，不同步
 - 动画结束后用实际页校正
 - 新点击取消上一个 job，用 `navJob == myJob` 判断「我是不是最新的任务」
+
+### 7.7 浮层必须走 TopLayer（否则被底栏遮挡）
+
+**症状**：设置页点下拉，菜单下半部分被悬浮底栏盖住。
+
+**根因**：`Scaffold` 用 `SubcomposeLayout`，**bottomBar 在 content 之后绘制**。
+页面的 `GlassDropdownPopup` 画在 content 里，天然在底栏之下。
+
+**解法**：`core/ui/.../component/TopLayer.kt` 提供应用级 overlay host。
+
+```
+MainShell
+└─ TopLayerHostScope(forceOwnHost = true)
+   ├─ MainShellContent（Scaffold + 底栏 + Rail）
+   └─ TopLayerHost          ← 在底栏之后绘制，浮层天然在最上层
+```
+
+页面通过 `TopLayer { GlassDropdownPopup(...) }` 提交浮层。
+
+**必须知道的两个坑**：
+
+1. **二级页拿不到一级页的 CompositionLocal**。`ThemeSettingsScreen` 是
+   `NavDisplay` 压栈的二级页，是 `MainShell` 的**兄弟节点**而非子节点。
+   所以 `SettingsPage` 也要包一层 `TopLayerHostScope()`（默认参数：
+   有父宿主就复用，没有就自建）。
+
+2. **`TopLayerHost` 必须是裸 `fillMaxSize()` Box**，不画背景、不 clip ——
+   这是 `anchorBounds`（`boundsInWindow()`）能正确对位的前提。
+
+保持 `show` 参数驱动，**不要** `if (show)` 包裹，否则丢失离场动画。
+
+### 7.8 渐进式模糊在小窗下的裁切（已规避）
+
+**症状**：分屏/小窗时顶栏的 progressive band 把下方内容生硬截断。
+
+**根因**（`GlassTopAppBar.kt` 代码层面确认）：`coveredHeight` 用
+`maxOf(height, topInsets.getTop() + CollapsedHeight + bottomContentHeight)` ——
+高度上限来自 **systemBars + 常量**，不是窗口实际高度；band 再
+`Constraints.fixed(width, bandHeight)` 贴在 (0,0)，而 Compose 默认不裁剪越界子节点。
+窗口变矮时 band 的裁剪轮廓与顶栏可见范围脱钩。
+
+**规避**（`ProgressiveBlurPolicy.kt`）：`rememberAllowProgressiveBlur()`，两道判定任一命中即关闭：
+- `Activity.isInMultiWindowMode == true`
+- `LocalConfiguration.screenHeightDp in 1..339`（阈值刻意压低，不误伤横屏手机 360~480dp）
+
+**只降级 `progressiveBlur`**，`backdrop` 照传，玻璃按钮材质不变。
+
+### 7.9 悬浮玻璃按钮：滚动才浮起
+
+`GlassTopAppBar` 的 `isContentScrolled` 不是 backdrop 采样门控，而是
+`GlassHeaderContext.floating` + `materialProgress` 的驱动：
+为 false 时 `keepMaterial = false`，按钮降级为实色填充。
+
+判定（Mishka `AdaptiveTopAppBar` 同款）：
+```kotlin
+val topBarState = scrollBehavior.state
+val isContentScrolled = topBarState.contentOffset < -1f || topBarState.overscrollOffset != 0f
+```
+- `contentOffset < -1f` → 列表已向上滚过（第一项被顶出视口）
+- `overscrollOffset != 0` → 正在过滚（**内容不足一屏时唯一能触发的路径**）
+
+**不能**用 `listState.canScrollBackward`（内容不足一屏时恒为 false），
+也**不能**恒传 `true`（那会让按钮静止时也带玻璃底，像「常驻悬浮」）。
+
+### 7.10 宽屏：GlassNavigationRail
+
+断点 `screenWidthDp >= 600`。用 `screenWidthDp` 而非「约束宽度 ÷ LocalDensity」，
+因为界面缩放会改 `LocalDensity`，会让断点随缩放漂移。
+
+内容留白通过 `Modifier.reserveRailSpace(railState)`：
+- 在 **`Modifier.layout {}` 的测量阶段**读 `railState.progress`
+- 收窄 `(Margin + ExpandedWidth) × progress` = 262dp × progress 并右移同距离
+- **必须排在 `.fillMaxSize()` 之前**（否则约束被固定，收窄失效）
+- 在组合阶段读 `progress` 会导致 morph 期间 4 个 Tab 页整树重组
+
+Rail 放在 content 槽背景 Box 之后（绘制在 pager 之上），且在
+`layerBackdrop(backdrop)` 录制层**之外**（否则玻璃采样玻璃出脏边）。
+
+宽屏不用 iOS 风格底栏 —— Rail 只有 Glass 一种形态。
+
+### 7.11 返回手势：两套独立机制
+
+| 名称 | 开关 | 机制 |
+|---|---|---|
+| **预测性返回手势** | `predictiveBack` | 系统级 `ApplicationInfo.isOnBackInvokedCallbackEnabled()` |
+| **横移返回手势** | `edgeBackGesture` | Miuix `NavSwipeDirection`（纯 Compose） |
+
+**预测性返回必须是系统级开关，改 Compose state 没用**：
+
+`android:enableOnBackInvokedCallback` 是编译期写死的，系统在
+`handleBindApplication` 阶段读一次就固定。所以：
+
+1. **manifest 里刻意不声明**该属性（勿加回来）
+2. `OmniApp.onCreate` 里**同步**（`runBlocking + withTimeoutOrNull(500ms)`）读设置，
+   调 `PredictiveBackSwitch.apply(applicationInfo, enabled)`
+3. 切换时改 `ApplicationInfo` 后必须 `recreate()` —— 只改不重建，系统侧缓存不刷新
+
+**必须用 `HiddenApiBypass`**（`org.lsposed.hiddenapibypass:6.2`）：
+`setEnableOnBackInvokedCallback` 是 `@SystemApi`，不开豁免会抛
+`NoSuchMethodException`，反射静默失败 —— 这就是「开关是摆设」的真正原因。
+
+只豁免 setter + getter 两个签名，不放开整个 `ApplicationInfo` 类。
+**R8 必须保留 `org.lsposed.hiddenapibypass.Helper$*`**（靠 Unsafe 反射写方法签名，被裁就静默失效）。
+
+改完要做**回读校验** `isOnBackInvokedCallbackEnabled()` —— invoke 没抛异常
+≠ 真的改掉了（个别 ROM setter 是空实现）。失败必须 Toast 告知，不能静默。
+
+`NavigationBackHandler` **始终注册**（只要 `canGoBack`）：系统是否派发由
+`ApplicationInfo` 决定，不注册反而会让返回事件无人处理而退出应用。
 
 ---
 

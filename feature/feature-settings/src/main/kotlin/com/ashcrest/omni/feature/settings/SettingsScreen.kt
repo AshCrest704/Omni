@@ -313,8 +313,8 @@ private val DOWNLOAD_LOCATION_ITEMS = listOf("默认", "自定义")
  * 显示下标与落盘值**不再一一对应**（-1 排在 0 后面），
  * 所以凡是把下标往回调的地方都必须过一遍 [CONCURRENCY_VALUES]。
  */
-private val CONCURRENCY_VALUES = listOf(0, -1, 1, 2, 3, 4, 5, 6)
-private val CONCURRENCY_ITEMS = listOf("智能", "无限制") + CONCURRENCY_VALUES.drop(2).map { it.toString() }
+private val CONCURRENCY_VALUES = listOf(0, 1, 2, 3, 4, 5, 6, -1)
+private val CONCURRENCY_ITEMS = listOf("智能") + CONCURRENCY_VALUES.drop(1).dropLast(1).map { it.toString() } + listOf("无限制")
 
 /** 分片的合法取值；下拉显示文案与落盘值一一对应 */
 private val THREAD_VALUES = listOf(0, 1, 2, 4, 6, 8, 16)

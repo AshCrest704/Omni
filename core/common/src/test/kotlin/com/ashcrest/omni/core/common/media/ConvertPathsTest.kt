@@ -30,14 +30,14 @@ class ConvertPathsTest {
 
     @Test
     fun `default display path omits storage root`() {
-        assertEquals("/Omni/格式转换", ConvertPaths.DEFAULT_DISPLAY_PATH)
+        assertEquals("Omni/格式转换", ConvertPaths.DEFAULT_DISPLAY_PATH)
         assertFalse(ConvertPaths.DEFAULT_DISPLAY_PATH.contains("/storage/emulated/0"))
     }
 
     @Test
     fun `blank tree uri falls back to default path`() {
-        assertEquals("/Omni/格式转换", ConvertPaths.displayPath(""))
-        assertEquals("/Omni/格式转换", ConvertPaths.displayPath("   "))
+        assertEquals("Omni/格式转换", ConvertPaths.displayPath(""))
+        assertEquals("Omni/格式转换", ConvertPaths.displayPath("   "))
     }
 
     @Test
@@ -100,7 +100,10 @@ class ConvertPathsTest {
     @Test
     fun `display path truncates custom uri when max length given`() {
         val uri = "content://com.android.externalstorage.documents/tree/primary%3AOmni%2F%E6%A0%BC%E5%BC%8F%E8%BD%AC%E6%8D%A2"
-        val out = ConvertPaths.displayPath(uri, maxLength = 10)
-        assertEquals(10, out.length)
+        // 展示路径已去掉前导 `/`，所以 `Omni/格式转换` 只有 9 个字符，
+        // 用更小的 maxLength 才能触发截断
+        val out = ConvertPaths.displayPath(uri, maxLength = 6)
+        assertEquals(6, out.length)
+        assertTrue("应含省略号", out.contains("…"))
     }
 }

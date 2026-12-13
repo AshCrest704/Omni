@@ -49,6 +49,8 @@ import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
+import com.ashcrest.omni.core.ui.component.TopLayer
+import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -125,8 +127,19 @@ fun HomeScreen(
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
 
+    // 「滚动后才浮起」：contentOffset < -1f 表示已向上滚过，
+    // overscrollOffset != 0 表示正在过滚（内容不足一屏时唯一能触发的路径）。
+    // 不能用 canScrollBackward —— 它在内容不足一屏时恒为 false。
+    val topBarState = scrollBehavior.state
+    val isContentScrolled = topBarState.contentOffset < -1f || topBarState.overscrollOffset != 0f
+
     // 关闭模糊时传 null：玻璃组件会回落到不透明填充，而不是采样一个空层变黑块
     val samplingBackdrop: Backdrop? = if (blurEnabled) backdrop else null
+
+    // 小窗 / 分屏下渐进式模糊会把下方内容生硬截断（Miuix rc06 内部 band 裁剪区
+    // 按 systemBars + 常量算高度，窗口变矮时与顶栏可见范围对不齐）。
+    // 这是**规避而非修复**：多窗口形态下退化为普通玻璃顶栏（渐变 band 仍在）。
+    val allowProgressiveBlur = rememberAllowProgressiveBlur()
 
     // 全屏只可能有一个清晰度下拉展开，状态提到屏幕级，
     // 面板才能放在「录制层之外」的同一个 Box 里
@@ -147,7 +160,8 @@ fun HomeScreen(
                 // 渐进式模糊：顶栏自上而下从「模糊 32dp」渐变到「清晰」，
                 // 内容滚到顶栏下方时才有明显的渐进带。
                 // 前提是 backdrop 非空且运行时支持 shader，否则自动回退渐变 band。
-                progressiveBlur = blurEnabled,
+                // 小窗/分屏时强制关闭（见 allowProgressiveBlur 注释）。
+                progressiveBlur = blurEnabled && allowProgressiveBlur,
                 backdrop = samplingBackdrop,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮常驻（关键修复）：
@@ -155,7 +169,7 @@ fun HomeScreen(
                 // 传常量 true 而不是 `listState.canScrollBackward` —— 后者在内容不足一屏时
                 // 恒为 false，按钮材质进度一直是 0，于是「只有长列表才有玻璃」。
                 // 渐进模糊带仍由 scrollBehavior.collapsedFraction 驱动，不受此值影响。
-                isContentScrolled = true,
+                isContentScrolled = isContentScrolled,
                 actions = {
                     // 右上角：悬浮圆形玻璃按钮 → 下载任务中心（不再显示文字）
                     GlassIconButton(onClick = onNavigateToDownloads) {
@@ -304,6 +318,16 @@ private class QualityDropdownState {
  * 它采样的是录制层之外的 backdrop，放进 `LazyColumn`（录制层内部）
  * 会自己采样自己，浮层边缘出现拖影。
  *
+ * ## 为什么要包 [TopLayer]
+ *
+ * 与设置页 `DropdownPopup` 同一个原因：`GlassDropdownPopup` 是 **`BoxScope` 浮层**，
+ * 不归 `Scaffold` 的 `MiuixPopupHost` 管；而 `Scaffold` 先画 content、后画 bottomBar，
+ * 所以画在页面 content 里的面板会被悬浮底栏盖住。提交到 [TopLayer] 后由
+ * `MainShell` 最外层的 `TopLayerHost` 渲染，天然在底栏之上。
+ *
+ * `backdrop` 仍是**显式参数**（浮层要采样的是首页自己的录制层），
+ * `anchorBounds` 仍是窗口坐标，宿主贴窗口原点所以对位不变。
+ *
  * 触感照 Miuix `GlassDropdownPreference` 的做法：
  * 打开时 `ContextClick`（在行里发），选中时 `Confirm`（在这里发）。
  */
@@ -317,25 +341,27 @@ private fun BoxScope.QualityDropdownPopup(
     val hapticFeedback = LocalHapticFeedback.current
     val item = state.workId?.let { id -> results.firstOrNull { it.media.workId == id } }
 
-    GlassDropdownPopup(
-        show = state.show,
-        onDismissRequest = { state.show = false },
-        anchorBounds = state.anchorBounds,
-        backdrop = backdrop,
-        anchor = state.anchor,
-    ) {
-        item?.media?.variants?.forEach { variant ->
-            GlassPopupItem(
-                text = variant.label,
-                // detail 里是编码/码率这类补充信息，作为第二行
-                summary = variant.detail.takeIf { it.isNotBlank() },
-                selected = variant.id == item.selectedVariantId,
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                    onSelect(item.media.workId, variant.id)
-                    state.show = false
-                },
-            )
+    TopLayer {
+        GlassDropdownPopup(
+            show = state.show,
+            onDismissRequest = { state.show = false },
+            anchorBounds = state.anchorBounds,
+            backdrop = backdrop,
+            anchor = state.anchor,
+        ) {
+            item?.media?.variants?.forEach { variant ->
+                GlassPopupItem(
+                    text = variant.label,
+                    // detail 里是编码/码率这类补充信息，作为第二行
+                    summary = variant.detail.takeIf { it.isNotBlank() },
+                    selected = variant.id == item.selectedVariantId,
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                        onSelect(item.media.workId, variant.id)
+                        state.show = false
+                    },
+                )
+            }
         }
     }
 }

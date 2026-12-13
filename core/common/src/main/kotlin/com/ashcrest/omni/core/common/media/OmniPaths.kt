@@ -58,8 +58,13 @@ object OmniPaths {
     /** 下载产物的回退相对路径 */
     const val DOWNLOAD_FALLBACK_RELATIVE_DIR: String = "Download/Omni"
 
-    /** 下载产物的默认展示路径（省略存储根前缀） */
-    const val DOWNLOAD_DISPLAY_PATH: String = "/$DOWNLOAD_RELATIVE_DIR"
+    /**
+     * 下载产物的默认展示路径。
+     *
+     * **不带前导 `/`**：用户明确要求「Omni 前面的 `/` 也省略」。
+     * 展示为 `Omni/Download` 而不是 `/Omni/Download`。
+     */
+    const val DOWNLOAD_DISPLAY_PATH: String = DOWNLOAD_RELATIVE_DIR
 
     // ---------------------------------------------------------------- 转换
 
@@ -69,8 +74,12 @@ object OmniPaths {
     /** 转换产物的回退相对路径 */
     const val CONVERT_FALLBACK_RELATIVE_DIR: String = "Download/Omni/格式转换"
 
-    /** 转换产物的默认展示路径 */
-    const val CONVERT_DISPLAY_PATH: String = "/$CONVERT_RELATIVE_DIR"
+    /**
+     * 转换产物的默认展示路径。
+     *
+     * **不带前导 `/`**：与下载保持一致，展示为 `Omni/格式转换`。
+     */
+    const val CONVERT_DISPLAY_PATH: String = CONVERT_RELATIVE_DIR
 
     /**
      * 给定主相对路径，推导回退相对路径。
@@ -96,7 +105,7 @@ object OmniPaths {
      * 手机上这个前缀恒长 19 个字符，对用户没有信息量。
      *
      * @param treeUri 用户选择的 SAF 目录 uri；空串表示用默认目录
-     * @param defaultDisplay 默认目录的展示路径（含前导 `/`）
+     * @param defaultDisplay 默认目录的展示路径（**不带前导 `/`**）
      * @param maxLength 最大展示长度，超出时中间省略；<= 0 表示不截断
      */
     fun displayPath(
@@ -105,7 +114,8 @@ object OmniPaths {
         maxLength: Int = 0,
     ): String {
         if (treeUri.isBlank()) return defaultDisplay
-        val parsed = treeUriToDisplayPath(treeUri)
+        // 自定义目录同样去掉前导 `/`，与默认路径的展示风格保持一致
+        val parsed = treeUriToDisplayPath(treeUri).trimStart('/')
         return if (maxLength > 0) ellipsizeMiddle(parsed, maxLength) else parsed
     }
 

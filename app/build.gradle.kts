@@ -264,6 +264,10 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.timber)
+    // HiddenApiBypass：仅用于解除 ApplicationInfo.setEnableOnBackInvokedCallback
+    // 这一个 @SystemApi 的隐藏 API 拦截，让「预测性返回手势」开关在运行时真正生效。
+    // 不是通用反射绕过工具，项目内其它地方禁止使用。
+    implementation(libs.hiddenapibypass)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
 

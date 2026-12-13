@@ -58,11 +58,21 @@
             android:name="android.max_aspect"
             android:value="2.4" />
 
+        <!--
+          注意：这里**刻意不声明** `android:enableOnBackInvokedCallback`。
+
+          该属性一旦写死，就是编译期常量，系统在 handleBindApplication
+          阶段直接读 ApplicationInfo 的静态值 —— 用户改设置也无法在运行时切换，
+          「预测性返回手势」开关会变成摆设。
+
+          所以改由 `OmniApp.onCreate` 按用户设置动态调用
+          `PredictiveBackSwitch.apply()` 写入（依赖 HiddenApiBypass 解除隐藏 API 拦截）。
+          **不要在 manifest 里加回来**，否则动态设置会被静态声明覆盖。
+        -->
         <activity
             android:name=".app.MainActivity"
             android:exported="true"
             android:configChanges="uiMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen"
-            android:enableOnBackInvokedCallback="true"
             android:launchMode="singleTop"
             android:resizeableActivity="true"
             android:theme="@style/Theme.Omni">

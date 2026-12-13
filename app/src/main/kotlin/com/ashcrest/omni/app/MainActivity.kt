@@ -1,6 +1,7 @@
 package com.ashcrest.omni.app
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -111,10 +112,18 @@ class ShellViewModel @Inject constructor(
      * 与 [edgeBackGesture] 是**两套独立机制**：
      * - 本项控制系统返回时是否播放目标页预览动画（Android 13+ predictive back）
      * - [edgeBackGesture] 控制能否从屏幕任意位置横滑拖动返回
+     *
+     * ## 为什么初值是 `null` 而不是 `true`
+     *
+     * 这是**系统级开关**：`null` = 还没读到 DataStore 的持久化值。
+     * 若像主题那样给个 `true` 兜底，冷启动首帧会先拿到假值 `true`，
+     * 用户设的是 `false` 时就会触发一次「误判为改动」的 `recreate()` ——
+     * 极端情况下（重载后首帧又是假值）会来回重载。
+     * 用 `null` 表达「未知」，UI 侧自行兜底显示，写入逻辑则等到真值再动。
      */
-    val predictiveBack: StateFlow<Boolean> = settings
+    val predictiveBack: StateFlow<Boolean?> = settings
         .map { it.predictiveBack }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }
 
 @AndroidEntryPoint
@@ -137,26 +146,45 @@ class MainActivity : ComponentActivity() {
             val edgeBack by shell.edgeBackGesture.collectAsStateWithLifecycle()
             val predictiveBack by shell.predictiveBack.collectAsStateWithLifecycle()
 
-            // 预测性返回是**系统级开关**，改它必须重建 Activity 才会生效。
+            // 预测性返回是**系统级开关**：改的是 ApplicationInfo 上的标志位，
+            // 系统在**创建窗口时**读它，所以改完必须 recreate() 才会生效。
             //
             // 记录「上次实际应用的值」，只有用户真的改动时才触发重建，
             // 否则每次进入页面都会因为初始值回流而误重建。
             var appliedPredictiveBack by rememberSaveable { mutableStateOf<Boolean?>(null) }
+
+            // 启动阶段（Application.onCreate）的写入结果：失败必须明确告知用户。
+            // consume 语义保证只提示一次 —— recreate() 会重跑 onCreate，
+            // 若不清空就会每次重载都弹一遍。
+            LaunchedEffect(Unit) {
+                val startup = PredictiveBackSwitch.consumeStartupOutcome()
+                if (startup is PredictiveBackSwitch.Outcome.Failed) {
+                    showPredictiveBackFailure("启动时写入失败：${startup.reason}")
+                }
+            }
+
             LaunchedEffect(predictiveBack) {
+                // null = DataStore 还没读到真值，此时任何比较都没有意义
+                val current = predictiveBack ?: return@LaunchedEffect
+
                 val previous = appliedPredictiveBack
                 if (previous == null) {
-                    // 首次进入：只记录，不重建
-                    appliedPredictiveBack = predictiveBack
+                    appliedPredictiveBack = current
+                    // 对账：启动时若因读取超时用了默认值，会和真值不一致。
+                    // 这里补写一次并重建，避免「设置显示关闭、系统仍在派发」。
+                    val appliedAtStartup = PredictiveBackSwitch.lastAppliedValue
+                    if (appliedAtStartup != null && appliedAtStartup != current) {
+                        reportOutcome(PredictiveBackSwitch.apply(applicationInfo, current))
+                        recreateWithoutTransition()
+                    }
                     return@LaunchedEffect
                 }
-                if (previous != predictiveBack) {
-                    appliedPredictiveBack = predictiveBack
-                    val written = PredictiveBackSwitch.apply(applicationInfo, predictiveBack)
-                    // 即使反射失败也重建：让 manifest 静态值重新生效，
-                    // 用户至少能看到「重载了」的反馈，而不是开关毫无动静
-                    if (!written) {
-                        Timber.w("预测性返回开关未能动态改写，仅重载 Activity")
-                    }
+
+                if (previous != current) {
+                    appliedPredictiveBack = current
+                    reportOutcome(PredictiveBackSwitch.apply(applicationInfo, current))
+                    // 即使写入失败也重建：让 UI 回到干净状态，避免半应用状态。
+                    // 失败原因已通过 Toast 明确告知，不是静默失败。
                     recreateWithoutTransition()
                 }
             }
@@ -181,11 +209,40 @@ class MainActivity : ComponentActivity() {
                     OmniRoot(
                         blurEnabled = blurEnabled,
                         edgeBackGesture = edgeBack,
-                        predictiveBack = predictiveBack,
                     )
                 }
             }
         }
+    }
+
+    /**
+     * 把写入结果落到用户可见的反馈上。
+     *
+     * 成功路径只记日志（不打扰用户）；失败路径一律 Toast —— 这是本任务的核心要求：
+     * 反射失败**不能静默**，否则用户又会回到「开关是摆设」的困惑里。
+     */
+    private fun reportOutcome(outcome: PredictiveBackSwitch.Outcome) {
+        when (outcome) {
+            PredictiveBackSwitch.Outcome.Applied -> Unit
+            PredictiveBackSwitch.Outcome.AppliedUnverified ->
+                Timber.w("预测性返回：已写入但无法回读校验")
+
+            PredictiveBackSwitch.Outcome.Unsupported ->
+                showPredictiveBackFailure("当前系统版本不支持动态切换")
+
+            is PredictiveBackSwitch.Outcome.Failed ->
+                showPredictiveBackFailure(outcome.reason)
+        }
+    }
+
+    /** 失败提示：Toast 不依赖 Compose 树，`recreate()` 前后都能显示 */
+    private fun showPredictiveBackFailure(reason: String) {
+        Timber.w("预测性返回开关未生效：%s", reason)
+        Toast.makeText(
+            this,
+            "预测性返回开关未能生效：$reason\n系统可能封死了隐藏 API，此时该开关无效",
+            Toast.LENGTH_LONG,
+        ).show()
     }
 
     /**
@@ -207,9 +264,9 @@ class MainActivity : ComponentActivity() {
  *
  * ## 两套返回机制（务必区分）
  *
- * 1. **预测性返回手势**（[predictiveBack]）
+ * 1. **预测性返回手势**
  *    这是**系统级开关**，改的是 `ApplicationInfo.isOnBackInvokedCallbackEnabled()`。
- *    系统在进程绑定阶段读一次，之后固定 —— 所以切换它必须走
+ *    系统在**创建窗口时**读一次 —— 所以切换它必须走
  *    [PredictiveBackSwitch] + `recreate()`，见 `MainActivity.onCreate` 里的
  *    `LaunchedEffect`。**在 Compose 里改任何 state 都不影响系统派发决策。**
  *
@@ -229,7 +286,6 @@ class MainActivity : ComponentActivity() {
 private fun OmniRoot(
     blurEnabled: Boolean,
     edgeBackGesture: Boolean,
-    @Suppress("UNUSED_PARAMETER") predictiveBack: Boolean,
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val systemCornerRadius = rememberNavSystemCornerRadius()

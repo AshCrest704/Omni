@@ -75,15 +75,48 @@ enum class PaletteStyleOption(val storage: String, val label: String) {
 /**
  * Omni 主题（Miuix / HyperOS 设计语言）。
  *
- * ## 唯一调用点原则（踩过的坑）
+ * ## 只有一个主题根，内部允许双层嵌套
  *
- * **整个应用只能有一个 `MiuixTheme(...)` 调用点。**
+ * **整个应用只能有一个 `MiuixTheme` 主题根。**
  *
  * 曾经在 `if (pureBlack) MiuixTheme(...) else MiuixTheme(...)` 两个分支里各写一次，
  * Compose 把它们当成两个不同的调用位置 —— 切换纯黑背景时整棵子树被销毁重建，
  * 导航栈随之丢失，页面跳回首页。
  *
- * 现在统一走 `colors =` 重载，只在一处调用，组合结构保持不变。
+ * 所以「按条件分支」是不允许的；但**固定的双层嵌套**是必须的，两者不冲突：
+ *
+ * ```
+ * MiuixTheme(controller = controller) {       // 外层：建立 ThemeController 上下文
+ *     MiuixTheme(colors = effectiveColors) {  // 内层：只做 pureBlack 之类的局部覆盖
+ *         content
+ *     }
+ * }
+ * ```
+ *
+ * ### 为什么必须双层（「开了 Monet 但 Glass 组件没变色」的根因）
+ *
+ * Miuix 的 `MiuixTheme` 有两个重载，它们提供的 CompositionLocal **并不一样**：
+ *
+ * | 重载 | `LocalColors` | `LocalColorSchemeMode` |
+ * | --- | --- | --- |
+ * | `MiuixTheme(controller = ...)` | 提供 | **提供** |
+ * | `MiuixTheme(colors = ...)` | 提供 | **不提供** |
+ *
+ * `LocalColorSchemeMode` 是 Miuix 内部的 CompositionLocal，默认值 `null`。
+ * 公开的 `MiuixTheme.isDynamicColor` 就是读它来判断「当前是不是 Monet 模式」。
+ *
+ * Glass 系列组件大量用 `MiuixTheme.isDynamicColor` 在**两套完全不同的材质**之间分支，
+ * 例如 `GlassCardDefaults.color()`、`dynamicGlassMaterial()`、
+ * `GlassNavigationBar` / `GlassNavigationRail` 的选中色、
+ * `GlassTabRow` 的 indicator 与选中态、`GlassBottomSheetDefaults` 的卡片不透明度、
+ * `GlassDialogButtonDefaults` 的 tonal 取色等。
+ *
+ * 只调 `colors =` 重载时，颜色 token 本身是对的（`LocalColors` 有下发），
+ * 但 `isDynamicColor` 恒为 `false`，Glass 全部落进「静态配色」分支，
+ * 于是表现为「开了 Monet，玻璃控件却跟没开一样」。
+ *
+ * 外层改用 `controller` 重载后 `LocalColorSchemeMode` 才被正确下发，Glass 才会走 Monet 分支；
+ * 内层再用 `colors` 覆盖，只是为了让 pureBlack 这类局部调整仍然生效。
  *
  * @param mode 深浅模式
  * @param dynamicColor 是否启用 Monet 壁纸取色
@@ -157,16 +190,7 @@ fun OmniTheme(
     }
 
     // 纯黑背景：只在深色 + 开启时生效。
-    // 必须走 Colors 重载才能覆盖具体配色，且只能有一个调用点（见 KDoc）。
-    val colors = controller.currentColors()
     val pureBlackActive = pureBlack && isDark
-    val effectiveColors = remember(colors, pureBlackActive) {
-        if (pureBlackActive) {
-            colors.copy(background = Color.Black, surface = Color.Black)
-        } else {
-            colors
-        }
-    }
 
     // 系统栏图标明暗随主题切换。
     // 透明与内容延伸由 enableEdgeToEdge 负责，这里只管图标颜色，
@@ -182,5 +206,24 @@ fun OmniTheme(
         }
     }
 
-    MiuixTheme(colors = effectiveColors, content = content)
+    // 双层主题根（顺序不可颠倒，详见上方 KDoc）。
+    // 外层走 controller 重载：只有它会下发 LocalColorSchemeMode，
+    // Glass 组件的 MiuixTheme.isDynamicColor 依赖该值才能进入 Monet 材质分支。
+    MiuixTheme(controller = controller) {
+        // 内层基于**外层**已下发的 colorScheme 做覆盖。
+        // 不用 controller.currentColors()：那是另一次独立计算，
+        // 与外层真正下发的 Colors 可能不是同一份取值（Monet 平台取色另有状态缓存）。
+        //
+        // 这里刻意不做 remember：外层 MiuixTheme 内部是 `remember { rawColors.copy() }`
+        // 再 `updateColorsFrom(rawColors)` **原地改写**同一个 Colors 实例，
+        // 所以按实例身份做 key 的 remember 在配色切换后会拿到过期副本。
+        val outerColors = MiuixTheme.colorScheme
+        val effectiveColors = if (pureBlackActive) {
+            outerColors.copy(background = Color.Black, surface = Color.Black)
+        } else {
+            // 未开启纯黑时原样透传，零额外分配
+            outerColors
+        }
+        MiuixTheme(colors = effectiveColors, content = content)
+    }
 }
