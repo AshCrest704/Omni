@@ -455,7 +455,7 @@ private fun AboutContent(
                     val uriHandler = LocalUriHandler.current
                     LinkRow(
                         title = "项目主页",
-                        summary = "github.com/AshCrest/Omni",
+                        summary = "github.com/AshCrest704/Omni",
                         onClick = { uriHandler.openUri(OmniProjectUrl) },
                     )
                     LinkRow(
@@ -612,7 +612,7 @@ private data class LicenseItem(
 )
 
 /** 项目主页。改仓库地址时只需改这一处（关于页的两条链接都从它派生）。 */
-private const val OmniProjectUrl = "https://github.com/AshCrest/Omni"
+private const val OmniProjectUrl = "https://github.com/AshCrest704/Omni"
 
 private val LogoSpacerKey = "logoSpacer"
 

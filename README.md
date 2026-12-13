@@ -2,7 +2,7 @@
 
 **全能媒体下载与转换** —— 一个基于 Miuix（HyperOS 设计语言）的 Android 工具应用。
 
-[![CI](https://github.com/AshCrest/Omni/actions/workflows/ci.yml/badge.svg)](https://github.com/AshCrest/Omni/actions/workflows/ci.yml)
+[![CI](https://github.com/AshCrest704/Omni/actions/workflows/ci.yml/badge.svg)](https://github.com/AshCrest704/Omni/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/kotlin-2.5.0-purple.svg)](https://kotlinlang.org)
 [![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc06-green.svg)](https://github.com/compose-miuix-ui/miuix)
