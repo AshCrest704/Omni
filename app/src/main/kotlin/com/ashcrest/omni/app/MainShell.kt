@@ -32,6 +32,7 @@ import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.ui.component.BottomBarStyle
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
+import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationRail
 import com.ashcrest.omni.core.ui.component.LocalSidebarStartInset
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
@@ -255,11 +256,10 @@ private fun MainShellContent(
 
     // 是否启用侧边栏。
     //
-    // **选 iOS 底栏时不用侧边栏**（即使用户在横屏 / 平板）：
-    // iOS 液态玻璃底栏是用户显式选择的视觉风格，它的胶囊形态是这套设计的核心；
-    // 若在横屏把它换成侧边栏，等于无视了用户的选择。
-    // 所以这里把「宽屏」与「iOS 风格」两个条件一起判断。
-    val useNavigationRail = isWideScreen && bottomBarStyle != BottomBarStyle.IOS
+    // **宽屏一律用侧边栏**，与底栏风格无关 —— iOS 风格下侧边栏也走 iOS 液态玻璃
+    // （见调用处的 `IosLiquidGlassNavigationRail` 分支）。
+    // 早期版本让 iOS 风格保持底部胶囊，结果横屏时没有侧栏、内容被摄像头裁切。
+    val useNavigationRail = isWideScreen
 
     // 侧边栏状态；不用侧边栏时不创建（null），避免白持有一份 morph 动画状态。
     // `rememberGlassNavigationRailState` 内部是 rememberSaveable：转屏 / 进程恢复后保持展开态。
@@ -535,16 +535,30 @@ private fun MainShellContent(
             // `GlassNavigationRail` 的 `defaultWindowInsetsPadding`（默认 true）内部已经做了
             // `systemBars ∪ captionBar ∪ displayCutout` 的全向 padding（GlassNavigationRail.kt），
             // 所以面板本身已站到缺口右边；缺的一直是「内容侧的让位」，见 reserveRailSpace。
-            GlassNavigationRail(
-                items = navItems,
-                // 直接跟 TabPagerState 走：点击立即选中，弹簧动画期间不回跳
-                selectedIndex = tabState.selectedPage,
-                onSelect = { index -> tabState.animateToPage(index) },
-                // 与底栏一致：关闭模糊时传 null，Rail 回退为 surfaceContainer 填充，
-                // 而不是去采样一个没有内容的空层（那样模糊会变成黑色涂抹块）
-                backdrop = if (blurEnabled) backdrop else null,
-                state = railState,
-            )
+            //
+            // 风格分支：iOS 底栏风格下侧边栏也走 iOS 液态玻璃（同一个 morph 状态，
+            // 展开/折叠行为完全一致，只是材质与指示器不同）。
+            val railBackdrop = if (blurEnabled) backdrop else null
+            if (bottomBarStyle == BottomBarStyle.IOS) {
+                IosLiquidGlassNavigationRail(
+                    items = navItems,
+                    selectedIndex = tabState.selectedPage,
+                    onSelect = { index -> tabState.animateToPage(index) },
+                    backdrop = railBackdrop,
+                    state = railState,
+                )
+            } else {
+                GlassNavigationRail(
+                    items = navItems,
+                    // 直接跟 TabPagerState 走：点击立即选中，弹簧动画期间不回跳
+                    selectedIndex = tabState.selectedPage,
+                    onSelect = { index -> tabState.animateToPage(index) },
+                    // 与底栏一致：关闭模糊时传 null，Rail 回退为 surfaceContainer 填充，
+                    // 而不是去采样一个没有内容的空层（那样模糊会变成黑色涂抹块）
+                    backdrop = railBackdrop,
+                    state = railState,
+                )
+            }
         }
     }
     }

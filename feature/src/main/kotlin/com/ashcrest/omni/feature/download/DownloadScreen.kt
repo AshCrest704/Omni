@@ -450,11 +450,19 @@ private fun TaskCard(
                 )
             },
             // 右：单颗胶囊按钮（暂停 / 继续 / 重试 三选一）
+            //
+            // 尺寸按设计稿收紧：默认 `TextButton` 的最小宽高是给「整行按钮」设计的，
+            // 放在卡片右侧会显得又高又胖（用户反馈「继续按钮太大了」）。
+            // 这里显式给 `minWidth` / `minHeight` + 更小的圆角，得到设计稿那种
+            // 紧凑的胶囊。
             endActions = if (primaryAction != null) {
                 {
                     TextButton(
                         text = primaryAction.first,
                         onClick = primaryAction.second,
+                        minWidth = ActionButtonWidth,
+                        minHeight = ActionButtonHeight,
+                        cornerRadius = ActionButtonHeight / 2,
                         colors = if (task.canPause) {
                             ButtonDefaults.textButtonColors()
                         } else {
@@ -550,3 +558,12 @@ private fun TaskCard(
  * 卡片本身只有两行文字，粗进度条会把视觉重心抢走。
  */
 private val ProgressBarHeight = 6.dp
+
+/**
+ * 任务卡片右侧操作按钮的尺寸。
+ *
+ * 默认 `TextButton` 的最小宽高是给「整行按钮」用的，放在卡片右侧会又高又胖
+ * （用户反馈「继续按钮太大了」）。设计稿里这颗胶囊约 72 × 36。
+ */
+private val ActionButtonWidth = 72.dp
+private val ActionButtonHeight = 36.dp

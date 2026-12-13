@@ -3,8 +3,9 @@ package com.ashcrest.omni.feature.convert
 import androidx.activity.result.PickVisualMediaRequest
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.icon.symbol.Image
-import top.yukonga.miuix.kmp.icon.symbol.Movie
+import top.yukonga.miuix.kmp.icon.symbol.Video
 import top.yukonga.miuix.kmp.icon.symbol.File
+import com.ashcrest.omni.core.system.picker.VendorGalleryPickContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +68,7 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -123,15 +125,22 @@ fun ConvertScreen(
 
     // ---- 三个独立的选择入口 ----
     //
-    // **图片 / 视频走 `PickVisualMedia`**，不是 `OpenDocument`：
-    // `PickVisualMedia` 在小米 / OPPO / vivo / 荣耀等机型上会调起厂商的**相册安全访问控件**
-    // （系统相册的受控选择器），用户只授予选中的那几张媒体，而不是整个相册目录的读权限。
-    // 这是 Android 13+ 的 Photo Picker 机制，也是国内厂商 ROM 统一接入的规范入口。
+    // **图片 / 视频走厂商原生图库选择器**（[VendorGalleryPickContract]），
+    // 不是官方的 `PickVisualMedia`：
+    //
+    // 官方 Photo Picker（`MediaStore.ACTION_PICK_IMAGES`）在小米等机型上会调到
+    // `com.android.photopicker.hyper.HyperMainActivity` —— 那是系统 Photo Picker 的壳，
+    // 只有「照片 / 相册」两个扁平分类，**不显示厂商图库的自建相册**
+    // （相机胶卷、截图、微信保存、用户自建相册等）。
+    //
+    // 所以优先调 `com.miui.gallery.picker.PickGalleryActivity` 这类原生图库 Activity，
+    // 找不到再按 OPPO / vivo / 荣耀 / 华为的顺序试，全部失败才退回官方 Photo Picker。
+    // 权限语义一致：`ACTION_PICK` 同样是「按项授权」，不是整个相册目录。
     //
     // **文件走 `OpenDocument`**：任意文档类型（含 .mkv / .flac 等相册不索引的格式）
-    // 只能通过 SAF 文挡选择器拿，Photo Picker 不支持。
+    // 只能通过 SAF 文挡选择器拿，图库选择器不支持。
     val imagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
+        contract = VendorGalleryPickContract("image/*"),
     ) { uri ->
         if (uri != null) {
             // Photo Picker 返回的 URI 自带读权限，但**不保证**跨进程重启有效；
@@ -147,7 +156,7 @@ fun ConvertScreen(
     }
 
     val videoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
+        contract = VendorGalleryPickContract("video/*"),
     ) { uri ->
         if (uri != null) {
             runCatching {
@@ -177,12 +186,8 @@ fun ConvertScreen(
     // 统一的「选一个」入口：三类各自启动对应的系统选择器
     val launchPicker: (SourceKind) -> Unit = { kind ->
         when (kind) {
-            SourceKind.IMAGE -> imagePicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
-            SourceKind.VIDEO -> videoPicker.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
-            )
+            SourceKind.IMAGE -> imagePicker.launch(Unit)
+            SourceKind.VIDEO -> videoPicker.launch(Unit)
             SourceKind.FILE -> filePicker.launch(arrayOf("*/*"))
         }
     }
@@ -402,8 +407,14 @@ private fun SourceCard(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
+                                    // 粗细统一：与底栏、顶栏图标一致用 `SymbolWeights.Regular`（330）。
+                                    // 不指定时各符号走自带的 `defaultWeight`，图片/视频/文件并排
+                                    // 看就会有粗有细（用户反馈的「粗细不一致」）。
                                     imageVector = remember(kind) {
-                                        kind.icon.toImageVector(defaultSize = 24.dp)
+                                        kind.icon.toImageVector(
+                                            weight = SymbolWeights.Regular,
+                                            defaultSize = 24.dp,
+                                        )
                                     },
                                     contentDescription = null,
                                 )
@@ -464,7 +475,7 @@ private enum class SourceKind(
     val icon: VariableSymbol,
 ) {
     IMAGE("图片", MiuixIcons.Symbol.Image),
-    VIDEO("视频", MiuixIcons.Symbol.Movie),
+    VIDEO("视频", MiuixIcons.Symbol.Video),
     FILE("文件", MiuixIcons.Symbol.File),
 }
 

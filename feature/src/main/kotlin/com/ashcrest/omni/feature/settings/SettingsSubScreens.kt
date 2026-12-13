@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.ashcrest.omni.core.system.DeviceIdentity
@@ -17,6 +18,7 @@ import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -124,24 +126,34 @@ fun BackgroundSettingsScreen(
 
 // ---------------------------------------------------------------- 小工具
 
+/**
+ * 一行「标签 — 值」，用于只读的设备信息展示。
+ *
+ * ## 为什么用 `BasicComponent` 而不是自己拼 `Row`
+ *
+ * 早期实现是 `Row + 两个 Text + weight(1f)`，结果卡片被撑得很窄、行高也没有跟随
+ * 设计系统（用户反馈「卡片这么窄」）。Miuix 的 `BasicComponent` 自带：
+ * - 正确的行高与内边距（`BasicComponentDefaults.InsideMargin`）
+ * - 标题 / 副标题的字体阶梯
+ * - `endActions` 槽放右侧的值（`RowScope`，天然靠右对齐）
+ *
+ * 右侧的值用 `endActions` 而不是 `summary`：`summary` 会换到标题**下方**，
+ * 而这种「标签……值」的布局要求两者在同一行两端。
+ */
 @Composable
 private fun InfoRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.body1,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+    BasicComponent(
+        title = label,
+        endActions = {
+            Text(
+                text = value,
+                fontSize = MiuixTheme.textStyles.body2.fontSize,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+    )
 }
 
 @Composable

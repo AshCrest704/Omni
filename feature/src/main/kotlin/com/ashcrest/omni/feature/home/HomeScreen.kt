@@ -54,6 +54,7 @@ import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.TopLayer
+import com.ashcrest.omni.parser.core.TrackVariant
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
@@ -291,7 +292,6 @@ fun HomeScreen(
             // 清晰度下拉浮层：留在录制层之外，且必须保持 composed（内部用 show 控制显隐）
             QualityDropdownPopup(
                 state = qualityDropdown,
-                results = state.results,
                 backdrop = samplingBackdrop,
                 onSelect = viewModel::selectVariant,
             )
@@ -314,6 +314,16 @@ fun HomeScreen(
  *
  * **[workId] 在收起时不清空** —— 离场动画期间面板还要继续画内容，
  * 一收起就清空会让面板瞬间缩成空壳。
+ *
+ * ## 为什么把 variants 存成快照
+ *
+ * 面板由 `TopLayer` 提交到 `MainShell` 最外层渲染，**跨了组合子树**。
+ * 早期实现是面板里用 `state.workId` 去当前 `results` 列表里查 item —— 但 `results`
+ * 是个会变的参数（文件大小探测完成时会 map 出新列表），两者更新时序不一致时
+ * 面板会查到 null，表现就是「第一次展开是空的，第二次才正常」（用户反馈）。
+ *
+ * 现在在 [open] 时直接把 variants 与选中项**拍快照**，面板只读快照：
+ * 与外部列表的刷新完全解耦，点开必有内容。
  */
 @Stable
 private class QualityDropdownState {
@@ -323,14 +333,28 @@ private class QualityDropdownState {
     /** 最后打开的作品 id；收起后保留，供离场动画继续渲染 */
     var workId by mutableStateOf<String?>(null)
 
+    /** 打开时的可选项快照（收起后保留，供离场动画继续渲染） */
+    var variantsSnapshot by mutableStateOf<List<TrackVariant>>(emptyList())
+
+    /** 打开时的选中项快照 */
+    var selectedVariantIdSnapshot by mutableStateOf<String?>(null)
+
     /** 当前展开行的锚点（每个作品各自持有，面板据此对齐到该行的值） */
     var anchor by mutableStateOf<GlassPopupAnchor?>(null)
 
     /** 锚点行在窗口坐标系中的范围 */
     var anchorBounds by mutableStateOf(Rect.Zero)
 
-    fun open(workId: String, anchor: GlassPopupAnchor, bounds: Rect) {
+    fun open(
+        workId: String,
+        variants: List<TrackVariant>,
+        selectedVariantId: String?,
+        anchor: GlassPopupAnchor,
+        bounds: Rect,
+    ) {
         this.workId = workId
+        this.variantsSnapshot = variants
+        this.selectedVariantIdSnapshot = selectedVariantId
         this.anchor = anchor
         this.anchorBounds = bounds
         this.show = true
@@ -360,13 +384,18 @@ private class QualityDropdownState {
 @Composable
 private fun BoxScope.QualityDropdownPopup(
     state: QualityDropdownState,
-    results: List<HomeViewModel.ResultItem>,
     backdrop: Backdrop?,
     onSelect: (workId: String, variantId: String) -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
-    val item = state.workId?.let { id -> results.firstOrNull { it.media.workId == id } }
-
+    // 直接从 `results` 里按 workId 查，而不是在 state 里缓存整条 item。
+    //
+    // 曾经的坑：面板用 `state.workId` 去 `results` 里查 item，而 `results` 是
+    // 一个**会变的参数**（异步探测文件大小会 map 出新列表）。首次展开时若
+    // `state.workId` 已写入但 `results` 的引用还没传到面板，就会查到 null → 面板空白。
+    //
+    // 现在改成：**打开时把 variants 快照存进 state**（见 [QualityDropdownState.open]），
+    // 面板只读这份快照。它不会因为 results 刷新而失效，也不会受组合顺序影响。
     TopLayer {
         GlassDropdownPopup(
             show = state.show,
@@ -375,15 +404,16 @@ private fun BoxScope.QualityDropdownPopup(
             backdrop = backdrop,
             anchor = state.anchor,
         ) {
-            item?.media?.variants?.forEach { variant ->
+            // 用打开时拍下的快照，保证「点开就能看到内容」，不依赖外部列表刷新时机
+            state.variantsSnapshot.forEach { variant ->
                 GlassPopupItem(
                     text = variant.label,
                     // detail 里是编码/码率这类补充信息，作为第二行
                     summary = variant.detail.takeIf { it.isNotBlank() },
-                    selected = variant.id == item.selectedVariantId,
+                    selected = variant.id == state.selectedVariantIdSnapshot,
                     onClick = {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                        onSelect(item.media.workId, variant.id)
+                        onSelect(state.workId.orEmpty(), variant.id)
                         state.show = false
                     },
                 )
@@ -771,7 +801,14 @@ private fun QualityDropdownRow(
             val bounds = rowBounds.takeIf { it != Rect.Zero }
                 ?: coordinates?.boundsInWindow()
                 ?: Rect.Zero
-            state.open(workId = item.media.workId, anchor = anchor, bounds = bounds)
+            state.open(
+                workId = item.media.workId,
+                // 打开时拍快照：面板跨组合子树渲染，不能依赖外部 results 的刷新时机
+                variants = item.media.variants,
+                selectedVariantId = item.selectedVariantId,
+                anchor = anchor,
+                bounds = bounds,
+            )
             hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
         },
         onClickLabel = "选择清晰度",
