@@ -37,7 +37,8 @@ import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
-import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
+import com.ashcrest.omni.core.ui.component.topBarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -176,8 +177,9 @@ private fun SettingsPageContent(
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 // 宽屏有侧栏时关闭大标题：侧栏已指示当前页，大标题只会把内容压低
                 expandable = rememberTopAppBarExpandable(),
-                // 标题透明度跟随 Rail morph：展开时隐藏（侧栏已高亮）、收起时显示（胶囊无文字）
-                titleAlpha = LocalTopAppBarTitleAlpha.current,
+                // Rail 展开时整个顶栏内容右移，避开面板；收起时标题避开居中胶囊
+                contentModifier = Modifier.topBarStartInset(),
+                centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
                 // 悬浮玻璃按钮：**滚动后才出现**。
                 //
                 // 语义见 `rememberIsContentScrolled`：Mishka 的 `contentOffset < -1f` /

@@ -42,7 +42,8 @@ import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
-import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
+import com.ashcrest.omni.core.ui.component.topBarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
@@ -175,8 +176,9 @@ fun DownloadScreen(
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 // 宽屏有侧栏时关闭大标题：侧栏已指示当前页，大标题只会把内容压低
                 expandable = rememberTopAppBarExpandable(),
-                // 标题透明度跟随 Rail morph：展开时隐藏（侧栏已高亮）、收起时显示（胶囊无文字）
-                titleAlpha = LocalTopAppBarTitleAlpha.current,
+                // Rail 展开时整个顶栏内容右移，避开面板；收起时标题避开居中胶囊
+                contentModifier = Modifier.topBarStartInset(),
+                centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
@@ -444,20 +446,7 @@ private fun TaskCard(
                     contentDescription = entity.title,
                 )
             },
-            // 下：细进度条（只在进行中显示）
-            bottomAction = if (task.isActive) {
-                {
-                    LinearProgressIndicator(
-                        progress = { task.fraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(ProgressBarHeight),
-                    )
-                }
-            } else {
-                null
-            },
-            // 右：单颗胶囊按钮
+            // 右：单颗胶囊按钮（暂停 / 继续 / 重试 三选一）
             endActions = if (primaryAction != null) {
                 {
                     TextButton(
@@ -519,6 +508,21 @@ private fun TaskCard(
                         maxLines = 1,
                     )
                 }
+            }
+
+            // 进度条：放在**内容列**里（不是 `bottomAction`）。
+            //
+            // `bottomAction` 横跨整行、位于封面下方，进度条会从卡片最左边延伸到最右边；
+            // 设计稿要求它只占「封面右侧、操作按钮左侧」这一段的宽度。
+            // 放进 content 列后天然与文件名左对齐、右端止于按钮。
+            if (task.isActive) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { task.fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(ProgressBarHeight),
+                )
             }
         }
 

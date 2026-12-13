@@ -1,5 +1,10 @@
 package com.ashcrest.omni.feature.convert
 
+import androidx.activity.result.PickVisualMediaRequest
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.icon.symbol.Movie
+import top.yukonga.miuix.kmp.icon.symbol.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -37,7 +43,8 @@ import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
-import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
+import com.ashcrest.omni.core.ui.component.topBarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -113,11 +120,21 @@ fun ConvertScreen(
     // 只剩「窗口高度 < 200dp 的极端小窗」一档兜底降级（见 rememberAllowProgressiveBlur）。
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
 
-    val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
+    // ---- 三个独立的选择入口 ----
+    //
+    // **图片 / 视频走 `PickVisualMedia`**，不是 `OpenDocument`：
+    // `PickVisualMedia` 在小米 / OPPO / vivo / 荣耀等机型上会调起厂商的**相册安全访问控件**
+    // （系统相册的受控选择器），用户只授予选中的那几张媒体，而不是整个相册目录的读权限。
+    // 这是 Android 13+ 的 Photo Picker 机制，也是国内厂商 ROM 统一接入的规范入口。
+    //
+    // **文件走 `OpenDocument`**：任意文档类型（含 .mkv / .flac 等相册不索引的格式）
+    // 只能通过 SAF 文挡选择器拿，Photo Picker 不支持。
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) {
-            // 立即取持久化读权限，否则进程重启后 URI 失效
+            // Photo Picker 返回的 URI 自带读权限，但**不保证**跨进程重启有效；
+            // 能持久化就持久化，失败也不影响本次会话使用。
             runCatching {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
@@ -125,6 +142,47 @@ fun ConvertScreen(
                 )
             }
             viewModel.onSourcePicked(context, uri)
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.onSourcePicked(context, uri)
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            viewModel.onSourcePicked(context, uri)
+        }
+    }
+
+    // 统一的「选一个」入口：三类各自启动对应的系统选择器
+    val launchPicker: (SourceKind) -> Unit = { kind ->
+        when (kind) {
+            SourceKind.IMAGE -> imagePicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+            SourceKind.VIDEO -> videoPicker.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+            )
+            SourceKind.FILE -> filePicker.launch(arrayOf("*/*"))
         }
     }
 
@@ -140,8 +198,9 @@ fun ConvertScreen(
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 // 宽屏有侧栏时关闭大标题：侧栏已指示当前页，大标题只会把内容压低
                 expandable = rememberTopAppBarExpandable(),
-                // 标题透明度跟随 Rail morph：展开时隐藏（侧栏已高亮）、收起时显示（胶囊无文字）
-                titleAlpha = LocalTopAppBarTitleAlpha.current,
+                // Rail 展开时整个顶栏内容右移，避开面板；收起时标题避开居中胶囊
+                contentModifier = Modifier.topBarStartInset(),
+                centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
@@ -185,7 +244,7 @@ fun ConvertScreen(
                 SmallTitle(text = "源文件")
                 SourceCard(
                     source = state.source,
-                    onPick = { picker.launch(arrayOf("*/*")) },
+                    onPick = launchPicker,
                 )
             }
 
@@ -288,11 +347,23 @@ fun ConvertScreen(
     }
 }
 
-/** 源文件卡片 */
+/**
+ * 源文件卡片。
+ *
+ * ## 三个独立入口
+ *
+ * 图片 / 视频 / 文件分成三个按钮，因为它们的**系统选择器不同**：
+ * - 图片、视频走 `PickVisualMedia` → 小米 / OPPO / vivo / 荣耀的**相册安全访问控件**
+ *   （用户只授予选中媒体的读权限，不是整个相册目录）
+ * - 文件走 `OpenDocument` → SAF 文档选择器（相册不索引 .mkv / .flac 等格式）
+ *
+ * 合并成一个「选择文件」按钮的话，用户既拿不到相册的受控授权体验，
+ * 也无法直接选到相册里的照片。
+ */
 @Composable
 private fun SourceCard(
     source: ConvertViewModel.SourceFile?,
-    onPick: () -> Unit,
+    onPick: (SourceKind) -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -314,6 +385,34 @@ private fun SourceCard(
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
+                Spacer(Modifier.height(12.dp))
+                // 三个入口并排：图标 + 文字，等宽
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SourceKind.entries.forEach { kind ->
+                        Button(
+                            onClick = { onPick(kind) },
+                            colors = ButtonDefaults.buttonColors(),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = remember(kind) {
+                                        kind.icon.toImageVector(defaultSize = 24.dp)
+                                    },
+                                    contentDescription = null,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = kind.label,
+                                    style = MiuixTheme.textStyles.footnote2,
+                                )
+                            }
+                        }
+                    }
+                }
             } else {
                 Text(
                     text = source.name,
@@ -328,20 +427,42 @@ private fun SourceCard(
                         CompactTag(text = Formats.bytes(source.size))
                     }
                 }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onPick,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = if (source == null) "选择文件" else "重新选择",
-                    style = MiuixTheme.textStyles.button,
-                )
+                Spacer(Modifier.height(12.dp))
+                // 已选文件后，三个入口变成「重新选择」的一排
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SourceKind.entries.forEach { kind ->
+                        Button(
+                            onClick = { onPick(kind) },
+                            colors = ButtonDefaults.buttonColors(),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(
+                                text = kind.label,
+                                style = MiuixTheme.textStyles.button,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * 源文件的三种类型。
+ *
+ * 决定用哪个系统选择器（见 [SourceCard] 注释），也是按钮的显示文案。
+ */
+private enum class SourceKind(
+    val label: String,
+    val icon: VariableSymbol,
+) {
+    IMAGE("图片", MiuixIcons.Symbol.Image),
+    VIDEO("视频", MiuixIcons.Symbol.Movie),
+    FILE("文件", MiuixIcons.Symbol.File),
 }
 
 /**

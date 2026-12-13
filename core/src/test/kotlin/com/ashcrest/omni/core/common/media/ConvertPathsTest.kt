@@ -9,7 +9,7 @@ import org.junit.Test
  * 转换输出路径测试。
  *
  * 这里守的是两件事：
- * 1. 默认路径必须是 `/Omni/格式转换`（已省略存储根前缀）
+ * 1. 默认展示路径必须是 `Download/Omni/格式转换`（省略 /storage/emulated/0 前缀，但保留 Download）
  * 2. SAF tree uri 能稳定解析成可读路径 —— 解析不出来也不能崩
  */
 class ConvertPathsTest {
@@ -30,14 +30,14 @@ class ConvertPathsTest {
 
     @Test
     fun `default display path omits storage root`() {
-        assertEquals("Omni/格式转换", ConvertPaths.DEFAULT_DISPLAY_PATH)
+        assertEquals("Download/Omni/格式转换", ConvertPaths.DEFAULT_DISPLAY_PATH)
         assertFalse(ConvertPaths.DEFAULT_DISPLAY_PATH.contains("/storage/emulated/0"))
     }
 
     @Test
     fun `blank tree uri falls back to default path`() {
-        assertEquals("Omni/格式转换", ConvertPaths.displayPath(""))
-        assertEquals("Omni/格式转换", ConvertPaths.displayPath("   "))
+        assertEquals("Download/Omni/格式转换", ConvertPaths.displayPath(""))
+        assertEquals("Download/Omni/格式转换", ConvertPaths.displayPath("   "))
     }
 
     @Test

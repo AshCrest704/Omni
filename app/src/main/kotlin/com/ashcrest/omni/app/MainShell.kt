@@ -33,7 +33,8 @@ import com.ashcrest.omni.core.ui.component.BottomBarStyle
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
 import com.ashcrest.omni.core.ui.component.LocalSidebarStartInset
-import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
+import com.ashcrest.omni.core.ui.component.LocalTopBarStartInset
 import com.ashcrest.omni.core.ui.component.rememberHorizontalCutoutInsets
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import com.ashcrest.omni.feature.convert.ConvertScreen
@@ -89,13 +90,16 @@ private val WideScreenMinWidthDp = 600
  * 悬浮底栏的左右留白。
  *
  * 这个值直接决定底栏「看起来有多短」：底栏容器本身是 `fillMaxWidth()`，
- * 靠外层 padding 收窄。24dp 时几乎贴满屏幕两侧，观感偏实心长条；
- * 48dp 让两侧露出更多背景，悬浮感更明显（对齐 HyperOS 胶囊底栏的比例）。
+ * 靠外层 padding 收窄。
+ *
+ * 迭代过程：24dp（几乎贴满，像实心长条）→ 48dp（有悬浮感但仍偏长）→ 72dp（当前）。
+ * 72dp 在 360dp 宽的典型手机上让胶囊约占屏宽 60%，接近 HyperOS 胶囊底栏的观感；
+ * 平板 / 横屏下两侧留白更大，视觉上更轻。
  *
  * 只影响外层容器宽度，**不缩小单个导航项的触摸目标** ——
  * `GlassNavigationBar` 内部按可用宽度均分，每项仍有 60dp+ 的可点区域。
  */
-private val BottomBarHorizontalInset = 48.dp
+private val BottomBarHorizontalInset = 72.dp
 
 /**
  * pager 外层的缺口让位（只处理横屏缺口，**不处理 Rail**）。
@@ -248,9 +252,17 @@ private fun MainShellContent(
     // screenWidthDp 是系统窗口宽度，缩放、旋转、分屏下都是稳定值。
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= WideScreenMinWidthDp
 
-    // 宽屏侧边栏状态；窄屏不创建（null），避免窄屏白持有一份 morph 动画状态。
+    // 是否启用侧边栏。
+    //
+    // **选 iOS 底栏时不用侧边栏**（即使用户在横屏 / 平板）：
+    // iOS 液态玻璃底栏是用户显式选择的视觉风格，它的胶囊形态是这套设计的核心；
+    // 若在横屏把它换成侧边栏，等于无视了用户的选择。
+    // 所以这里把「宽屏」与「iOS 风格」两个条件一起判断。
+    val useNavigationRail = isWideScreen && bottomBarStyle != BottomBarStyle.IOS
+
+    // 侧边栏状态；不用侧边栏时不创建（null），避免白持有一份 morph 动画状态。
     // `rememberGlassNavigationRailState` 内部是 rememberSaveable：转屏 / 进程恢复后保持展开态。
-    val railState = if (isWideScreen) {
+    val railState = if (useNavigationRail) {
         rememberGlassNavigationRailState(initialExpanded = true)
     } else {
         null
@@ -352,26 +364,43 @@ private fun MainShellContent(
     //   此时顶栏标题是唯一的位置指示。
     //
     // 同样传 lambda：读取推迟到 draw 阶段，morph 期间顶栏不重组。
-    val topAppBarTitleAlpha: () -> Float = remember(railState) {
-        if (railState != null) {
-            { railState.progress.coerceIn(0f, 1f) }
-        } else {
-            { 1f }
-        }
+    // 顶栏内容区的起始让位：Rail 展开时把整个顶栏（标题 + 按钮）推到面板右侧。
+    //
+    // 与 `sidebarStartInset` 同一个数值、同样传 lambda（morph 期间不重组）。
+    // 区别：这个是给 `contentModifier.topBarStartInset()` 用的，
+    // 让**顶栏自己的内容**也避开面板，而不是让页面内容让位。
+    val topBarStartInset: () -> Dp = sidebarStartInset
+
+    // Rail **收起**时，标题要避开居中的胶囊。
+    //
+    // `GlassNavigationRail` 收起后不是贴左边，而是一颗居中悬浮的胶囊。
+    // 顶栏标题若按默认居中排版，会正好压在胶囊上 —— 所以把胶囊的起始位置
+    // 告诉顶栏，让它把标题中心往右让。展开态不传（`Dp.Unspecified`），
+    // 因为此时标题已经整体右移到面板右侧了。
+    //
+    // 这是 Mishka 的做法（`LocalTopAppBarCenterObstructionStart`），
+    // 也是用户明确要求的「不要用透明度隐藏标题」的正确替代方案。
+    val centerObstructionStart: Dp = if (
+        railState != null && !railState.expanded && railState.collapsedWidth > 0.dp
+    ) {
+        railState.collapsedStart
+    } else {
+        Dp.Unspecified
     }
 
     CompositionLocalProvider(
         LocalSidebarStartInset provides sidebarStartInset,
-        LocalTopAppBarTitleAlpha provides topAppBarTitleAlpha,
+        LocalTopBarStartInset provides topBarStartInset,
+        LocalTopAppBarCenterObstructionStart provides centerObstructionStart,
     ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         // 透明容器：背景由 pager 所在的 Box 绘制（同时作为玻璃采样源）
         containerColor = Color.Transparent,
         bottomBar = {
-            // 宽屏不给底栏：导航改由覆盖在内容之上的 GlassNavigationRail 承担。
-            // 宽屏下 BottomBarStyle 的 iOS 分支完全不参与 —— Rail 只有 Glass 一种形态。
-            if (!isWideScreen) {
+            // 用侧边栏时不给底栏：导航改由覆盖在内容之上的 GlassNavigationRail 承担。
+            // 反之（含横屏选 iOS 底栏）走底栏分支，样式跟随设置。
+            if (!useNavigationRail) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     when (bottomBarStyle) {
                         BottomBarStyle.DEFAULT -> GlassNavigationBar(

@@ -404,7 +404,7 @@ private fun threadsSummary(value: Int): String = when (value) {
 /** 下载器的小字：自建 / 系统两条路线各说清取舍 */
 private fun downloaderSummary(preferSystem: Boolean): String =
     if (preferSystem) {
-        "交给系统，省电但无法自定义请求头"
+        "由系统下载器接管"
     } else {
         "支持分片与断点续传"
     }

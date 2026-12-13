@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -56,7 +57,8 @@ import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
-import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
+import com.ashcrest.omni.core.ui.component.topBarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -176,8 +178,9 @@ fun HomeScreen(
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 // 宽屏有侧栏时关闭大标题：侧栏已指示当前页，大标题只会把内容压低
                 expandable = rememberTopAppBarExpandable(),
-                // 标题透明度跟随 Rail morph：展开时隐藏（侧栏已高亮）、收起时显示（胶囊无文字）
-                titleAlpha = LocalTopAppBarTitleAlpha.current,
+                // Rail 展开时整个顶栏内容右移，避开面板；收起时标题避开居中胶囊
+                contentModifier = Modifier.topBarStartInset(),
+                centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
                 backdrop = samplingBackdrop,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮「滚动后浮起」：该参数只决定按钮材质进度 / floating，
@@ -274,13 +277,9 @@ fun HomeScreen(
                             onDownload = { viewModel.downloadOne(item.media.workId) },
                         )
                     }
-
-                    item(key = "download_all") {
-                        DownloadAllButton(
-                            count = state.results.sumOf { it.downloadCount },
-                            onDownload = viewModel::downloadAll,
-                        )
-                    }
+                    // 底部「全部下载」已删除：每个解析结果卡片里都有自己的下载按钮，
+                    // 再放一个「全部下载」属于重复入口（用户反馈）。
+                    // VM 的 downloadAll() 仍保留（将来可能用于「订阅一键下载」等场景）。
                 }
 
                 item(key = "bottom") { PageBottomSpacer() }
@@ -612,11 +611,16 @@ private fun ResultSection(
                     }
                 }
 
-                // 元信息用徽标承载，避免自绘的「标签 + 数值」两行文本块
+                // 元信息用徽标承载，避免自绘的「标签 + 数值」两行文本块。
+                //
+                // **不显示「画质」**：下方「选择清晰度」已经把当前画质写在行尾，
+                // 两处重复会让用户以为有两个不同的画质设置（用户反馈）。
+                // 文件大小见 [sizeBytes]：解析完成后异步探测（HEAD 请求），
+                // 未就绪时该徽标不出现，不占位也不显示「--」。
                 val meta = buildList {
                     if (media.durationMs > 0) add("时长 ${Formats.duration(media.durationMs)}")
                     if (media.images.isNotEmpty()) add("图片 ${media.images.size} 张")
-                    if (media.quality.isNotBlank()) add("画质 ${media.quality}")
+                    item.sizeBytes?.takeIf { it > 0 }?.let { add(Formats.bytes(it)) }
                 }
                 if (meta.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
@@ -737,16 +741,34 @@ private fun QualityDropdownRow(
     val actionColor = MiuixTheme.colorScheme.onSurfaceVariantActions
     val currentLabel = item.selectedVariant?.label.orEmpty().ifBlank { "默认" }
 
-    // 本行的窗口范围：每次布局变化都刷新，点开时把最新值交给面板
+    // 本行的窗口范围。
+    //
+    // ## 为什么保留 `LayoutCoordinates` 而不只存 `Rect`
+    //
+    // `onGloballyPositioned` 在**首次布局完成后**才回调。用户若在列表项刚进入组合、
+    // 箭头刚出现的那一帧就点开（解析结果刚返回时很常见），`rowBounds` 还是 `Rect.Zero`，
+    // `GlassDropdownPopup` 会把面板定位到窗口左上角、尺寸算成 0 ——
+    // 表现就是「第一次点开是空的，第二次才正常」（用户反馈）。
+    //
+    // 所以除了缓存 `Rect`，还保留一份 `LayoutCoordinates`：点击时若缓存失效，
+    // 直接用它**当场**算 `boundsInWindow()`，不依赖回调时机。
     var rowBounds by remember { mutableStateOf(Rect.Zero) }
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
     BasicComponent(
         title = "清晰度",
         modifier = Modifier
             .glassPopupAnchorRow(anchor)
-            .onGloballyPositioned { rowBounds = it.boundsInWindow() },
+            .onGloballyPositioned {
+                coordinates = it
+                rowBounds = it.boundsInWindow()
+            },
         onClick = {
-            state.open(workId = item.media.workId, anchor = anchor, bounds = rowBounds)
+            // 兜底：缓存是 Zero 时用实时坐标重算
+            val bounds = rowBounds.takeIf { it != Rect.Zero }
+                ?: coordinates?.boundsInWindow()
+                ?: Rect.Zero
+            state.open(workId = item.media.workId, anchor = anchor, bounds = bounds)
             hapticFeedback.performHapticFeedback(HapticFeedbackType.ContextClick)
         },
         onClickLabel = "选择清晰度",

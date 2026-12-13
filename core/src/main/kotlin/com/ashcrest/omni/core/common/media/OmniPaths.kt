@@ -61,10 +61,22 @@ object OmniPaths {
     /**
      * 下载产物的默认展示路径。
      *
-     * **不带前导 `/`**：用户明确要求「Omni 前面的 `/` 也省略」。
-     * 展示为 `Omni/Download` 而不是 `/Omni/Download`。
+     * ## 为什么显示 `Download/Omni/OmniDownload` 而不是 `Omni/OmniDownload`
+     *
+     * **实际落盘位置就是前者**。`MediaStore.Downloads` 集合的 `RELATIVE_PATH`
+     * 必须落在 `Download/` 之下（targetSdk ≥ Q 的限制，见 [DOWNLOAD_FALLBACK_RELATIVE_DIR]），
+     * 所以文件真实路径是 `/storage/emulated/0/Download/Omni/OmniDownload/`。
+     *
+     * 展示 `Omni/OmniDownload` 会让用户在文件管理器里按这个路径找、然后找不到 ——
+     * 展示值与真实位置必须一致。
+     *
+     * ## 为什么省略 `/storage/emulated/0` 前缀
+     *
+     * 用户明确要求：**只省略 `/storage/emulated/0`，`Download` 要保留**。
+     * 因为在文件管理器里 `Download` 是用户能直接看到的顶级目录，
+     * 而 `/storage/emulated/0` 是 Android 的内部挂载点，对用户无意义。
      */
-    const val DOWNLOAD_DISPLAY_PATH: String = DOWNLOAD_RELATIVE_DIR
+    const val DOWNLOAD_DISPLAY_PATH: String = DOWNLOAD_FALLBACK_RELATIVE_DIR
 
     // ---------------------------------------------------------------- 转换
 
@@ -77,9 +89,10 @@ object OmniPaths {
     /**
      * 转换产物的默认展示路径。
      *
-     * **不带前导 `/`**：与下载保持一致，展示为 `Omni/格式转换`。
+     * 与 [DOWNLOAD_DISPLAY_PATH] 同理：展示真实落盘位置（`Download/Omni/格式转换`），
+     * 省掉 `/storage/emulated/0` 前缀但保留 `Download` —— 用户要能在文件管理器里按图索骥。
      */
-    const val CONVERT_DISPLAY_PATH: String = CONVERT_RELATIVE_DIR
+    const val CONVERT_DISPLAY_PATH: String = CONVERT_FALLBACK_RELATIVE_DIR
 
     /**
      * 给定主相对路径，推导回退相对路径。

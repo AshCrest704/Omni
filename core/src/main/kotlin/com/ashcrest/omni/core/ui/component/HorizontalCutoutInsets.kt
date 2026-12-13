@@ -53,24 +53,33 @@ fun rememberHorizontalCutoutInsets(): WindowInsets {
 }
 
 /**
- * 顶栏标题的透明度（0..1），由宽屏侧边栏的 morph 进度驱动。
+ * 顶栏内容区的起始让位宽度（`progress` 驱动的动态值）。
+ *
+ * 宽屏 Rail 展开时，顶栏（标题 + 右侧操作按钮）整体要推到面板右侧；
+ * 否则标题会被面板压住、按钮被遮住。
+ *
+ * 与 [LocalSidebarStartInset] 数值相同、同样是 `() -> Dp`，
+ * 但用途不同：这个是给 `contentModifier.topBarStartInset()` 用的
+ * （让顶栏自己的内容让位），后者是给页面滚动容器的 `contentPadding` 用的。
+ */
+val LocalTopBarStartInset = compositionLocalOf<() -> Dp> { { 0.dp } }
+
+/**
+ * 宽屏 Rail **收起态**下，居中胶囊的起始 x 坐标（窗口坐标）。
  *
  * ## 为什么需要它
  *
- * 宽屏 Rail **展开**时，面板自己已经标出了当前页（选中项高亮），
- * 顶栏再显示一遍标题属于重复信息；而 Rail **收起**成一颗居中胶囊后，
- * 面板上的文字全部消失，此时顶栏标题必须出现，否则用户不知道自己在哪一页。
+ * `GlassNavigationRail` 收起后不是贴左边，而是一颗**居中悬浮的胶囊**
+ * （`collapsedStart = (viewportWidth - capsuleWidth) / 2`）。
+ * 顶栏标题若按默认方式居中排版，会正好压在胶囊上 —— 两者都在屏幕水平中央。
  *
- * 所以标题透明度 = `railState.progress`：
- * - Rail 展开（progress = 1）→ 标题透明（隐藏）
- * - Rail 收起（progress = 0）→ 标题不透明（显示）
+ * 把这个坐标传给 `GlassTopAppBar(centerObstructionStart = ...)`，
+ * 标题就会避开障碍物、向右侧空余区靠拢。**Rail 展开时传 `Dp.Unspecified`**
+ * （此时标题已经整体右移到面板右边，不存在遮挡）。
  *
- * 窄屏没有 Rail，恒为 1（始终显示）。
- *
- * 与 [LocalSidebarStartInset] 一样，这里传的是 **lambda**，
- * 让读取推迟到 draw 阶段 —— morph 期间不触发顶栏重组。
+ * 这是 Mishka 的 `LocalTopAppBarCenterObstructionStart` 同款做法。
  */
-val LocalTopAppBarTitleAlpha = compositionLocalOf<() -> Float> { { 1f } }
+val LocalTopAppBarCenterObstructionStart = compositionLocalOf<Dp> { Dp.Unspecified }
 
 /**
  * 宽屏侧边导航栏占用的起始边宽度（`progress` 驱动的动态值）。
@@ -109,6 +118,37 @@ val LocalSidebarStartInset = compositionLocalOf<() -> Dp> { { 0.dp } }
  * 用绝对 `place` 而非 `placeRelative`：Miuix 的 Rail 用绝对偏移把面板固定在
  * 物理左边（RTL 下也不换边），内容要让出的同样是物理左边。
  */
+/**
+ * 顶栏内容区的起始让位（`contentModifier.topBarStartInset()` 用）。
+ *
+ * 与 [sidebarStartInset] 同样的「收窄测量 + 容器补宽 + 右移」手法，
+ * 只是消费的是 [LocalTopBarStartInset] 而不是页面级的让位值。
+ *
+ * 为什么不直接给顶栏加 `padding(start = ...)`：padding 会把顶栏可用宽度压窄，
+ * 标题与按钮的分布随之改变（标题偏左、按钮挤在一起）。
+ * 这个实现保持顶栏原有宽度、只整体右移。
+ */
+@Composable
+fun Modifier.topBarStartInset(): Modifier {
+    val startInset = LocalTopBarStartInset.current
+    return layout { measurable, constraints ->
+        val insetPx = startInset().roundToPx().coerceIn(0, constraints.maxWidth)
+        if (insetPx == 0) {
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        } else {
+            val narrowed = constraints.copy(
+                minWidth = (constraints.minWidth - insetPx).coerceAtLeast(0),
+                maxWidth = (constraints.maxWidth - insetPx).coerceAtLeast(0),
+            )
+            val placeable = measurable.measure(narrowed)
+            layout(placeable.width + insetPx, placeable.height) {
+                placeable.place(insetPx, 0)
+            }
+        }
+    }
+}
+
 @Composable
 fun Modifier.sidebarStartInset(): Modifier {
     val startInset = LocalSidebarStartInset.current

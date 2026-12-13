@@ -3,6 +3,7 @@ package com.ashcrest.omni.feature.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ashcrest.omni.core.common.media.MediaType
+import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.common.url.Urls
@@ -45,6 +46,7 @@ class HomeViewModel @Inject constructor(
     private val downloadManager: DownloadManager,
     private val settingsRepository: SettingsRepository,
     private val clipboardReader: ClipboardReader,
+    private val httpFetcher: HttpFetcher,
 ) : ViewModel() {
 
     /** 一个解析结果 + 它的临时勾选状态 */
@@ -57,6 +59,14 @@ class HomeViewModel @Inject constructor(
         val wantsAudio: Boolean,
         /** 该作品可下载的内容类型 */
         val availableKinds: Set<MediaType>,
+        /**
+         * 主产物的大小（字节），由解析成功后异步 HEAD 探测填充；0 表示尚未就绪。
+         *
+         * 为什么不在解析阶段同步探测：一次解析可能返回多个作品，每个都要发 HEAD，
+         * 串行会把「解析」这一步从 1 秒拖到 5 秒以上。改成**先出结果、再逐个补大小**，
+         * 用户能立刻看到标题与选项，大小徽标稍后出现。
+         */
+        val sizeBytes: Long = 0,
     ) {
         val selectedVariant: TrackVariant?
             get() = media.variants.firstOrNull { it.id == selectedVariantId }
@@ -195,6 +205,8 @@ class HomeViewModel @Inject constructor(
                         results = items,
                         error = if (items.isEmpty()) "未解析到可下载的内容" else null,
                     )
+                    // 结果先上屏，再回来补「文件大小」——不阻塞解析主流程
+                    probeSizes(items)
                 }
 
                 is ParseResult.Failure -> {
@@ -215,6 +227,45 @@ class HomeViewModel @Inject constructor(
     }
 
     /** 把一个作品转成可勾选的结果项 */
+    /**
+     * 逐个探测解析结果的文件大小，探到就回写。
+     *
+     * ## 为什么用 HEAD 而不是 GET
+     *
+     * 只要一个 `Content-Length`，把几十 MB 的视频完整下载一遍是不可接受的。
+     * `HttpFetcher.head()` 走的是专用 `probe` 客户端（独立连接池、超时更短）。
+     *
+     * ## 为什么串行 + 失败静默
+     *
+     * 一次解析通常只有 1~3 个作品，串行足够快且不会同时打十几个 HEAD 触发限流。
+     * 失败（CDN 不支持 HEAD、403 等）就跳过 —— 大小只是锦上添花，
+     * 不能因为它报错或重试而影响用户查看解析结果。
+     */
+    private fun probeSizes(items: List<ResultItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            items.forEach { item ->
+                val url = item.selectedVariant?.url
+                    ?: item.media.url
+                    ?: item.media.images.firstOrNull()
+                    ?: return@forEach
+                val size = runCatching {
+                    val response = httpFetcher.head(url)
+                    // `HttpResponse` 没有 `contentLength` 便捷属性，
+                    // 且不同 CDN 的 header 大小写不一致，必须用 header() 做大小写不敏感读。
+                    response.header("Content-Length")?.toLongOrNull()
+                }.getOrNull() ?: return@forEach
+                if (size <= 0) return@forEach
+
+                // 只回写仍存在的那一条（用户可能已经重新解析，列表已换）
+                _state.value = _state.value.copy(
+                    results = _state.value.results.map {
+                        if (it.media.workId == item.media.workId) it.copy(sizeBytes = size) else it
+                    },
+                )
+            }
+        }
+    }
     private fun toResultItem(media: MediaInfo, settings: OmniSettings): ResultItem {
         val available = buildSet {
             if (media.variants.isNotEmpty() || media.url != null) add(MediaType.VIDEO)
