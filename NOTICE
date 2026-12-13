@@ -1,0 +1,218 @@
+Omni
+Copyright 2025 AshCrest
+
+This product is licensed under the Apache License, Version 2.0.
+A copy of the license is provided in the LICENSE file at the root of this repository.
+
+本文件列出 Omni 在构建产物（APK）中实际分发、链接或以其他方式使用的第三方组件，
+以及开发过程中参考过但**不是依赖**的项目。所有协议结论均以各组件随附的 LICENSE /
+POM `<licenses>` 声明、以及本仓库 `gradle/libs.versions.toml` 中的实际坐标为准。
+
+
+## 1. 第三方组件（运行时随 APK 分发）
+
+| 组件 | 坐标 / 版本 | 协议 | 项目地址 |
+|---|---|---|---|
+| Miuix | `top.yukonga.miuix.kmp:miuix-*-android:0.9.5-rc06`（ui / preference / icons-symbol / nav / glass / blur / squircle / material） | Apache-2.0 | https://github.com/compose-miuix-ui/miuix |
+| FFmpegKit (ffmpeg-kit-maintained) | `dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9` | LGPL-3.0 | https://github.com/ffmpegkit-maintained/ffmpeg （原 `.../ffmpeg-kit` 已重定向至此，POM 的 `<url>` 亦指向此仓库） |
+| FFmpeg | 内置 FFmpegKit，版本 n8.1.3（libavcodec 62.28.103） | LGPL-2.1+（本构建以 LGPL-3.0 分发，见第 2 节） | https://ffmpeg.org |
+| AndroidX / Jetpack Compose | `androidx.compose:compose-bom:2026.12.00`、`androidx.core:core-ktx:1.19.1`、`androidx.activity:activity-compose:1.13.0`、`androidx.lifecycle:*:2.11.1`、`androidx.appcompat:appcompat:1.7.1`、`androidx.documentfile:documentfile:1.1.0` | Apache-2.0 | https://developer.android.com/jetpack |
+| Hilt / Dagger | `com.google.dagger:hilt-android:2.61`、`androidx.hilt:hilt-navigation-compose:1.4.0` | Apache-2.0 | https://dagger.dev |
+| Kotlin | `org.jetbrains.kotlin:kotlin-stdlib:2.5.0` | Apache-2.0 | https://kotlinlang.org |
+| kotlinx.coroutines | `org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0`、`kotlinx-coroutines-android:1.11.0` | Apache-2.0 | https://github.com/Kotlin/kotlinx.coroutines |
+| kotlinx.serialization | `org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0` | Apache-2.0 | https://github.com/Kotlin/kotlinx.serialization |
+| OkHttp | `com.squareup.okhttp3:okhttp:5.5.1`、`logging-interceptor:5.5.1` | Apache-2.0 | https://square.github.io/okhttp |
+| Coil | `io.coil-kt.coil3:coil-compose:3.7.0`、`coil-network-okhttp:3.7.0` | Apache-2.0 | https://coil-kt.github.io/coil |
+| Room | `androidx.room:room-runtime:2.8.5`、`room-ktx:2.8.5` | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/room |
+| DataStore | `androidx.datastore:datastore-preferences:1.3.0` | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/datastore |
+| HiddenApiBypass (LSPosed) | `org.lsposed.hiddenapibypass:hiddenapibypass:6.2` | Apache-2.0 | https://github.com/LSPosed/AndroidHiddenApiBypass |
+| Timber | `com.jakewharton.timber:timber:5.0.1` | Apache-2.0 | https://github.com/JakeWharton/timber |
+| javax.inject | `javax.inject:javax.inject:1` | Apache-2.0 | https://github.com/javax-inject/javax-inject |
+| smart-exception-java | `com.arthenica:smart-exception-java:0.2.1`（FFmpegKit 的传递依赖） | BSD-3-Clause | https://github.com/tanersener/smart-exception |
+
+### 构建期工具（不进入 APK）
+
+| 组件 | 版本 | 协议 | 项目地址 |
+|---|---|---|---|
+| Android Gradle Plugin | 9.5.3 | Apache-2.0 | https://developer.android.com/build |
+| Kotlin Gradle Plugin / KSP | 2.5.0 / 2.3.15 | Apache-2.0 | https://kotlinlang.org |
+| Gradle | 9.9.3 | Apache-2.0 | https://gradle.org |
+
+### 仅测试期使用（不进入 APK）
+
+| 组件 | 版本 | 协议 | 项目地址 |
+|---|---|---|---|
+| JUnit 4 | 4.13.2 | EPL-1.0 | https://junit.org/junit4 |
+| OkHttp MockWebServer | 5.5.1 | Apache-2.0 | https://square.github.io/okhttp |
+
+### 说明：版本目录中已声明但当前未被任何模块引用
+
+`gradle/libs.versions.toml` 中以下条目目前没有模块引用，不构成实际依赖：
+`androidx-navigation-compose`、`androidx-webkit`、`androidx-lifecycle-process`、
+`androidx-compose-material-icons-extended`、`robolectric`。
+
+
+## 2. FFmpegKit / FFmpeg 许可证核实结论
+
+本节结论来自对 `dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9` 的 AAR 实际解包与二进制检查，
+不是照抄上游声明。
+
+**核实对象**
+
+- AAR：`ffmpeg-kit-full-8.1.9.aar`
+- SHA-256：`40B52770A339AF3BF8C02D8A9808C89B5F0E0E56ECA39C10DC76C01B90F32306`
+- AAR 内 `jni/` 仅含 `arm64-v8a` 与 `x86_64`；本应用通过 `abiFilters` 只打包 `arm64-v8a`
+
+**结论一：FFmpegKit 自身是 LGPL-3.0（不是 LGPL-2.1）**
+
+- AAR 内 `res/raw/license.txt` 的正文是 **GNU LESSER GENERAL PUBLIC LICENSE, Version 3, 29 June 2007** 全文。
+- AAR 对应 POM 的 `<licenses>` 声明为 `GNU Lesser General Public License v3.0`。
+- 因此 FFmpegKit 这一层按 **LGPL-3.0** 分发。
+
+**结论二：FFmpeg 本体是 LGPL-2.1+，但本构建按 LGPL-3.0 分发**
+
+- 从 `libavutil.so` 提取到的 configure 串包含 `--enable-version3`，即启用 LGPLv3 条款。
+- 因此 FFmpeg 部分适用「LGPL-2.1 或更高版本」，本构建实际落在 **LGPL-3.0**。
+- FFmpeg 版本：`FFmpeg version n8.1.3`，`libavcodec` 版本号 `Lavc62.28.103`。
+
+**结论三：这是 LGPL 变体，不含 x264 / x265（非 GPL）**
+
+证据（均来自 AAR 内的实际二进制）：
+
+1. configure 串**没有** `--enable-gpl`、`--enable-nonfree`、`--enable-libx264`、`--enable-libx265`。
+2. 所有 `.so` 中都不存在 x264 / x265 的编码器符号：`x264_encoder_open_`、`x264_encoder_encode`、
+   `x265_encoder_open`、`x265_api_get`、`ff_libx264_encoder`、`ff_libx265_encoder` 命中数均为 0。
+3. `jni/` 下没有 `libx264.so` / `libx265.so`；各 `.so` 的 DT_NEEDED 里也没有它们。
+4. 二进制里出现的 `libx264` 字符串只来自 FFmpeg 内置的 H.264 SEI 解析逻辑
+   （`libx264-lossless`、`Assume this x264 version if no x264 version found in any SEI`），
+   是「读取别人产出的码流元数据」，不是链接了 x264 库。
+5. 注意区分：AAR 内附带的 `res/raw/license_kvazaar.txt` 是 **BSD-3-Clause** 的 Kvazaar（HEVC 编码器），
+   不是 x265；Kvazaar 不是 GPL 组件。
+
+因此本应用整体仍为 Apache-2.0，没有因 FFmpeg 被传染 GPL-3.0。
+
+**结论四：本构建实际启用的外部库**
+
+configure 串中启用的外部库：
+`libfontconfig`、`libfreetype`、`libfribidi`、`libmp3lame`、`libass`、`iconv`、`libtheora`、
+`libvorbis`、`libvpx`、`libxml2`、`libopencore-amrnb`、`libshine`、`libspeex`、`libdav1d`、
+`libkvazaar`、`libilbc`、`libopus`、`libsnappy`、`libsoxr`、`libaom`、`libtwolame`、`sdl2`、
+`libopenh264`、`libvo-amrwbenc`、`libzimg`、`libharfbuzz`、`zlib`、`mediacodec`。
+
+FFmpegKit 已把这些库各自的协议全文随 AAR 打包，安装后位于 APK 的 `res/raw/license_*.txt`
+（33 个协议文件：`license.txt` 为 FFmpegKit 自身的 LGPL-3.0 全文，另有 32 个外部库协议
+`license_<name>.txt`），随应用一起分发，满足 LGPL 的「随附许可证文本」要求。
+另有 `res/raw/source.txt` 说明源码获取途径。外部库协议文件的清单是：
+
+`cpu_features`、`dav1d`、`expat`、`fontconfig`、`freetype`、`fribidi`、`harfbuzz`、`kvazaar`、
+`lame`、`libaom`、`libass`、`libiconv`、`libilbc`、`libogg`、`libpng`、`libsndfile`、`libtheora`、
+`libuuid`、`libvorbis`、`libvpx`、`libxml2`、`opencore_amr`、`openh264`、`opus`、`sdl`、`shine`、
+`snappy`、`soxr`、`speex`、`twolame`、`vo_amrwbenc`、`zimg`。
+
+其中 `license_libiconv.txt` 是 GPL-3.0 文本，但 AAR 的 `jni/` 内没有 `libiconv.so`，
+各 `.so` 的 DT_NEEDED 也不含 `libiconv`，且全部 `.so` 中都搜不到 `iconv_open` / `libiconv_open`
+符号 —— 说明 `--enable-iconv` 用的是 Android 平台（bionic libc）提供的 iconv，没有静态链接
+GNU libiconv。该协议文件是 FFmpegKit 的通用打包产物，不代表本应用分发了 GNU libiconv。
+即便如此，仍原样保留该文件以保持与上游打包一致。
+
+**LGPL-3.0 合规措施**
+
+1. FFmpegKit 以**独立动态库**（`.so`）形式打包，通过 JNI 调用，未做静态链接或代码合并。
+2. `app/build.gradle.kts` 中 `packaging.jniLibs.useLegacyPackaging = true`，`.so` 以未压缩形式
+   存放，用户可用同 ABI 的修改版 `.so` 替换后重新打包（LGPL-3.0 §4 的「可替换」要求）。
+3. 协议全文随 APK 分发（`res/raw/license_*.txt`）。
+4. 对应源码可从上游获取：
+   - FFmpegKit：https://github.com/ffmpegkit-maintained/ffmpeg
+   - FFmpeg：https://ffmpeg.org/download.html
+   - AAR 内 `res/raw/source.txt` 亦保留了 Arthenica 上游的源码获取说明。
+
+
+## Acknowledgements
+
+本节列出开发过程中参考过、但**不是依赖**、不会被编译进 APK 的项目。
+各项目的协议按本地 clone 中的 LICENSE 文件与上游仓库实际核对结果如实标注。
+
+### Mishka — 设计参考（仓库协议 GPL-3.0）
+
+- 地址：https://github.com/YuKongA/Mishka
+- 仓库 LICENSE：**GPL-3.0**（GNU GPL v3 全文，35,149 字节）
+- 本项目对 Mishka 的使用方式：**仅作设计参考**，包括 iOS 液态玻璃底栏的交互形态、
+  `TopLayer` 的浮层提交模式、「滚动后才浮起」的顶栏阈值语义、关于页/主题页的版式思路。
+  这些是思路与阈值层面的参考，**没有复制 Mishka 仓库中 GPL-3.0 的代码**。
+
+**关于液态玻璃实现的实际来源**：本项目 `core/.../ui/component/liquid/` 下的文件
+（`CombinedBackdrop.kt`、`InnerShadow.kt`、`Lens.kt`、`Vibrancy.kt`、`DampedDragAnimation.kt`、
+`InteractiveHighlight.kt`、`IosLiquidGlassNavigationBar.kt`）移植自 Mishka 中**文件头明确标注
+`SPDX-License-Identifier: Apache-2.0`** 的那部分实现。经核对，Mishka 仓库 180 个 `.kt` 文件中共有
+7 个带该 Apache-2.0 文件头，正是上述液态玻璃/动画相关文件；它们自身也标注了
+`Adapted from Kyant0/AndroidLiquidGlass (Apache 2.0)`。这些文件头在移植时被完整保留，
+因此这部分代码按 **Apache-2.0** 使用，不涉及 GPL-3.0。
+
+**一处需要澄清的归属**：本项目 `ThemeSettings.kt` 中 `ThemeModeIllustration` 的源码注释写的是
+「移植自 Mishka 的 `ThemeModeIllustration`，Apache-2.0」。核实结果：Mishka 的
+`app/src/main/kotlin/top/yukonga/mishka/ui/screen/settings/ThemeSettingsScreen.kt` **没有**
+Apache-2.0 文件头，按仓库整体协议应视为 GPL-3.0；而 Miuix 官方示例的
+`example/shared/src/commonMain/kotlin/ThemeSettingsPage.kt` **带有**
+`Copyright 2025, compose-miuix-ui contributors` + `SPDX-License-Identifier: Apache-2.0`，
+且其中的 `ThemeIllustration` 在几何常量（680、`0.7f`、行位置）与取色逻辑上与 Omni 的实现一致。
+因此本 NOTICE 将该配图的实际来源归属为 **Miuix 官方示例（Apache-2.0）**，而不是 Mishka。
+若后续要彻底消除歧义，建议把 `ThemeSettings.kt` 里那句注释改为「移植自 Miuix 官方示例
+`ThemeSettingsPage.kt` 的 `ThemeIllustration`，Apache-2.0」（本次任务不改 Kotlin 源码，
+仅在此记录）。
+
+### Miuix 官方示例 — Apache-2.0（代码移植）
+
+- 地址：https://github.com/compose-miuix-ui/miuix （`example/` 目录）
+- 协议：**Apache-2.0**
+- 移植内容：
+  - OS3 动态背景着色器（`example/shared/src/commonMain/kotlin/component/effect/` 下的
+    `OS3BgFrag.kt`、`OS2BgFrag.kt`、`BgEffectConfig.kt`、`BgEffectPainter.kt`、
+    `BgEffectModifier.kt`、`BgEffectBackground.kt`、`DeviceType.kt`）—— AGSL 源码逐字保留，
+    仅改包名与可见性，文件头保留 `Copyright 2026, compose-miuix-ui contributors` +
+    `SPDX-License-Identifier: Apache-2.0`。
+  - 深浅模式配图（`example/shared/src/commonMain/kotlin/ThemeSettingsPage.kt` 中的
+    `ThemeIllustration`）—— 680 设计单位坐标系、`illustrationWidth * 0.7f` 宽屏收窄、
+    `secondaryContainerVariant` / `surfaceContainer` 双卡片取色、`ThemeIllustrationRowTops`
+    对应的行位置等几何与配色逻辑同源。本项目在 `ThemeSettings.kt` 的 `ThemeModeIllustration`
+    中沿用了这套几何与取色，渲染方式改为 `Canvas` + `drawRoundRect`。
+  - OS3 Foreground Blur / Texture Blur 效果（`example/shared/src/commonMain/kotlin/AboutPage.kt`
+    与 `component/BlurSection.kt` 中的 `foregroundBlurSection` / `ForegroundBlurDemo`）——
+    本项目关于页 logo 的「玻璃字」效果使用 `Modifier.textureBlur(backdrop, shape, blurRadius,
+    noiseCoefficient, colors, contentBlendMode)`，并照搬示例的双 `LayerBackdrop` 分层
+    （`contentBackdrop` 录整页、`logoBackdrop` 只录着色器层，避免自采样拖影）。
+  - 关于页整体结构（`example/shared/src/commonMain/kotlin/AboutPage.kt`）—— 「动态背景 +
+    随滚动淡出/缩放的 logo 层 + 盖在上面的列表」三层结构、滚动进度分档（版本号 0.05、名称 0.20）
+    的阈值划分同源。`AboutScreen.kt` 文件头已自行标注该参照关系。
+
+### Kyant0/AndroidLiquidGlass — Apache-2.0（液态玻璃原始实现）
+
+- 地址：https://github.com/Kyant0/AndroidLiquidGlass
+- 协议：**Apache-2.0**
+- 说明：上述液态玻璃文件的原始实现来源，经 Mishka 的 Apache-2.0 分支间接引入，
+  文件头保留 `Adapted from Kyant0/AndroidLiquidGlass` 标注。
+
+### OmniDownloader — MIT（方案参考）
+
+- 地址：https://github.com/baishu136/OmniDownloader
+- 协议：**MIT**（本地 clone 的 LICENSE 为 MIT，1,084 字节）
+- 参考内容：抖音 WebView 注入捕获方案 —— 在页面同源上下文里 hook 接口响应、
+  用页面 Cookie 发请求、以及 `play_addr*` 多地址收集的做法。本项目按此思路自行实现
+  `parser-douyin` 模块，未复制其源码。
+
+### Eta — GPL-3.0（页面骨架参考）
+
+- 地址：https://github.com/Mangi-11/Eta
+- 协议：**GPL-3.0**
+- 参考内容：页面骨架与导航结构思路（设计参考，未复制代码）。
+
+### Melox — GPL-3.0（页面骨架参考）
+
+- 地址：https://github.com/Inefy-03/Melox
+- 协议：**GPL-3.0**
+- 参考内容：页面骨架与设置页组织方式思路（设计参考，未复制代码）。
+
+
+## 免责声明
+
+本应用仅提供技术工具，不存储、不分发任何内容。请仅下载您拥有权利或已获授权的内容，
+并遵守各平台的服务条款。因使用本应用产生的任何法律责任由使用者自行承担。

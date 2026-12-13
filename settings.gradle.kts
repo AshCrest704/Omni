@@ -23,35 +23,23 @@ dependencyResolutionManagement {
 
 rootProject.name = "Omni"
 
+// 标准 5 模块结构（原 29 个 Gradle 模块合并而来）。
+//
+// **包名一律未变**：com.ashcrest.omni.core.* / .parser.* / .feature.* 的子包结构
+// 与合并前完全一致，只是不再一一对应独立的 Gradle 模块。
+//
+// 依赖方向（单向，无环）：
+//   :app → :feature → :parser → :core
+//   :app → :parser / :core
+//
+// 关于 `com.ashcrest.omni.parser.core` 包为何物理位于 :core 模块：
+//   :core 的 DownloadPlanner / MediaJob 以 MediaInfo / TrackVariant 作为**输入形态**，
+//   原本通过 `api(project(":parser:parser-core"))` 引用；而 parser-core 又反向依赖
+//   core:common / core:network。合并成两个模块后这会变成 :core ⇄ :parser 的循环依赖。
+//   解法是把这个**纯数据契约包**下沉到 :core（它本来就只依赖 core:common /
+//   core:network，是层级最低的一层），包名与源文件内容一行未改。
 include(":app")
+include(":core")
+include(":parser")
+include(":feature")
 
-include(":core:common")
-include(":core:ui")
-include(":core:network")
-include(":core:datastore")
-include(":core:database")
-include(":core:downloader")
-include(":core:system")
-include(":core:converter")
-
-include(":parser:parser-core")
-include(":parser:parser-douyin")
-include(":parser:parser-kuaishou")
-include(":parser:parser-bilibili")
-include(":parser:parser-xiaohongshu")
-include(":parser:parser-weibo")
-include(":parser:parser-netease")
-include(":parser:parser-toutiao")
-include(":parser:parser-pipixia")
-include(":parser:parser-pipigaoxiao")
-include(":parser:parser-zuiyou")
-include(":parser:parser-doubao")
-include(":parser:parser-jimeng")
-include(":parser:parser-youtube")
-include(":parser:parser-x")
-include(":parser:parser-instagram")
-
-include(":feature:feature-home")
-include(":feature:feature-download")
-include(":feature:feature-convert")
-include(":feature:feature-settings")

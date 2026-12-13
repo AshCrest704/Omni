@@ -215,36 +215,9 @@ androidComponents {
 }
 
 dependencies {
-    implementation(project(":core:common"))
-    implementation(project(":core:ui"))
-    implementation(project(":core:network"))
-    implementation(project(":core:datastore"))
-    implementation(project(":core:database"))
-    implementation(project(":core:downloader"))
-    implementation(project(":core:system"))
-    implementation(project(":core:converter"))
-
-    implementation(project(":parser:parser-core"))
-    implementation(project(":parser:parser-douyin"))
-    implementation(project(":parser:parser-kuaishou"))
-    implementation(project(":parser:parser-bilibili"))
-    implementation(project(":parser:parser-xiaohongshu"))
-    implementation(project(":parser:parser-weibo"))
-    implementation(project(":parser:parser-netease"))
-    implementation(project(":parser:parser-toutiao"))
-    implementation(project(":parser:parser-pipixia"))
-    implementation(project(":parser:parser-pipigaoxiao"))
-    implementation(project(":parser:parser-zuiyou"))
-    implementation(project(":parser:parser-doubao"))
-    implementation(project(":parser:parser-jimeng"))
-    implementation(project(":parser:parser-youtube"))
-    implementation(project(":parser:parser-x"))
-    implementation(project(":parser:parser-instagram"))
-
-    implementation(project(":feature:feature-home"))
-    implementation(project(":feature:feature-download"))
-    implementation(project(":feature:feature-convert"))
-    implementation(project(":feature:feature-settings"))
+    implementation(project(":core"))
+    implementation(project(":parser"))
+    implementation(project(":feature"))
 
     implementation(libs.androidx.core.ktx)
     // appcompat：themes.xml 的父主题 Theme.AppCompat.DayNight.NoActionBar 依赖它。

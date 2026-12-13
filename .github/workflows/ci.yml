@@ -1,0 +1,115 @@
+name: CI
+
+# 公开 CI：只跑单元测试，**不构建 release、不接触任何签名密钥**。
+#
+# 为什么 CI 不跑 assembleRelease：
+#   1. release 构建需要 keystore，本仓库刻意不提交签名文件（见 .gitignore）；
+#   2. 公开仓库的 PR 拿不到密钥，跑 release 只会失败或产出 unsigned 包；
+#   3. 发布产物由维护者在本地签名后手工上传。
+#
+# 触发条件：push 到 main / develop（以及当前默认分支 master），以及所有 PR。
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+      # 当前仓库的默认分支仍是 master（git symbolic-ref 实测）。
+      # 若日后改名为 main，这一行可以删掉。
+      - master
+  pull_request:
+
+# 同一分支的重复推送只保留最新一次，省 runner。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# 最小权限：只需要读代码。
+permissions:
+  contents: read
+
+jobs:
+  unit-test:
+    name: Unit tests (JDK 25)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 项目要求 JDK 25：gradle.properties 指向本地 jdk/25，
+      # AGP 9.5.3 + Gradle 9.9.3 的工具链基线也是 25。
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Set up Gradle (with cache)
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          # PR 只读缓存，不往 main 的缓存里写。
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      # 兜底检查：签名文件与密钥属性绝不能进仓库。
+      # 命中即失败，避免有人绕过 .gitignore 用 git add -f 提交。
+      - name: Guard against committed signing material
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -Ei '(^|/)(keystore\.properties|.*-signing\.properties|signing\.properties)$|\.(jks|keystore|p12|pfx)$'; then
+            echo "::error::签名文件被提交进仓库，请从版本控制中移除。"
+            exit 1
+          fi
+          echo "OK: 未发现签名文件。"
+
+      # 本仓库的 wrapper 指向腾讯镜像（维护者本地构建用），公开 runner 上改用官方分发地址。
+      # 只改 runner 上的副本，不动仓库里的 gradle-wrapper.properties。
+      - name: Point Gradle wrapper at the official distribution
+        run: |
+          sed -i 's|mirrors\.cloud\.tencent\.com/gradle/|services.gradle.org/distributions/|' \
+            gradle/wrapper/gradle-wrapper.properties
+          grep '^distributionUrl' gradle/wrapper/gradle-wrapper.properties
+
+      # 仓库在 Windows 上维护，git 里 gradlew 没有可执行位（mode 100644），
+      # Linux runner 上直接 ./gradlew 会 permission denied。
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      # 项目 compileSdk 37.2 / build-tools 37.0.0 / minSdk 36，
+      # 公开 runner 的预装 SDK 未必包含，先显式安装。
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platform-tools" \
+            "platforms;android-37.2" \
+            "build-tools;37.0.0"
+
+      # gradle.properties 里有一条只对维护者 Windows 机器有效的设置：
+      #   org.gradle.java.installations.paths=D:\Android\DevelopmentEnvironment\jdk\25
+      # 在 Linux runner 上该路径不存在，会让 Gradle 去扫描一个不存在的目录。
+      # 只改 runner 上的副本，不动仓库文件。
+      - name: Neutralize local-only Gradle settings
+        run: |
+          sed -i "s|^org.gradle.java.installations.paths=.*|org.gradle.java.installations.paths=$JAVA_HOME|" \
+            gradle.properties
+          grep '^org.gradle.java.installations' gradle.properties
+
+      - name: Run unit tests
+        run: |
+          ./gradlew testDebugUnitTest \
+            --console=plain \
+            --stacktrace
+
+      # 测试报告无论成败都要上传，失败时才能看到失败详情。
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: |
+            **/build/reports/tests/testDebugUnitTest/**
+            **/build/test-results/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 14

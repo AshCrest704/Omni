@@ -1,21 +1,35 @@
-﻿# Gradle
+# Gradle
 .gradle/
 build/
 !gradle/wrapper/gradle-wrapper.jar
+
+# Kotlin 编译器的会话/错误日志（不是构建产物，但会污染工作区）
+.kotlin/
 
 # Android
 local.properties
 *.apk
 *.aab
-*.keystore
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 签名文件与密钥材料 —— 绝对不允许提交
+# 本项目的 keystore.properties / omni-signing.properties 实际放在仓库外
+# （D:/Android/Key/），这里仍然兜底忽略，防止误放到仓库内后被提交。
+keystore.properties
+*-signing.properties
+signing.properties
 *.jks
+*.keystore
+*.p12
+*.pfx
 
 # IDE
 .idea/
 *.iml
 .DS_Store
 
-# 本地产物
-captures/
-.externalNativeBuild/
-.cxx/
+# 本机工具链运行时产物
+*.hprof
+.jvm/

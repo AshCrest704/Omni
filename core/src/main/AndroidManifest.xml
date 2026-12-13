@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      下载前台服务。
+
+      `foregroundServiceType="dataSync"`：下载属于「传输用户主动请求的数据」。
+      Android 14+ 强制声明类型，且必须同时申请对应权限。
+    -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application>
+        <!--
+          注意：这里必须写**全限定类名**。
+          原 `core/downloader` 模块的 namespace 是 `com.ashcrest.omni.core.downloader`，
+          相对写法 `.service.X` 会解析成 `...core.downloader.service.X`；
+          合并后 :core 的 namespace 是 `com.ashcrest.omni.core`，相对写法会错误地
+          解析成 `...core.service.X` —— 服务与广播接收器会静默失效（下载前台服务
+          起不来、开机不恢复）。包名本身没变，所以这里用全名是唯一正确的写法。
+        -->
+        <service
+            android:name="com.ashcrest.omni.core.downloader.service.DownloadForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
+
+        <!--
+          开机 / 应用更新后恢复未完成下载。
+
+          注意：用户「强行停止」应用后静态广播会被系统冻结，
+          本 Receiver 收不到事件 —— 这是 Android 的硬性设计。
+          因此 Application.onCreate 里也调一次恢复，那条路径总能兜住。
+        -->
+        <receiver
+            android:name="com.ashcrest.omni.core.downloader.service.BootResumeReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
