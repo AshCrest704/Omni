@@ -37,6 +37,7 @@ import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
+import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Icon
@@ -138,6 +139,9 @@ private fun SettingsPageContent(
     val listState = rememberLazyListState()
     // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换），所以需要布局方向
     val layoutDirection = LocalLayoutDirection.current
+    // 宽屏侧边栏让位宽度。窄屏 / 非 MainShell 场景下 LocalSidebarStartInset
+    // 的默认值是 `{ 0.dp }`，这里恒为 0，等于空操作。
+    val sidebarStartInset = rememberSidebarStartInset()
     // 采样源自带不透明底色：单趟不透明填充，避免录制到透明层后玻璃采到黑块
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
@@ -222,7 +226,7 @@ private fun SettingsPageContent(
                     // 缺口下方不会出现一条空白色带；列表也仍能滚到缺口区域之外。
                     // 一级页（设置 Tab）在 MainShell 里，缺口已被 reserveRailSpace 消费，
                     // 这里算出来就是 0，不会叠加第二遍。
-                    start = innerPadding.calculateStartPadding(layoutDirection),
+                    start = innerPadding.calculateStartPadding(layoutDirection) + sidebarStartInset,
                     end = innerPadding.calculateEndPadding(layoutDirection),
                 ),
                 content = list,

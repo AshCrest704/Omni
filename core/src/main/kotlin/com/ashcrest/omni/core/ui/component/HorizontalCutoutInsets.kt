@@ -110,6 +110,25 @@ fun Modifier.sidebarStartInset(): Modifier {
 }
 
 /**
+ * 读取宽屏侧边栏让位宽度，供 `contentPadding` / `PaddingValues` 使用。
+ *
+ * ## 与 [sidebarStartInset] 的分工
+ *
+ * - **滚动容器**（`LazyColumn` / `verticalScroll`）用本函数：
+ *   内边距必须作为 `contentPadding` 传入（不能是 modifier padding，
+ *   否则内容永远滚不到底栏/侧栏下方）。`contentPadding` 是组合期求值的
+ *   `PaddingValues`，无法推迟到 layout 阶段 —— 所以这里直接读值。
+ *   morph 动画期间会触发本页重组，但只影响一个滚动容器的 padding，代价可接受。
+ *
+ * - **普通容器**（Box / Column，不需要「内容能滚到侧栏下方」）用
+ *   [sidebarStartInset]：它把读取推迟到 layout 阶段，morph 期间不重组。
+ *
+ * 两者返回同一个数值（`(Margin + ExpandedWidth) * progress`），只是求值时机不同。
+ */
+@Composable
+fun rememberSidebarStartInset(): Dp = LocalSidebarStartInset.current()
+
+/**
  * 让内容避开横屏缺口 / 侧边导航栏，**并**避开宽屏侧边栏（若启用）。
  *
  * ## 与缺口 inset 的关系

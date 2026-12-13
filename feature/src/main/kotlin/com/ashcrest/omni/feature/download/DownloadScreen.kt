@@ -42,6 +42,7 @@ import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
+import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -120,6 +121,9 @@ fun DownloadScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换）
     val layoutDirection = LocalLayoutDirection.current
+    // 宽屏侧边栏让位宽度。窄屏 / 非 MainShell 场景下 LocalSidebarStartInset
+    // 的默认值是 `{ 0.dp }`，这里恒为 0，等于空操作。
+    val sidebarStartInset = rememberSidebarStartInset()
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
@@ -256,7 +260,7 @@ fun DownloadScreen(
                         // 横屏缺口 / 侧边导航栏：Scaffold 的 contentWindowInsets 已包含
                         // displayCutout 并 exclude 掉祖先消费过的部分，start/end 直接用即可。
                         // 之前只取 top/bottom，横屏时内容会压到挖孔下。
-                        start = innerPadding.calculateStartPadding(layoutDirection),
+                        start = innerPadding.calculateStartPadding(layoutDirection) + sidebarStartInset,
                         end = innerPadding.calculateEndPadding(layoutDirection),
                     ),
                 ) {

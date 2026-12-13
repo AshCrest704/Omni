@@ -56,6 +56,7 @@ import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
+import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -129,6 +130,9 @@ fun HomeScreen(
     val clipboard = LocalClipboardManager.current
     // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换）
     val layoutDirection = LocalLayoutDirection.current
+    // 宽屏侧边栏让位宽度。窄屏 / 非 MainShell 场景下 LocalSidebarStartInset
+    // 的默认值是 `{ 0.dp }`，这里恒为 0，等于空操作。
+    val sidebarStartInset = rememberSidebarStartInset()
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
@@ -209,7 +213,7 @@ fun HomeScreen(
                     // 之前只取 top/bottom、把 start/end 丢掉，就是横屏内容压到挖孔下的原因。
                     // 用 contentPadding 而非 modifier padding：底色仍铺满全宽，缺口下方不留白条。
                     // 一级页在 MainShell 内，缺口已被 reserveRailSpace 消费，这里恒为 0。
-                    start = innerPadding.calculateStartPadding(layoutDirection),
+                    start = innerPadding.calculateStartPadding(layoutDirection) + sidebarStartInset,
                     end = innerPadding.calculateEndPadding(layoutDirection),
                 ),
             ) {
