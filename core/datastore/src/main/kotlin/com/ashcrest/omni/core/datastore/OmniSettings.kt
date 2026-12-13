@@ -45,6 +45,17 @@ data class OmniSettings(
     // ---- 通知与剪贴板 ----
     val notifyProgress: Boolean = true,
     val notifyResult: Boolean = true,
+    /**
+     * 是否已经**主动申请过**通知权限。
+     *
+     * 只用来抑制「首次启动申请」这一次性动作，不表示权限当前是否授予 ——
+     * 后者必须每次用 `NotificationManagerCompat.areNotificationsEnabled()` 现查：
+     * 用户随时可能在系统设置里关掉，落盘的布尔值会过期。
+     *
+     * 用户从设置页开关主动触发申请时也置 true：已经明确表达过意图，
+     * 下次冷启动不该再弹一次系统对话框。
+     */
+    val notificationAsked: Boolean = false,
     /** 打开应用时自动读取剪贴板（仅在用户主动进入首页时） */
     val autoReadClipboard: Boolean = false,
 

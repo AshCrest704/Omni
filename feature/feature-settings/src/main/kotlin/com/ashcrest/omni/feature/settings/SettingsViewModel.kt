@@ -10,12 +10,15 @@ import com.ashcrest.omni.core.datastore.ThemeMode
 import com.ashcrest.omni.core.system.BackgroundGuide
 import com.ashcrest.omni.core.system.MemoryInfoReader
 import com.ashcrest.omni.core.system.MemoryTier
+import com.ashcrest.omni.core.system.NotificationPermission
 import com.ashcrest.omni.core.system.Vendor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -40,6 +43,29 @@ class SettingsViewModel @Inject constructor(
         val vendor: Vendor = Vendor.OTHER,
         val memoryTier: MemoryTier = MemoryTier.UNKNOWN,
     )
+
+    /**
+     * 通知当前是否**真正可用**（`areNotificationsEnabled()` 的现查结果）。
+     *
+     * ## 为什么单独一条流、不塞进 [UiState]
+     *
+     * [UiState] 由 `settingsRepository.settings` 派生，只在设置项变化时重算。
+     * 但通知权限的开关发生在**系统设置**里：用户从本页跳到系统设置打开通知、
+     * 再返回时 DataStore 一个字节都没变，UiState 不会重算，
+     * summary 就会一直停在「权限未授予」——看起来像功能坏了。
+     *
+     * 所以这条流由页面在 `ON_RESUME` 时主动 [refreshNotificationState] 刷新。
+     * 也刻意**不落盘**：权限随时可能被用户改，落盘的布尔值必然过期。
+     */
+    private val _notificationsEnabled = MutableStateFlow(
+        NotificationPermission.canPostNotifications(context),
+    )
+    val notificationsEnabled: StateFlow<Boolean> = _notificationsEnabled.asStateFlow()
+
+    /** 重新读一次系统通知状态（页面每次回到前台时调用） */
+    fun refreshNotificationState() {
+        _notificationsEnabled.value = NotificationPermission.canPostNotifications(context)
+    }
 
     val state: StateFlow<UiState> = settingsRepository.settings
         .map { settings ->
@@ -86,6 +112,27 @@ class SettingsViewModel @Inject constructor(
 
     fun setNotifyResult(value: Boolean) =
         launch { settingsRepository.setNotifyResult(value) }
+
+    /**
+     * 是否需要为「打开通知类开关」这个动作拉起系统权限对话框。
+     *
+     * 只在 13+ 且 `POST_NOTIFICATIONS` 未授予时为 true。
+     * 用户已授予但又在设置里手动关了通知时这里是 false —— 那种情况系统对话框
+     * 不会显示，应该引导去设置页（见 [openNotificationSettings]）。
+     */
+    fun shouldRequestNotificationPermission(): Boolean =
+        NotificationPermission.shouldRequestRuntimePermission(context)
+
+    /**
+     * 记下「已经弹过通知权限对话框」。
+     *
+     * 设置页触发申请时也要置位：用户已经明确表达过意图，
+     * 下次冷启动不该再被首启流程弹一次。
+     */
+    fun markNotificationAsked() = launch { settingsRepository.setNotificationAsked(true) }
+
+    /** 通知当前是否真正可用（供 UI 决定 summary 文案） */
+    fun canPostNotifications(): Boolean = NotificationPermission.canPostNotifications(context)
 
     fun setAutoReadClipboard(value: Boolean) =
         launch { settingsRepository.setAutoReadClipboard(value) }

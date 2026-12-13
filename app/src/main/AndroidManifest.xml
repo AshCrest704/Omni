@@ -17,6 +17,17 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
+    <!--
+      通知权限（Android 13+ 运行时权限）。
+
+      `core/downloader` 的 manifest 里也声明过一次（那里有前台服务，属于必需项）；
+      这里在 :app 再显式声明一次，是为了让「关于页/设置页申请通知权限」这个
+      **应用级功能**在最终合并后的 manifest 里有明确归属，不依赖某个 feature 模块。
+
+      manifest merger 会去重，重复声明不会产生警告或叠加。
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".app.OmniApp"
         android:allowBackup="false"

@@ -46,7 +46,22 @@ class ResumableTransfer @Inject constructor(
 
     /** 传输结果 */
     sealed interface Result {
-        data class Success(val file: File, val totalBytes: Long) : Result
+        /**
+         * 下载成功。
+         *
+         * [contentType] 是**响应头里的真实 Content-Type**（可能带 `; charset=`），
+         * 由探测请求拿到的 MIME 一路带出。调用方可以据此校正文件扩展名 ——
+         * 抖音/快手 CDN 的直链没有扩展名，入队时只能按媒体类型猜，
+         * 只有这里才能知道真实格式（例如图集链接实际返回 `image/png`）。
+         *
+         * 探测不到时为空串，调用方应保留入队时推断的扩展名。
+         */
+        data class Success(
+            val file: File,
+            val totalBytes: Long,
+            val contentType: String = "",
+        ) : Result
+
         data class Failure(val message: String, val cause: Throwable? = null) : Result
         data object Cancelled : Result
     }
@@ -92,7 +107,7 @@ class ResumableTransfer @Inject constructor(
 
             // 已下完
             if (total > 0 && startFrom >= total) {
-                return@withContext Result.Success(target, total)
+                return@withContext Result.Success(target, total, probe.mimeType.orEmpty())
             }
 
             // 分片模式：仅当服务器支持 Range 且文件够大
@@ -244,7 +259,7 @@ class ResumableTransfer @Inject constructor(
             }
 
             if (range.complete) {
-                return@withContext Result.Success(target, range.total)
+                return@withContext Result.Success(target, range.total, contentType.orEmpty())
             }
 
             // 服务器忽略 Range → 从 0 重写
@@ -285,7 +300,7 @@ class ResumableTransfer @Inject constructor(
                 )
             }
 
-            Result.Success(target, downloaded)
+            Result.Success(target, downloaded, contentType.orEmpty())
         }
     }
 
@@ -367,7 +382,7 @@ class ResumableTransfer @Inject constructor(
             }
 
             onProgress.onProgress(finalSize, totalBytes, 0)
-            Result.Success(target, finalSize)
+            Result.Success(target, finalSize, probe.mimeType.orEmpty())
         } catch (t: Throwable) {
             // 保留已完成的分片，下次续传接着下
             Timber.w(t, "分片下载失败，保留已完成分片以便续传")

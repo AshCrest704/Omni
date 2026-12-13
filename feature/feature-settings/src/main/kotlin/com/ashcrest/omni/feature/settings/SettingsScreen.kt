@@ -1,14 +1,19 @@
 package com.ashcrest.omni.feature.settings
 
+import android.Manifest
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.media.OmniPaths
 import com.ashcrest.omni.core.datastore.OmniSettings
@@ -50,7 +55,17 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings = state.settings
+    // 通知权限在系统设置里改，回到本页必须重查一次，否则 summary 会停在旧状态
+    val notificationsEnabled by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshNotificationState()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // 四个下拉行各自持有独立的锚点状态，互不干扰
     val downloaderDropdown = rememberDropdownState()
@@ -81,6 +96,33 @@ fun SettingsScreen(
                 )
             }.onFailure { Timber.w(it, "下载目录持久化授权失败") }
             viewModel.setCustomDownloadTreeUri(uri.toString())
+        }
+    }
+
+    // 通知权限申请（13+ 的 POST_NOTIFICATIONS 运行时权限）。
+    //
+    // 只在用户**主动打开**通知类开关时触发，关闭时不申请 —— 关掉通知本来就不需要权限。
+    // 结果回调里不改开关状态：用户的意图是「我要这个功能」，权限被拒应该体现在
+    // summary 提示上，而不是把开关弹回去让用户以为没点中。
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        Timber.i("设置页通知权限申请结果：granted=%s", granted)
+    }
+
+    /**
+     * 打开通知类开关时的统一处理：先落盘用户意图，再按需拉起权限对话框。
+     *
+     * 顺序刻意是「先落盘、后申请」：申请对话框会打断页面，
+     * 若先申请再落盘，用户在对话框上按返回时开关状态可能还没写进 DataStore，
+     * 看起来像没生效。
+     */
+    fun onNotifySwitchChanged(value: Boolean, persist: (Boolean) -> Unit) {
+        persist(value)
+        if (!value) return
+        if (viewModel.shouldRequestNotificationPermission()) {
+            viewModel.markNotificationAsked()
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -191,19 +233,37 @@ fun SettingsScreen(
             SettingsGroup(title = "通知") {
                 SwitchPreference(
                     title = "显示下载进度",
-                    summary = "通知栏实时显示速度与进度",
+                    // 权限未授予时明确告诉用户「开关是开的，但通知发不出来」，
+                    // 而不是静默失效 —— 这是本任务最核心的可用性要求。
+                    summary = if (notificationsEnabled) {
+                        "通知栏实时显示速度与进度"
+                    } else {
+                        "通知权限未授予，通知不会显示"
+                    },
                     checked = settings.notifyProgress,
-                    onCheckedChange = viewModel::setNotifyProgress,
+                    onCheckedChange = { value ->
+                        onNotifySwitchChanged(value, viewModel::setNotifyProgress)
+                    },
                 )
                 SwitchPreference(
                     title = "下载完成提醒",
-                    summary = "任务结束后推送结果通知",
+                    summary = if (notificationsEnabled) {
+                        "任务结束后推送结果通知"
+                    } else {
+                        "通知权限未授予，提醒不会送达"
+                    },
                     checked = settings.notifyResult,
-                    onCheckedChange = viewModel::setNotifyResult,
+                    onCheckedChange = { value ->
+                        onNotifySwitchChanged(value, viewModel::setNotifyResult)
+                    },
                 )
                 ArrowPreference(
                     title = "通知权限",
-                    summary = "在系统设置中管理",
+                    summary = if (notificationsEnabled) {
+                        "已开启 · 在系统设置中管理"
+                    } else {
+                        "未开启 · 点此前往系统设置"
+                    },
                     onClick = viewModel::openNotificationSettings,
                 )
             }

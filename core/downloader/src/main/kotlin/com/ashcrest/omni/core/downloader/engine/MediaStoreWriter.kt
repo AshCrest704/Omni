@@ -212,12 +212,13 @@ class MediaStoreWriter(private val context: Context) {
          *
          * 部分 CDN 返回 `application/octet-stream`，直接用会让系统
          * 无法在「下载」列表里正确分类。
+         *
+         * 响应头可能带参数（`video/mp4; charset=utf-8`），必须先剥掉 ——
+         * `MediaStore.MIME_TYPE` 不接受带参数的形态。
          */
         fun resolveMime(rawMime: String?, fileName: String): String {
-            val mime = rawMime?.lowercase().orEmpty()
-            if (mime.isNotBlank() && mime != "application/octet-stream" &&
-                mime != "binary/octet-stream"
-            ) {
+            val mime = rawMime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+            if (mime.isNotBlank() && mime !in GENERIC_MIME_TYPES) {
                 return mime
             }
             return when (fileName.substringAfterLast('.', "").lowercase()) {
@@ -237,8 +238,25 @@ class MediaStoreWriter(private val context: Context) {
                 "webp" -> "image/webp"
                 "gif" -> "image/gif"
                 "heic" -> "image/heic"
+                "avif" -> "image/avif"
                 else -> "application/octet-stream"
             }
         }
+
+        /**
+         * 通用二进制 MIME：只能说明「是字节流」，不能说明格式。
+         *
+         * 与 `MediaNames.GENERIC_MIME_TYPES` 保持同一份语义：
+         * 这些值不能直接写进 `MIME_TYPE`，否则系统会按「未知二进制」处理。
+         */
+        private val GENERIC_MIME_TYPES = setOf(
+            "application/octet-stream",
+            "binary/octet-stream",
+            "application/binary",
+            "application/download",
+            "application/force-download",
+            "application/unknown",
+            "application/x-unknown",
+        )
     }
 }

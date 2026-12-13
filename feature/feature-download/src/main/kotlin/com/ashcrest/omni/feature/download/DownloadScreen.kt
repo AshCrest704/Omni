@@ -1,10 +1,5 @@
 package com.ashcrest.omni.feature.download
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +16,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -43,6 +43,7 @@ import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
+import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -88,14 +89,27 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * 通过 `contentPadding.bottom` 传递，不占 modifier padding ——
  * 否则列表滚不到底栏下方，玻璃底栏就没有内容可以透出来。
  *
- * ## Tab 切换动画
+ * ## Tab 切换动画（与底栏完全同款）
  *
- * `GlassSegmentedTabRow` 只负责**指示器**的滑动（它内置了可拖拽的
- * 弹簧 indicator），内容区原本是瞬间替换的。现在内容区包一层
- * `AnimatedContent` 做交叉淡化，与指示器的弹簧滑动同步。
+ * 筛选内容区用 `HorizontalPager`，切页走 Miuix 的 `springAnimateToPage`
+ * ——和点击底栏切换一级页是**同一套**（`TabPagerState`，共用 `core/ui` 那一份实现），
+ * 连弹簧参数都是同一个 `PagerNavigationSpringSpec`，所以手感逐帧一致。
  *
- * 只做透明度、不做位移/缩放：内容区是整页列表，
- * 位移会让人误以为页面本身在跳转，而指示器已经承担了「位置在变」的表达。
+ * 上一轮用 `AnimatedContent` 做交叉淡化（后被改成 pager + 裸 `LaunchedEffect`），
+ * 问题是缺了底栏那三件套：
+ *
+ * 1. **立即置选中态**：点击的下一帧指示器就在新位置，不等 pager 动画；
+ * 2. **动画期锁定**（`isNavigating`）：弹簧过程中 `currentPage` 会在两页间反复翻转，
+ *    不锁的话指示器会被中途页拽回去，出现「先回弹再前进」的假动作；
+ * 3. **意图锁**（`navJob == myJob`）：快速连点时取消旧动画，旧协程的 `finally`
+ *    不会误清新任务的锁。
+ *
+ * 现在这三条都由共用的 `TabPagerState` 提供，两处不可能再漂移。
+ *
+ * ## 为什么 pager 的每一页要各自持有一份 `LazyListState`
+ *
+ * 弹簧动画期间新旧两页会同时存在于组合树中（`HorizontalPager` 会同时放相邻页）。
+ * 共用同一个 `LazyListState` 会让两页互相拽滚动位置，切换后列表跳到奇怪的地方。
  */
 @Composable
 fun DownloadScreen(
@@ -110,14 +124,34 @@ fun DownloadScreen(
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
 
-    // 「滚动后才浮起」：Mishka 同款阈值（`contentOffset < -1f` / `overscrollOffset < -1f`）
-    // + **粘滞**语义 —— 向上过滚触发后记住状态，松手回弹不归零。
-    // 空列表 / 任务很少时内容不足一屏，上一版靠 `overscrollOffset != 0f` 只能在过滚瞬间
-    // 闪一下，现在上滑一次就稳定保持。判定由 snapshotFlow 驱动，滚动不逐帧重组整页。
+    // 「滚动后才浮起」：判定来自 `rememberIsContentScrolled`（直接反映当前滚动位置，
+    // 短页面上滑浮起、下滑回原位落下；含迟滞避免抖动反复切换）。
     val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
 
-    val filters = DownloadViewModel.Filter.entries.toList()
+    val filters = remember { DownloadViewModel.Filter.entries.toList() }
+    // 筛选内容区的 pager：与底栏切换一级页共用 TabPagerState / springAnimateToPage。
+    val filterPagerState = rememberPagerState(pageCount = { filters.size })
+    val filterTabState = rememberTabPagerState(filterPagerState)
+
+    // 外部（ViewModel）筛选状态 → pager：只在真的换了目标时起一次动画。
+    // 用一个本地记住的「已应用下标」做去重，避免 StateFlow 的重复发射把动画重启。
     val selectedIndex = filters.indexOf(state.filter).coerceAtLeast(0)
+    val appliedFilter = remember(filterPagerState) { mutableIntStateOf(filterTabState.selectedPage) }
+    LaunchedEffect(selectedIndex, filterPagerState) {
+        if (selectedIndex != appliedFilter.intValue) {
+            appliedFilter.intValue = selectedIndex
+            filterTabState.animateToPage(selectedIndex)
+        }
+    }
+    // 手势横向滑页 / 动画落位后把结果回写 ViewModel，保证两边不漂移
+    LaunchedEffect(filterTabState) {
+        snapshotFlow { filterTabState.selectedPage }
+            .collect { page ->
+                appliedFilter.intValue = page
+                val filter = filters.getOrNull(page) ?: return@collect
+                if (filter != state.filter) viewModel.setFilter(filter)
+            }
+    }
 
     // 小窗 / 分屏**不再关闭**渐进式模糊：上一轮的多窗口门控是误判，
     // 只剩「窗口高度 < 200dp 的极端小窗」一档兜底降级（见 rememberAllowProgressiveBlur）。
@@ -136,8 +170,7 @@ fun DownloadScreen(
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
-                // 判定来自 rememberIsContentScrolled（Mishka 阈值 + 粘滞），
-                // 避免内容不足一屏（canScrollBackward 恒 false）时按钮没有玻璃底。
+                // 判定来自 rememberIsContentScrolled。
                 isContentScrolled = isContentScrolled,
                 actions = {
                     // 右上角：悬浮圆形玻璃按钮 → 清理已结束任务（不再显示文字）
@@ -155,10 +188,13 @@ fun DownloadScreen(
                     // GlassSegmentedTabRow 的 backdrop 参数是**非空** Backdrop（不是 Backdrop?），
                     // 因此这里始终传同一个 LayerBackdrop；关闭模糊时不传 null，
                     // 而是用 surfaceAlpha = 0f 关掉材质管线（选中态/静止轨道/点击都保留）。
+                    //
+                    // 选中态用 `filterTabState.selectedPage`（立即更新）而不是
+                    // `state.filter`（经 ViewModel 绕一圈，慢一帧）——这正是与底栏对齐的关键。
                     GlassSegmentedTabRow(
                         tabs = filters.map { it.label },
-                        selectedIndex = selectedIndex,
-                        onSelect = { viewModel.setFilter(filters[it]) },
+                        selectedIndex = filterTabState.selectedPage,
+                        onSelect = { index -> filterTabState.animateToPage(index) },
                         backdrop = backdrop,
                         surfaceAlpha = if (blurEnabled) 1f else 0f,
                         modifier = Modifier
@@ -170,26 +206,24 @@ fun DownloadScreen(
             )
         },
     ) { innerPadding ->
-        // 录制层提到最外层：AnimatedContent 过渡期间会有两份内容同时绘制，
-        // 若把 layerBackdrop 挂在每个 LazyColumn 上，玻璃顶栏会在过渡中
-        // 采到「正在淡出的那一份」而闪一下。
+        // 录制层提到最外层：pager 的邻页也会同时绘制，
+        // 若把 layerBackdrop 挂在每个 LazyColumn 上，玻璃顶栏会采到「邻页」而闪一下。
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop),
         ) {
-            AnimatedContent(
-                targetState = state.filter,
+            HorizontalPager(
+                state = filterPagerState,
                 modifier = Modifier.fillMaxSize(),
-                // 只做透明度交叉淡化：内容区是整页列表，位移/缩放会让人误以为页面在跳
-                transitionSpec = {
-                    fadeIn(animationSpec = tween(ContentFadeInMillis)) togetherWith
-                        fadeOut(animationSpec = tween(ContentFadeOutMillis))
-                },
-                label = "downloadFilterContent",
-            ) { filter ->
-                // 每个筛选各持一份列表状态：过渡期间新旧两份内容同时存在，
-                // 共用同一个 LazyListState 会让正在淡出的那份被新列表的滚动位置拽动。
+                verticalAlignment = Alignment.Top,
+                // 关闭 pager 自身的横向 overscroll 位移，子列表的纵向 overscroll 不受影响
+                overscrollEffect = null,
+                // 与底栏一样：用户横滑时立即解锁指示器，让 Tab 跟手
+                key = { filters[it].name },
+            ) { page ->
+                val filter = filters[page]
+                // 每页各持一份列表状态：动画期间相邻页同时在场，共用会被互相拽动
                 val filterListState = rememberLazyListState()
                 val tasks = state.tasksFor(filter)
 
@@ -257,15 +291,6 @@ fun DownloadScreen(
         }
     }
 }
-
-/**
- * 内容区交叉淡化的时长。
- *
- * 入场比出场略长：新内容先铺开，旧内容再收尾，
- * 两者重叠时页面不会出现「先空一帧再出现」的闪烁。
- */
-private const val ContentFadeInMillis = 180
-private const val ContentFadeOutMillis = 120
 
 /** 汇总行 */
 @Composable

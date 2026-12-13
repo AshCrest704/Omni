@@ -12,6 +12,7 @@
 | v2.1 | 2026-12-13 | Miuix 升级 rc06；顶栏开启渐进模糊；悬浮玻璃按钮常驻；底栏图标加大加粗；主题页拆分「界面/导航」、跟随系统也有配图选中框、加纯黑背景、Monet 扩展项带动画；下载页切换加过渡动画；清晰度改下拉；下拉补触感；并发加「无限制」、分片加 16，智能模式改为按网络与文件大小动态决策；下载与转换统一落到 `Omni/` 下 |
 | v2.2 | 2026-12-13 | 修复 Monet 配色未下发给 Glass（双层 MiuixTheme）；修复预测性返回开关（HiddenApiBypass + manifest 去静态声明）；新增 TopLayer 解决浮层被底栏遮挡；宽屏适配 GlassNavigationRail；小窗渐进模糊裁切规避；悬浮按钮改回「滚动才浮起」；路径展示去掉前导 `/` |
 | v2.3 | 2026-12-13 | 横屏 `displayCutout` inset；悬浮控件粘滞触发（修复 `overscrollOffset` 恒为 0 的真根因）；小窗渐进模糊恢复（上轮为误判）；关于页重构为 OS3 Foreground Blur 并合并开源许可；设备型号与代号识别；下载页 Tab 改弹簧切页；下载路径改 `Omni/OmniDownload`。220 个单测全绿 |
+| v2.4 | 2026-12-13 | 修复 `.bin` 扩展名（`extensionFor` 兜底语义重写 + Content-Type 落盘前校正）；实现系统下载器；关于页 logo 随滚动上移 + 真 App 图标；通知权限首次启动申请与开关联动；底栏改名「媒体」+ 换图标（wght=330）；悬浮控件下滑回落；下载页 Tab 与底栏共用 `TabPagerState`。234 个单测全绿 |
 
 ### 验收状态（实测，v2.0）
 
@@ -353,6 +354,59 @@ CDN 在签名过期或风控时**不返回错误码**，而是返回 200 + 一�
 
 **每次调度都重新探测网络**：用户可能中途从 Wi-Fi 切到移动网络，
 若沿用启动时的并发数会瞬间吃掉几百 MB 流量。
+
+### 4.4.2 扩展名推导（`.bin` 问题的正确解法）
+
+**症状**：下载下来的文件是 `.bin`，自建引擎和系统下载器**都会**中招。
+
+**根因**：`MediaNames.extensionFor(mime)` 在 mime 为 null / 匹配不上时**写死返回 `"bin"`**。
+抖音/快手 CDN 直链是无扩展名哈希
+（`https://v26-luna.douyinvod.com/xxx/video/tos/cn/xxx/?a=6383`）→
+`extensionFromUrl` 返回 null → 落到 `extensionFor(null)` → `"bin"`。
+
+**为什么必须在推导层修，不能靠引擎补**：系统下载器的文件名在 `enqueue` 那刻就进了系统库，
+之后无法回写。所以兜底语义错了，两个引擎都会错。
+
+**修法**：
+
+1. `extensionFor(mime, fallback: String)` —— **fallback 必填**，
+   编译器强制每个调用方想清楚「这类媒体没有 MIME 时该是什么格式」
+2. `DownloadPlanner.resolveExtension(url, mime, fallback)` 按媒体类型给兜底：
+   视频主链 `mp4` / 图片 `jpg` / 实况视频 `mp4` / 独立音轨 `m4a` / 配乐 `mp3`
+3. `GENERIC_MIME_TYPES`（`application/octet-stream`、`binary/octet-stream`、
+   `application/force-download`、`application/unknown` 等）一律视为**未知**，走媒体类型兜底
+4. **非产物扩展名**：`.m3u8` / `.m4s` / `.ts` 不能当成品后缀
+   （B站音频轨 URL 就是 `xxx.m4s`，旧代码会直接存成 `.m4s`）
+
+**Content-Type 落盘前校正**（双保险）：
+`ResumableTransfer.Result.Success` 带 `contentType`，`DownloadManager` 在
+`MediaStoreWriter.publish` **之前**用 `MediaNames.correctedFileName(...)` 校正 DISPLAY_NAME，
+并回写 DB（DAO 无改名列，用 `upsert`）。
+
+**关键收敛条件**：只有 `!hasConcreteExtension(url)`（URL 本来没扩展名）才允许改写；
+URL 自带扩展名时绝不覆盖 —— 避免把 `.jpeg` 改成 `.jpg`。
+
+### 4.4.3 系统下载器
+
+`OmniSettings.preferSystemDownloader` 此前只在设置页被读写，**从未实际调用** —— v2.4 才实现。
+
+**落盘路径的真实限制**（AOSP 源码查证，非猜测）：
+
+- `setDestinationInExternalPublicDir(dirType, subPath)` 的 **subPath 可以带子目录**
+  （`setDestinationFromBase` 用 `Uri.withAppendedPath`，不转义 `/`；
+  DownloadProvider 的 `generateSaveFile` 用 `new File(hint).getParentFile()` 建目录）
+- **但不能落 `Omni/OmniDownload`**：targetSdk ≥ Q 时
+  `Helpers.checkDestinationFileRestrictions` 只允许应用私有外部目录或
+  `Environment.STANDARD_DIRECTORIES`（含 `Download`）。
+  `/storage/emulated/0/Omni/...` 会抛 `SecurityException`
+- 所以系统下载器统一落 **`Download/Omni/OmniDownload/`**
+  （正好等于 `OmniPaths.DOWNLOAD_FALLBACK_RELATIVE_DIR`）
+
+**这个分支是有损的**，不要假装能跟踪：不写 Room、不能暂停/续传/看进度。
+Toast 明确告知「已交给系统下载器，可在通知栏查看进度」；
+通知权限未授予时文案改为「通知权限未开启，进度不可见」。
+
+`enqueue()` **实时读 settings**（不再用 `start()` 时的快照），用户中途切换下载器立即生效。
 
 ### 4.5 实况内容产出三份
 

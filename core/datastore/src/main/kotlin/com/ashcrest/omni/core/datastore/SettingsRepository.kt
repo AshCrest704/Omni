@@ -52,6 +52,7 @@ class SettingsRepository @Inject constructor(
 
             notifyProgress = prefs[Keys.NOTIFY_PROGRESS] ?: true,
             notifyResult = prefs[Keys.NOTIFY_RESULT] ?: true,
+            notificationAsked = prefs[Keys.NOTIFICATION_ASKED] ?: false,
             autoReadClipboard = prefs[Keys.AUTO_CLIPBOARD] ?: false,
 
             themeMode = ThemeMode.fromStorage(prefs[Keys.THEME_MODE]),
@@ -113,6 +114,14 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setNotifyResult(value: Boolean) = put(Keys.NOTIFY_RESULT, value)
 
+    /**
+     * 标记「已主动申请过通知权限」。
+     *
+     * 只在**用户真的看到过系统对话框**之后调用（首次启动自动申请、或设置页开关触发），
+     * 不做「进入设置页就置位」这种提前标记 —— 那会让首次启动的申请被静默跳过。
+     */
+    suspend fun setNotificationAsked(value: Boolean) = put(Keys.NOTIFICATION_ASKED, value)
+
     suspend fun setAutoReadClipboard(value: Boolean) = put(Keys.AUTO_CLIPBOARD, value)
 
     // ---- 外观 ----
@@ -171,6 +180,7 @@ class SettingsRepository @Inject constructor(
 
         val NOTIFY_PROGRESS = booleanPreferencesKey("notify_progress")
         val NOTIFY_RESULT = booleanPreferencesKey("notify_result")
+        val NOTIFICATION_ASKED = booleanPreferencesKey("notification_asked")
         val AUTO_CLIPBOARD = booleanPreferencesKey("auto_read_clipboard")
 
         val THEME_MODE = stringPreferencesKey("theme_mode")

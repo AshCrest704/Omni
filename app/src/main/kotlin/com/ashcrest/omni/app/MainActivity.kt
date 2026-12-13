@@ -1,11 +1,14 @@
 package com.ashcrest.omni.app
 
+import android.Manifest
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +26,7 @@ import androidx.lifecycle.viewModelScope
 import com.ashcrest.omni.BuildConfig
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.datastore.ThemeMode
+import com.ashcrest.omni.core.system.NotificationPermission
 import com.ashcrest.omni.core.ui.theme.OmniTheme
 import com.ashcrest.omni.core.ui.theme.OmniThemeMode
 import com.ashcrest.omni.feature.settings.AboutScreen
@@ -39,6 +43,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import timber.log.Timber
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
@@ -56,7 +61,7 @@ import javax.inject.Inject
  */
 @HiltViewModel
 class ShellViewModel @Inject constructor(
-    settingsRepository: SettingsRepository,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     private val settings = settingsRepository.settings
@@ -123,6 +128,23 @@ class ShellViewModel @Inject constructor(
     val predictiveBack: StateFlow<Boolean?> = settings
         .map { it.predictiveBack }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * 「是否已经主动申请过通知权限」。
+     *
+     * 初值给 `null` 而不是 `false`，语义与 [predictiveBack] 一致：
+     * `null` = 还没读到 DataStore 真值。若兜底成 `false`，冷启动首帧就会
+     * 误判为「没申请过」并弹出系统对话框 —— 用户明明拒绝过了，每次启动都要被打扰。
+     * 等读到真值再决定，代价只是首帧多等一次磁盘读。
+     */
+    val notificationAsked: StateFlow<Boolean?> = settings
+        .map { it.notificationAsked }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** 记下「已经弹过系统对话框」，避免下次冷启动重复申请 */
+    fun markNotificationAsked() {
+        viewModelScope.launch { settingsRepository.setNotificationAsked(true) }
+    }
 }
 
 @AndroidEntryPoint
@@ -144,6 +166,38 @@ class MainActivity : ComponentActivity() {
             val uiScale by shell.uiScale.collectAsStateWithLifecycle()
             val edgeBack by shell.edgeBackGesture.collectAsStateWithLifecycle()
             val predictiveBack by shell.predictiveBack.collectAsStateWithLifecycle()
+            val notificationAsked by shell.notificationAsked.collectAsStateWithLifecycle()
+
+            // ---- 首次启动申请通知权限 ----
+            //
+            // 时机与判据：
+            // 1. `notificationAsked == null` → DataStore 还没读到真值，**什么都不做**。
+            //    兜底成 false 会在每次冷启动首帧误判「没申请过」而反复弹窗。
+            // 2. `notificationAsked == true` → 已经主动申请过，不再打扰；
+            //    用户后续想改，走「设置 → 通知 → 通知权限」或系统设置。
+            // 3. 13 以下没有该运行时权限，直接置位跳过（不弹空对话框）。
+            // 4. 已授予则只置位、不弹窗（重装/清数据后重新走一遍首启流程的情况）。
+            //
+            // 置位**在拉起对话框之前**：`RequestPermission` 的结果回调在
+            // 拒绝/关闭时也会触发，但用户中途杀进程就永远收不到回调；
+            // 先落盘才能保证「弹过一次」这件事不丢。
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                Timber.i("通知权限申请结果：granted=%s", granted)
+            }
+
+            LaunchedEffect(notificationAsked) {
+                val asked = notificationAsked ?: return@LaunchedEffect
+                if (asked) return@LaunchedEffect
+
+                // 无论是否弹窗，这次判断都算「已经处理过」——
+                // 已授予 / 系统版本不支持时再弹一次既无意义也无对话框可弹。
+                shell.markNotificationAsked()
+                if (NotificationPermission.shouldRequestRuntimePermission(this@MainActivity)) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
 
             // 预测性返回是**系统级开关**：改的是 ApplicationInfo 上的标志位，
             // 系统在**创建窗口时**读它，所以改完必须 recreate() 才会生效。

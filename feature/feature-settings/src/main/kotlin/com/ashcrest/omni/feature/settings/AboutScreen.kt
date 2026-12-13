@@ -15,6 +15,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +47,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -79,7 +85,6 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -93,9 +98,9 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  *
  * 1. **动态背景**：`BgEffectBackground(isOs3Effect = true)` 的 OS3 着色器，
  *    铺满整屏并随滚动整体淡出（`alpha = { 1f - scrollProgress }`）。
- * 2. **logo 层**：图标 + 名称 + 版本号。**不参与滚动**，只按滚动进度
- *    分档渐隐 + 轻微缩放：版本号先淡（0.05 起）、名称次之（0.20 起）、图标最后（0.35 起）。
- *    名称上挂了 `textureBlur`，采样下面的动态背景，做出「玻璃字」的观感。
+ * 2. **logo 层**：图标 + 名称 + 版本号。随滚动**上移**（`translationY` 视差跟随）
+ *    并按 Mishka 的分档曲线渐隐 + 轻微缩放：版本号先淡（0.05 起）、名称次之（0.20 起）、
+ *    图标最后（0.35 起）。名称上挂了 `textureBlur`，采样下面的动态背景，做出「玻璃字」的观感。
  * 3. **列表层**：`LazyColumn` 盖在 logo 上，第一项是与 logo 等高的透明占位，
  *    所以滚动时列表内容会从 logo 上方滑过，顶栏在进度到 0.45 时显示标题。
  *
@@ -239,6 +244,17 @@ private fun AboutContent(
     val density = LocalDensity.current
     var logoHeightPx by remember { mutableIntStateOf(0) }
     val topInset = innerPadding.calculateTopPadding()
+    // 位移基准换算成 px 后缓存在组合期：logo 的 translationY 在绘制阶段按滚动进度计算，
+    // 每帧只失效绘制、不触发重组（与 Miuix / Mishka 的「读点下沉到绘制阶段」约定一致）
+    val topInsetPx = with(density) { topInset.roundToPx() }
+    val logoGapPx = with(density) { LogoListGap.roundToPx() }
+    // 启动器图标：`getApplicationIcon` 走 PackageManager，返回的是系统处理过的自适应图标
+    // （含背景层与系统遮罩），比直接画 `ic_launcher_foreground` 更接近桌面观感。
+    // 图标资源在 :app 模块，feature 模块编译期拿不到它的 R，只能运行时取。
+    // 按目标显示尺寸（px）渲染位图，避免二次缩放糊边。
+    val context = LocalContext.current
+    val iconSizePx = with(density) { AppIconSize.roundToPx() }
+    val appIcon = remember(context, iconSizePx) { loadAppIcon(context, iconSizePx) }
 
     // 玻璃字的三段混色：深浅两套，取自 Miuix 示例的 logoBlend 取值。
     // 作用是在模糊后的背景上把文字「烧」出彩色边缘，不是普通着色。
@@ -276,34 +292,45 @@ private fun AboutContent(
         // 滚动到 logo 区之外时整块背景淡出，露出下面的纯 surface
         alpha = { 1f - scrollProgressProvider() },
     ) {
-        // logo 层：不滚动，只随滚动进度分档渐隐
+        // logo 层：随滚动整体上移（与列表同速），并按 Mishka 的分档曲线渐隐 + 轻微缩放
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 // onSizeChanged 必须在 padding **之外**：它量到的是「含顶部留白」的
                 // 整块 logo 高度，占位项直接用它减掉 contentPadding 里的 topInset 即可。
                 .onSizeChanged { logoHeightPx = it.height }
+                // 位移在绘制阶段算：进度每帧都变，读点落在这里不会触发重组。
+                // 位移量取「占位项高度 × 进度」——占位项正是列表用来让出 logo 的那段距离，
+                // 所以 logo 与列表内容**同速**上移（不是钉住只淡出），走完即完全离场。
+                .graphicsLayer {
+                    translationY = -(logoHeightPx - topInsetPx + logoGapPx) *
+                        scrollProgressProvider() * LogoScrollFactor
+                }
                 .padding(top = topInset + 52.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(88.dp)
+                    .size(AppIconSize)
                     .graphicsLayer {
                         val progress = ((scrollProgressProvider() - 0.35f) / 0.15f).coerceIn(0f, 1f)
                         alpha = 1f - progress
                         scaleX = 1f - progress * 0.05f
                         scaleY = 1f - progress * 0.05f
                     }
-                    .squircleSurface(Color.White, cornerRadius = 24.dp),
+                    .squircleSurface(Color.White, cornerRadius = AppIconCornerRadius),
             ) {
-                // 应用图标仍是占位（正式图标待定），用下载箭头符号保持语义一致
-                Icon(
-                    imageVector = MiuixIcons.Symbol.Download.toImageVector(defaultSize = 56.dp),
-                    contentDescription = null,
-                    tint = OmniBrandBlue,
-                )
+                // 真正的启动器图标：`getApplicationIcon` 会返回系统处理好的自适应图标
+                // （含背景层与系统遮罩），比单独画 `ic_launcher_foreground` 更接近桌面观感。
+                // 图标资源在 :app 模块，feature 模块编译期看不到它的 R，只能运行时取。
+                if (appIcon != null) {
+                    Image(
+                        bitmap = appIcon,
+                        contentDescription = "Omni 图标",
+                        modifier = Modifier.size(AppIconSize),
+                    )
+                }
             }
 
             Text(
@@ -547,8 +574,23 @@ private val LogoSpacerKey = "logoSpacer"
 /** logo 与第一张卡片之间的呼吸空间。 */
 private val LogoListGap = 40.dp
 
-/** 品牌蓝，与启动器图标 `ic_launcher_foreground.xml` 的 `#3482FF` 一致。 */
-private val OmniBrandBlue = Color(0xFF3482FF)
+/**
+ * logo 上移速度相对列表滚动的倍率。
+ *
+ * `1f` = 与列表内容同速（真正的「跟着滚上去」）。
+ * 取 `1f` 而不是 `<1f` 的视差系数，是因为图标在进度 0.5 就完全淡出了：
+ * 若再减速，用户看到的位移会更短，又会回到「几乎钉在原地」的观感。
+ */
+private const val LogoScrollFactor = 1f
+
+/** 关于页顶部图标容器的边长（与 Miuix 示例的 88.dp 一致）。 */
+private val AppIconSize = 88.dp
+
+/**
+ * 图标容器圆角。`24.dp` 是 Miuix 示例 `squircleSurface(Color.White, 24.dp)` 的取值，
+ * 与 88.dp 的容器比例接近启动器图标在桌面上的观感。
+ */
+private val AppIconCornerRadius = 24.dp
 
 /**
  * 第三方组件清单。
@@ -598,3 +640,26 @@ private val ReferenceProjects = listOf(
 )
 
 // ---------------------------------------------------------------- 小工具
+
+/**
+ * 取本应用的启动器图标并转成 [ImageBitmap]。
+ *
+ * ## 为什么走 `PackageManager.getApplicationIcon` 而不是 `painterResource`
+ *
+ * 1. **模块边界**：图标资源（`@mipmap/ic_launcher` / `@drawable/ic_launcher_foreground`）
+ *    住在 `:app` 模块，`feature:feature-settings` 在编译期看不到它的 `R`。
+ * 2. **自适应图标**：`ic_launcher.xml` 是 `adaptive-icon`，只取 `foreground` 层单独渲染
+ *    会丢掉背景色、也拿不到系统的圆形/圆角遮罩，观感与桌面图标不一致。
+ *    `getApplicationIcon` 返回的是系统已合成的 `AdaptiveIconDrawable`，画出来就是桌面那个图标。
+ *
+ * 位图按调用方给的 [sizePx] 正方形渲染，Compose 侧 1:1 显示，不做二次缩放。
+ * 失败（资源缺失 / OOM）返回 null，调用方跳过图标绘制，不影响页面其余部分。
+ */
+private fun loadAppIcon(context: Context, sizePx: Int): ImageBitmap? = runCatching {
+    val drawable = context.packageManager.getApplicationIcon(context.packageName)
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    drawable.setBounds(0, 0, sizePx, sizePx)
+    drawable.draw(Canvas(bitmap))
+    bitmap.asImageBitmap()
+}.getOrNull()
+

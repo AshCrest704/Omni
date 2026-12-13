@@ -108,7 +108,9 @@ object DownloadPlanner {
                 val isLiveSlot = media.liveVideoAt(index) != null
                 // 实况作品的原图单独命名，避免与合成动图同名
                 val role = if (isLiveSlot && contents.live) "原图" else null
-                val ext = MediaNames.extensionFromUrl(imageUrl) ?: "jpg"
+                // 图片的语义兜底是 jpg：抖音图集常无扩展名，真实格式由下载器的
+                // 响应 Content-Type 兜底校正（见 MediaNames.correctedFileName）
+                val ext = resolveExtension(url = imageUrl, mime = null, fallback = "jpg")
                 jobs += buildJob(
                     media = media,
                     url = imageUrl,
@@ -129,7 +131,8 @@ object DownloadPlanner {
         if (contents.live && media.hasLive) {
             media.liveVideos.forEachIndexed { index, videoUrl ->
                 if (videoUrl.isBlank()) return@forEachIndexed
-                val ext = MediaNames.extensionFromUrl(videoUrl) ?: "mp4"
+                // 实况视频一律是 mp4（平台不提供其它容器）
+                val ext = resolveExtension(url = videoUrl, mime = null, fallback = "mp4")
                 jobs += buildJob(
                     media = media,
                     url = videoUrl,
@@ -150,8 +153,14 @@ object DownloadPlanner {
         if (contents.video) {
             val variant = pickVariant(media, variantId)
             if (variant != null) {
-                val ext = MediaNames.extensionFromUrl(variant.url)
-                    ?: MediaNames.extensionFor(variant.mimeType)
+                // 视频主链兜底 mp4：H.264/H.265 的 MP4 是各平台的默认容器。
+                // variant.mimeType 只在平台明确给出时才有值，且要防住
+                // `application/octet-stream`（见 MediaNames.extensionFor）
+                val ext = resolveExtension(
+                    url = variant.url,
+                    mime = variant.mimeType,
+                    fallback = "mp4",
+                )
                 jobs += buildJob(
                     media = media,
                     url = variant.url,
@@ -170,8 +179,11 @@ object DownloadPlanner {
             val extraAudio = media.extras.firstOrNull { it.first == AUDIO_TRACK_KEY }?.second
             val audioUrl = extraAudio?.takeIf { it.isNotBlank() } ?: media.musicUrl
             if (!audioUrl.isNullOrBlank()) {
-                val ext = MediaNames.extensionFromUrl(audioUrl)
-                    ?: if (extraAudio != null) "m4a" else "mp3"
+                // 独立音轨（DASH / m4s）是 m4a 容器；平台配乐多是 mp3。
+                // 注意不能简单用 extensionFromUrl：B站的 m4s 路径虽带后缀，
+                // 但那只是分片容器名，真实音频仍是 m4a
+                val fallback = if (extraAudio != null) "m4a" else "mp3"
+                val ext = resolveExtension(url = audioUrl, mime = null, fallback = fallback)
                 jobs += buildJob(
                     media = media,
                     url = audioUrl,
@@ -188,6 +200,24 @@ object DownloadPlanner {
         }
 
         return jobs
+    }
+
+    /**
+     * 扩展名推导的唯一入口。
+     *
+     * 顺序：URL 后缀（最可靠，平台自己给的）→ MIME（需要过滤通用二进制）
+     * → 媒体类型兜底（调用方必填）。**任何分支都不会返回 `bin`。**
+     *
+     * 抖音/快手 CDN 的 path 最后一段是无扩展名哈希，前两步都可能拿不到
+     * 有效信息，此时改用媒体类型兜底；下载器之后还会用响应 Content-Type
+     * 校正（依据 [MediaNames.hasConcreteExtension] 判断扩展名是否为推断值）。
+     */
+    private fun resolveExtension(url: String, mime: String?, fallback: String): String {
+        if (MediaNames.hasConcreteExtension(url)) {
+            return MediaNames.extensionFromUrl(url)!!
+        }
+        val fromMime = MediaNames.extensionFor(mime, fallback = "")
+        return fromMime.ifEmpty { fallback }
     }
 
     /** 内容勾选（已合并默认值） */
@@ -245,9 +275,9 @@ object DownloadPlanner {
     /**
      * 目标相对目录。
      *
-     * 默认落 `Omni/Download`（相对 `/storage/emulated/0/`，
-     * 即 `/storage/emulated/0/Omni/Download/`），
-     * 开启分组时落 `Omni/Download/{平台}/{作者}`。
+     * 默认落 `Omni/OmniDownload`（相对 `/storage/emulated/0/`，
+     * 即 `/storage/emulated/0/Omni/OmniDownload/`），
+     * 开启分组时落 `Omni/OmniDownload/{平台}/{作者}`。
      *
      * 路径常量的语义论证见 [OmniPaths]。
      */

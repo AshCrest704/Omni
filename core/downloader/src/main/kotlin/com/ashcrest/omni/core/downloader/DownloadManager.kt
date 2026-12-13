@@ -2,6 +2,7 @@ package com.ashcrest.omni.core.downloader
 
 import android.content.Context
 import com.ashcrest.omni.core.common.result.AppError
+import com.ashcrest.omni.core.common.text.MediaNames
 import com.ashcrest.omni.core.database.ConvertTaskDao
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.database.DownloadTaskDao
@@ -64,6 +65,7 @@ class DownloadManager @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val transfer: ResumableTransfer,
     private val networkProbe: NetworkProbe,
+    private val systemDownloader: SystemDownloader,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -125,9 +127,31 @@ class DownloadManager @Inject constructor(
      * 入队一批任务。
      *
      * 幂等：已存在且处于终态的任务会被重置为 QUEUED 重新下载。
+     *
+     * ## 系统下载器分支
+     *
+     * 当用户在设置里选了「系统下载器」（`preferSystemDownloader`）时，
+     * 任务**不写 Room、不产生进度流** —— 它们跑在系统进程里，
+     * 我们既读不到进度也无法暂停/续传，写一条假任务只会让下载页出现
+     * 永远 0% 的条目。改为直接交给 [SystemDownloader]，由它 Toast 明确告知。
+     *
+     * 注意：这里必须**实时读设置**，不能用构造时的快照 `settings` ——
+     * `settings` 只在 [start] 时取一次，用户中途切下载器不会生效。
      */
     suspend fun enqueue(jobs: List<MediaJob>): Int {
         if (jobs.isEmpty()) return 0
+
+        // 实时读取，保证设置页改完立刻生效
+        val current = runCatching { settingsRepository.settings.first() }
+            .getOrElse { settings }
+        settings = current
+
+        if (current.preferSystemDownloader) {
+            val accepted = systemDownloader.enqueue(jobs, current)
+            Timber.i("系统下载器：交接 %d/%d 个任务", accepted, jobs.size)
+            return accepted
+        }
+
         val now = System.currentTimeMillis()
 
         val entities = jobs.map { job ->
@@ -294,32 +318,72 @@ class DownloadManager @Inject constructor(
 
                     when (result) {
                         is ResumableTransfer.Result.Success -> {
+                            // ---- Content-Type 兜底校正扩展名 ----
+                            // 抖音/快手 CDN 的直链没有扩展名，入队时只能按媒体类型
+                            // 猜（视频 mp4 / 图片 jpg / 音频 m4a|mp3）。这里能拿到
+                            // 响应头真实的 Content-Type，在写入 MediaStore **之前**
+                            // 改 DISPLAY_NAME 是最后也是唯一的纠正机会。
+                            // URL 自带扩展名时 hasConcreteExtension = false 之外的
+                            // 情况一律不覆盖（尊重平台给出的明确信息）。
+                            val correctedName = MediaNames.correctedFileName(
+                                fileName = task.fileName,
+                                actualMime = result.contentType,
+                                allowCorrection = !MediaNames.hasConcreteExtension(url),
+                            )
+                            if (correctedName != task.fileName) {
+                                Timber.i(
+                                    "任务 %s 扩展名按 Content-Type(%s) 校正：%s → %s",
+                                    task.taskKey, result.contentType, task.fileName, correctedName,
+                                )
+                            }
+
                             // 落盘
                             val uri = MediaStoreWriter(context).publish(
                                 temp = result.file,
-                                displayName = task.fileName,
-                                mimeType = task.mimeTypeOrFallback(),
+                                displayName = correctedName,
+                                mimeType = MediaStoreWriter.resolveMime(result.contentType, correctedName),
                                 relativeDir = task.relativeDir,
                                 customTreeUri = settings.customDownloadTreeUri,
                             )
                             tempFile.delete()
 
-                            dao.updateStatus(
-                                key = task.taskKey,
-                                status = DownloadStatus.COMPLETED.name,
-                                error = "",
-                                now = System.currentTimeMillis(),
-                                finishedAt = System.currentTimeMillis(),
-                                outputUri = uri.toString(),
-                            )
-                            dao.updateProgress(
-                                key = task.taskKey,
-                                downloaded = result.totalBytes,
-                                total = result.totalBytes,
-                                progress = 100,
-                                speed = 0,
-                                now = System.currentTimeMillis(),
-                            )
+                            val now = System.currentTimeMillis()
+                            if (correctedName != task.fileName) {
+                                // 文件名变了要同步回任务表，否则下载页显示的名字
+                                // 与实际落盘文件对不上。DAO 没有单独的改名列，
+                                // 用整行 REPLACE 完成（此处各字段都已确定，不会丢信息）。
+                                dao.upsert(
+                                    task.copy(
+                                        fileName = correctedName,
+                                        status = DownloadStatus.COMPLETED.name,
+                                        progress = 100,
+                                        downloadedBytes = result.totalBytes,
+                                        totalBytes = result.totalBytes,
+                                        speedBytesPerSec = 0,
+                                        errorMessage = "",
+                                        updatedAt = now,
+                                        finishedAt = now,
+                                        outputUri = uri.toString(),
+                                    ),
+                                )
+                            } else {
+                                dao.updateStatus(
+                                    key = task.taskKey,
+                                    status = DownloadStatus.COMPLETED.name,
+                                    error = "",
+                                    now = now,
+                                    finishedAt = now,
+                                    outputUri = uri.toString(),
+                                )
+                                dao.updateProgress(
+                                    key = task.taskKey,
+                                    downloaded = result.totalBytes,
+                                    total = result.totalBytes,
+                                    progress = 100,
+                                    speed = 0,
+                                    now = now,
+                                )
+                            }
                             succeeded = true
                             break
                         }
@@ -547,10 +611,6 @@ class DownloadManager @Inject constructor(
 
     private fun sanitize(key: String): String =
         key.replace(Regex("""[^a-zA-Z0-9_-]"""), "_").take(80)
-
-    /** MIME 兜底：实体里没存时按文件名推 */
-    private fun DownloadTaskEntity.mimeTypeOrFallback(): String =
-        MediaStoreWriter.resolveMime(null, fileName)
 
     private companion object {
         /** 常态化持久化间隔：5 秒 */

@@ -92,13 +92,101 @@ class MediaNamesTest {
         assertEquals(null, MediaNames.extensionFromUrl("https://a.com/no-ext"))
     }
 
+    /**
+     * 抖音/快手 CDN 的典型形态：path 最后一段是无扩展名哈希。
+     *
+     * 这是 `.bin` 问题的触发条件 —— 只要这里返回 null，调用方就必须
+     * 按媒体类型兜底，而不能落到 `bin`。
+     */
+    @Test
+    fun `extensionFromUrl returns null for cdn hash path`() {
+        assertEquals(
+            null,
+            MediaNames.extensionFromUrl("https://v26-luna.douyinvod.com/abc/video/tos/cn/"),
+        )
+        assertEquals(
+            null,
+            MediaNames.extensionFromUrl(
+                "https://v26-luna.douyinvod.com/xxxx/video/tos/cn/abc123/?a=6383&br=1000",
+            ),
+        )
+    }
+
     @Test
     fun `extensionFor maps mime types`() {
-        assertEquals("mp4", MediaNames.extensionFor("video/mp4"))
-        assertEquals("jpg", MediaNames.extensionFor("image/jpeg"))
-        assertEquals("png", MediaNames.extensionFor("image/png"))
-        assertEquals("mp3", MediaNames.extensionFor("audio/mpeg"))
-        assertEquals("bin", MediaNames.extensionFor(null))
+        assertEquals("mp4", MediaNames.extensionFor("video/mp4", fallback = "bin"))
+        assertEquals("jpg", MediaNames.extensionFor("image/jpeg", fallback = "bin"))
+        assertEquals("png", MediaNames.extensionFor("image/png", fallback = "bin"))
+        assertEquals("mp3", MediaNames.extensionFor("audio/mpeg", fallback = "bin"))
+        // Content-Type 可能带参数，必须能剥掉
+        assertEquals("mp4", MediaNames.extensionFor("video/mp4; charset=utf-8", fallback = "bin"))
+    }
+
+    /**
+     * 关键回归：`extensionFor(null)` 不再产出 `bin`。
+     *
+     * 旧签名把兜底写死为 "bin"，抖音/快手直链没有扩展名 + 无 MIME 时
+     * 全部落成 .bin。现在兜底由调用方按媒体类型给出。
+     */
+    @Test
+    fun `extensionFor never falls back to bin`() {
+        assertEquals("mp4", MediaNames.extensionFor(null, fallback = "mp4"))
+        assertEquals("jpg", MediaNames.extensionFor(null, fallback = "jpg"))
+        assertEquals("m4a", MediaNames.extensionFor(null, fallback = "m4a"))
+        // 未知 MIME（含通用二进制类型）同样走调用方兜底
+        assertEquals("mp4", MediaNames.extensionFor("application/octet-stream", fallback = "mp4"))
+        assertEquals("jpg", MediaNames.extensionFor("binary/octet-stream", fallback = "jpg"))
+        assertEquals("mp4", MediaNames.extensionFor("", fallback = "mp4"))
+        // 空 fallback 时表示「确实不知道」，返回空串而不是 bin
+        assertEquals("", MediaNames.extensionFor("application/octet-stream", fallback = ""))
+    }
+
+    @Test
+    fun `extensionOf reads extension`() {
+        assertEquals("mp4", MediaNames.extensionOf("标题-视频-1.mp4"))
+        assertEquals("jpg", MediaNames.extensionOf("标题.jpg"))
+        assertEquals("", MediaNames.extensionOf("标题-无扩展名"))
+        // 隐藏文件名（`.nomedia`）不算扩展名
+        assertEquals("", MediaNames.extensionOf(".nomedia"))
+    }
+
+    /**
+     * Content-Type 兜底：只有「扩展名是猜的」时才允许被响应头改写。
+     */
+    @Test
+    fun `correctedFileName uses actual content type`() {
+        // URL 无扩展名 → 入队时猜了 mp4，实际是 png → 纠正
+        assertEquals(
+            "标题-原图-1.png",
+            MediaNames.correctedFileName(
+                fileName = "标题-原图-1.mp4",
+                actualMime = "image/png",
+                allowCorrection = true,
+            ),
+        )
+        // URL 自带扩展名 → 不允许改写（尊重平台给的明确信息）
+        assertEquals(
+            "标题.jpeg",
+            MediaNames.correctedFileName(
+                fileName = "标题.jpeg",
+                actualMime = "image/jpeg",
+                allowCorrection = false,
+            ),
+        )
+        // 响应头是通用二进制 → 保持原样
+        assertEquals(
+            "标题.mp4",
+            MediaNames.correctedFileName(
+                fileName = "标题.mp4",
+                actualMime = "application/octet-stream",
+                allowCorrection = true,
+            ),
+        )
+        // 没有扩展名且响应头不可用 → 原样
+        assertEquals(
+            "标题",
+            MediaNames.correctedFileName("标题", null, allowCorrection = true),
+        )
     }
 }
 

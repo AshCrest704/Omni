@@ -20,7 +20,7 @@ import top.yukonga.miuix.kmp.nav.core.NavKey
 @Serializable
 sealed interface Route : NavKey {
 
-    /** 一级页：首页 / 下载 / 转换 / 设置 四个 Tab */
+    /** 一级页：媒体 / 下载 / 转换 / 设置 四个 Tab */
     @Serializable
     data object Main : Route
 
@@ -51,11 +51,18 @@ sealed interface Route : NavKey {
  * 与 [Route] 刻意分开：Tab 是 pager 身份（不压栈），
  * 路由是栈身份（压栈）。混用会导致「点底栏也压栈」，
  * 返回键行为立刻变得不可预测。
+ *
+ * ## 枚举名 vs 显示名
+ *
+ * `HOME` 这个枚举内部名保留不改（避免牵扯 pager 索引、持久化与全部 `when` 分支）；
+ * 但 [label] 是**面向用户**的显示名，已经改成「媒体」——底栏 / Rail / iOS 底栏
+ * 三处都直接读 `label`，所以一处改动全部跟随。
+ * 若以后要改枚举名，注意 `Destination.HOME.ordinal` 被用作 pager 索引。
  */
 enum class Destination(
     val label: String,
 ) {
-    HOME("首页"),
+    HOME("媒体"),
     DOWNLOADS("下载"),
     CONVERT("转换"),
     SETTINGS("设置"),

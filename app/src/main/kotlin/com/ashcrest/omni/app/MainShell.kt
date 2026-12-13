@@ -9,18 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,22 +26,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.ui.component.BottomBarStyle
-import com.ashcrest.omni.core.ui.component.FloatingBarSpace
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
 import com.ashcrest.omni.core.ui.component.rememberHorizontalCutoutInsets
+import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import com.ashcrest.omni.feature.convert.ConvertScreen
 import com.ashcrest.omni.feature.download.DownloadScreen
 import com.ashcrest.omni.feature.home.HomeScreen
 import com.ashcrest.omni.feature.settings.SettingsScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -62,84 +51,13 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
 import top.yukonga.miuix.kmp.glass.GlassNavigationRailState
 import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ConvertFile
-import top.yukonga.miuix.kmp.icon.symbol.Download
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
-import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.AppSettings
+import top.yukonga.miuix.kmp.icon.symbol.FileDownloads
+import top.yukonga.miuix.kmp.icon.symbol.HtmlViewer
+import top.yukonga.miuix.kmp.icon.symbol.ShortVideo
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.springAnimateToPage
-
-/**
- * Tab 与 Pager 的选中协调器。
- *
- * ## 为什么需要它（而不是直接用 `pagerState.currentPage`）
- *
- * 直接把它传给底栏会导致**抽动**：弹簧动画过程中 `currentPage`
- * 会在两页之间反复翻转（越过中点就变），底栏指示器跟着来回跑。
- *
- * 正确做法（Mishka / Eta / Melox 三家一致）：
- * - 点击时**立即**把 `selectedPage` 置为目标页（同步，不等动画）
- * - 动画期间置 `isNavigating = true`，期间不同步
- * - 动画结束后用实际页校正
- * - 新点击取消上一个 job，避免两个动画同时跑
- *
- * ## 意图锁
- *
- * 用 `navJob == myJob` 判断「我是不是最新的那个任务」，
- * 防止已取消的旧任务在 `finally` 里把新任务的锁清掉。
- */
-@Stable
-class TabPagerState(
-    val pagerState: PagerState,
-    private val scope: CoroutineScope,
-) {
-    var selectedPage by mutableIntStateOf(pagerState.currentPage)
-        private set
-
-    var isNavigating by mutableStateOf(false)
-        private set
-
-    private var navJob: Job? = null
-
-    fun animateToPage(targetIndex: Int) {
-        if (targetIndex == selectedPage) return
-        if (targetIndex !in 0 until pagerState.pageCount) return
-        navJob?.cancel()
-        selectedPage = targetIndex
-        isNavigating = true
-        navJob = scope.launch {
-            val myJob = coroutineContext[Job]
-            try {
-                pagerState.springAnimateToPage(targetIndex)
-            } finally {
-                // 只有最新的任务才有权解锁
-                if (navJob == myJob) {
-                    isNavigating = false
-                    if (pagerState.currentPage != targetIndex) {
-                        selectedPage = pagerState.currentPage
-                    }
-                }
-            }
-        }
-    }
-
-    /** 手势滑动后同步选中项（导航动画期间不覆盖） */
-    fun syncPage() {
-        if (!isNavigating && selectedPage != pagerState.currentPage) {
-            selectedPage = pagerState.currentPage
-        }
-    }
-
-    /** 用户开始拖动时立刻解锁，让底栏跟随手指 */
-    fun onUserDragStarted() {
-        navJob?.cancel()
-        navJob = null
-        isNavigating = false
-        selectedPage = pagerState.currentPage
-    }
-}
 
 /**
  * 底栏样式的独立 ViewModel。
@@ -317,8 +235,9 @@ private fun MainShellContent(
 ) {
     val destinations = remember { Destination.entries.toList() }
     val pagerState = rememberPagerState(pageCount = { destinations.size })
-    val scope = rememberCoroutineScope()
-    val tabState = remember(pagerState, scope) { TabPagerState(pagerState, scope) }
+    // 选中协调器与下载页的 `GlassSegmentedTabRow` 共用同一份实现（core/ui 的 TabPagerState），
+    // 保证「立即选中 + 动画期锁定 + 手势跟随」三处手感完全一致。
+    val tabState = rememberTabPagerState(pagerState)
 
     val bottomBarStyle by hiltViewModel<BottomBarStyleViewModel>()
         .bottomBarStyle.collectAsStateWithLifecycle()
@@ -346,48 +265,54 @@ private fun MainShellContent(
     // 在这里取而不是在 modifier 里取，是因为 `WindowInsets.displayCutout` 是 @Composable 取值。
     val cutoutInsets = rememberHorizontalCutoutInsets()
 
-    // 手势滑动后同步选中项
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.collect { tabState.syncPage() }
-    }
-
-    // 底栏图标：28.dp + Demibold（参考 Mishka `AppSymbols`）。
-    // Miuix 的 Symbol 变量字体只有 4 个 Fill 变体（CloudFill/FavoritesFill/FolderFill/NotesFill），
-    // 都不适合这 4 个 Tab，所以「实色观感」只能靠加粗字重 + 放大尺寸实现：
-    // - `defaultSize = 28.dp`：Miuix 默认 24dp、`GlassNavigationBarDefaults.IconSize` 25dp，
-    //   28dp 在 54dp 胶囊里视觉更饱满、更像实心块；
-    // - `SymbolWeights.Demibold`（500）：Regular 是 330，Demibold 笔画明显更粗、接近实色。
+    // 手势滑动后同步选中项已由 `rememberTabPagerState` 内部订阅，无需在这里重复 LaunchedEffect。
+    //
+    // 底栏图标：28.dp + **Regular（wght = 330）**。
+    //
+    // ## 字重为什么是 Regular 而不是 Demibold（别再改回去）
+    //
+    // 上一轮（glass-polish）曾为了「更粗更像实色块」把这里从 Regular 改成
+    // `SymbolWeights.Demibold`（500）。用户看到实机效果后明确要求 **wght = 330**，
+    // 所以现在改回 `SymbolWeights.Regular`。
+    // rc06 的 `SymbolWeights` 实测常量：Min=150 / Light=250 / Normal=305 /
+    // **Regular=330** / Medium=430 / Demibold=500 / Max=700 —— Regular 精确等于 330，
+    // 不需要传任意浮点值，也不要再改回 Demibold。
+    //
+    // 尺寸仍保持 28.dp：Miuix 默认 24dp、`GlassNavigationBarDefaults.IconSize` 25dp，
+    // 28dp 在胶囊里视觉更饱满。
+    //
     // 图标必须用 `remember` 缓存：`toImageVector` 会展开轮廓路径，每次重组都算一遍很贵，
     // 且 `GlassNavigationItem` 是 @Stable data class，稳定实例能避免底栏无谓重组。
     val navItems = remember {
         listOf(
+            // 首页 → 媒体：图标换成 ShortVideo（视频内容聚合的语义）
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.HomeScreen.toImageVector(
-                    weight = SymbolWeights.Demibold,
+                icon = MiuixIcons.Symbol.ShortVideo.toImageVector(
+                    weight = SymbolWeights.Regular,
                     defaultSize = 28.dp,
                 ),
                 label = Destination.HOME.label,
                 contentDescription = Destination.HOME.label,
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.Download.toImageVector(
-                    weight = SymbolWeights.Demibold,
+                icon = MiuixIcons.Symbol.FileDownloads.toImageVector(
+                    weight = SymbolWeights.Regular,
                     defaultSize = 28.dp,
                 ),
                 label = Destination.DOWNLOADS.label,
                 contentDescription = Destination.DOWNLOADS.label,
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.ConvertFile.toImageVector(
-                    weight = SymbolWeights.Demibold,
+                icon = MiuixIcons.Symbol.HtmlViewer.toImageVector(
+                    weight = SymbolWeights.Regular,
                     defaultSize = 28.dp,
                 ),
                 label = Destination.CONVERT.label,
                 contentDescription = Destination.CONVERT.label,
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.Settings.toImageVector(
-                    weight = SymbolWeights.Demibold,
+                icon = MiuixIcons.Symbol.AppSettings.toImageVector(
+                    weight = SymbolWeights.Regular,
                     defaultSize = 28.dp,
                 ),
                 label = Destination.SETTINGS.label,

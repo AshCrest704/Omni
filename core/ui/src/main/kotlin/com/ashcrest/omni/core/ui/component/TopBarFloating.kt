@@ -6,7 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.utils.overScrollVertical as miuixOverScrollVertical
 
@@ -44,43 +47,42 @@ fun Modifier.overScrollVertical(scrollBehavior: ScrollBehavior): Modifier {
 }
 
 /**
- * 顶栏「控件已浮起」判定：**Mishka 同款阈值 + 粘滞语义**。
+ * 顶栏「控件已浮起」判定：**直接反映当前滚动位置 + 过滚方向**，不再使用一次性粘滞布尔。
  *
- * ## 上一版为什么看不到悬浮玻璃
+ * ## 上一版为什么「下滑回原位仍保持悬浮」（用户报的 bug）
  *
- * 上一版写的是 `contentOffset < -1f || overscrollOffset != 0f`，两个条件在
- * 「内容不足一屏」的页面上都撑不住：
+ * 上一版用了一个粘滞变量 `sticky`，只有 `sawContentScroll == true`（即
+ * `contentOffset` 曾低于 `-1f`）时才在回顶时把 `sticky` 清掉。
+ * 而**短页面**（内容不足一屏，比如空下载列表、只有一张输入卡的首页）的
+ * `contentOffset` 永远是 `0f`，从来不会低于 `-1f` —— 于是 `sawContentScroll`
+ * 恒为 false，复位分支永远不执行：用户上滑一次浮起后，**再怎么下滑回原位也落不下来**。
  *
- * - `contentOffset < -1f` 需要列表**真的能滚动**。内容不够一屏时它恒为 0，
- *   永远不成立（`listState.canScrollBackward` 同理，甚至更早失效）。
- * - `overscrollOffset != 0f` 在**当时**恒不成立 —— 因为页面根本没把过滚位移
- *   回写进 `scrollBehavior.state`（见 [overScrollVertical]）。即使回写了，
- *   它也只在过滚瞬间成立，松手回弹就归零，肉眼只看到「闪一下」。
+ * 根因不是阈值大小，而是**语义错了**：`sticky` 记住的是「曾经上滑过」，
+ * 而用户要的是「现在是否还在原位」。把历史状态当成了当前状态。
  *
- * Mishka 的 `AdaptiveTopAppBar` 用的是 `overscrollOffset < -1f`（**负值**才是向上过滚，
- * `!= 0f` 会把下拉过滚也算进去）。这里对齐它，并额外补上**粘滞**：
- * 过滚触发后把状态**记住**，而不是跟着手指回弹一起归零。
+ * ## 现在的语义（对齐 HyperOS / GlassIconButton「滚到顶栏下面才浮起」）
  *
- * ## 粘滞的复位条件
- *
- * | 事件 | 处理 | 理由 |
+ * | 信号 | 含义 | 处理 |
  * | --- | --- | --- |
- * | `overscrollOffset < -1f`（向上过滚） | `sticky = true` | 核心触发点：内容不足一屏时唯一能感知到的「上滑」信号 |
- * | `overscrollOffset > 1f`（顶部下拉过滚） | `sticky = false` | 用户明确在往回拉，语义上就是「回到静止态」 |
- * | `contentOffset` 由 `< -1f` 回到 `>= -1f` | `sticky = false` | **长列表**场景：滚回顶部时按钮必须归位，否则会一直浮着 |
+ * | `contentOffset < -1f` | 内容真的滚到顶栏下方了（长列表） | 立即浮起 |
+ * | `overscrollOffset < -4f` | 向上过滚（短页面唯一能感知的上滑） | 立即浮起 |
+ * | `overscrollOffset > +2f` | 顶部下拉过滚 —— 用户已经把内容拉回原位并继续下拉 | **立即落下**（这就是用户要的「下滑回原位」） |
+ * | 向上过滚结束且内容仍未滚动 | 松手后的弹簧回弹 | 保持 [ReleaseHoldMillis] 再按**当前真实位置**回落，避免回弹瞬间闪一下 |
  *
- * 第三条用「本次是否真的滚动过内容」（`sawContentScroll`）来限定，
- * 因此**不会**误伤短页面：短页面的 `contentOffset` 从来没到过 `-1f` 以下，
- * 这条复位分支不会执行，粘滞状态得以保留 —— 这正是「即使页面没有内容，
- * 上滑一下也能一直看到悬浮控件」的实现方式。
+ * 这里没有「粘滞」：浮起状态**永远**可以在下一次滚动位置变化时被撤销。
+ * 短页面上滑会浮起，下滑回原位（过滚变正）立刻落下；长列表滚回顶部也立刻落下。
  *
- * ## 为什么不直接在这层读 `contentOffset` 做判定
+ * ## 迟滞（hysteresis）
  *
- * `contentOffset` / `overscrollOffset` 是 `mutableFloatStateOf`，滚动时**每帧**都在变。
- * 在组合阶段读它们（上一版的写法）会让整页（含列表）逐帧重组；
- * `computedStateOf` 也一样，只是把逐帧读取换了个地方。这里改成在
- * [snapshotFlow] 里读、`distinctUntilChanged` 后**只在布尔翻转时**写一次
- * [mutableStateOf]，页面在一次滚动手势里最多重组 2 次。
+ * 浮起进入阈值是 `-4px`、退出阈值是 `-1px`，中间 `(-4, -1)` 是死区：
+ * 状态在死区内保持原值。这样手指轻微抖动、弹簧越过零点时的 ±1px 噪声
+ * 不会让玻璃材质反复开关。
+ *
+ * ## 性能
+ *
+ * `snapshotFlow` 里读 `contentOffset` / `overscrollOffset` 这两个
+ * `mutableFloatStateOf`，但只在**三个布尔信号翻转**时向下游发射（`distinctUntilChanged`），
+ * 组合层只在浮起布尔真正翻转时重组一次，滚动过程中不会逐帧重组整页。
  *
  * 返回的是一个稳定 `Boolean`，直接喂给 `GlassTopAppBar(isContentScrolled = ...)`。
  */
@@ -90,44 +92,103 @@ fun rememberIsContentScrolled(scrollBehavior: ScrollBehavior): Boolean {
     val floating = remember(scrollBehavior) { mutableStateOf(false) }
 
     LaunchedEffect(scrollBehavior) {
-        // 过滚粘滞：一次向上过滚之后保持，直到复位条件成立
-        var sticky = false
-        // 本次「浮起」期间是否真的把内容滚动过（用于区分长列表 / 短页面）
-        var sawContentScroll = false
+        // 迟滞用的内部状态：不是组合状态，只在 snapshotFlow 内部翻转
+        var overScrollUp = false
+        // 松手回弹的短时保持任务
+        var holdJob: Job? = null
+
+        fun cancelHold() {
+            holdJob?.cancel()
+            holdJob = null
+        }
+
+        var previous = ScrollSignal(contentScrolled = false, overScrollUp = false, pullDown = false)
 
         snapshotFlow {
+            val overscroll = state.overscrollOffset
+            // 迟滞：进入需要 -4px，退出只需回到 -1px，中间死区保持
+            if (!overScrollUp) {
+                if (overscroll < -OverScrollEnterPx) overScrollUp = true
+            } else {
+                if (overscroll > -OverScrollExitPx) overScrollUp = false
+            }
             ScrollSignal(
-                // 向上滚动过（第一项被顶出视口）
+                // 内容真的被滚到顶栏下方（长列表）
                 contentScrolled = state.contentOffset < -1f,
-                // 向上过滚（手指上滑越过边界）— 负值，不能用 != 0f
-                overscrollUp = state.overscrollOffset < -1f,
-                // 顶部下拉过滚 — 用户想回到静止态
-                overscrollDown = state.overscrollOffset > 1f,
+                overScrollUp = overScrollUp,
+                // 顶部下拉过滚：用户已经把内容拉回原位并继续往回拉
+                pullDown = overscroll > PullDownPx,
             )
         }
             .distinctUntilChanged()
             .collect { signal ->
-                if (signal.overscrollUp) sticky = true
-                if (signal.overscrollDown) sticky = false
+                val wasScrolled = previous.contentScrolled
+                val wasOverscroll = previous.overScrollUp
+                previous = signal
 
-                if (signal.contentScrolled) {
-                    sawContentScroll = true
-                } else if (sawContentScroll) {
-                    // 内容滚回顶部：撤销粘滞（短页面走不到这里，见上文）
-                    sawContentScroll = false
-                    sticky = false
+                when {
+                    // 1. 还在向上过滚 / 内容确实滚过 → 浮起，并撤销待执行的回落
+                    signal.overScrollUp || signal.contentScrolled -> {
+                        cancelHold()
+                        floating.value = true
+                    }
+
+                    // 2. 用户下拉回原位 → 立即落下（用户报的 bug 就在这里被修正）
+                    signal.pullDown -> {
+                        cancelHold()
+                        floating.value = false
+                    }
+
+                    // 3. 刚刚结束「向上过滚」（松手弹簧回弹）→ 短时保持，避免闪一下
+                    wasOverscroll && !wasScrolled && floating.value -> {
+                        if (holdJob == null) {
+                            holdJob = launch {
+                                delay(ReleaseHoldMillis)
+                                holdJob = null
+                                // 保持窗口结束：按**当前真实位置**决定，而不是无条件下落
+                                if (state.overscrollOffset > -OverScrollExitPx && state.contentOffset >= -1f) {
+                                    floating.value = false
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. 长列表滚回顶部 → 立即落下（不等保持窗口）
+                    wasScrolled -> {
+                        cancelHold()
+                        floating.value = false
+                    }
+
+                    // 5. 其余情况（含从未浮起）保持现状
+                    else -> Unit
                 }
-
-                floating.value = signal.contentScrolled || sticky
             }
     }
 
     return floating.value
 }
 
+/** 向上过滚的**进入**阈值（像素，阻尼后的位移）：超过它才浮起。 */
+private const val OverScrollEnterPx = 4f
+
+/** 向上过滚的**退出**阈值（像素）：回到它以内就退出过滚态，与进入阈值形成迟滞死区。 */
+private const val OverScrollExitPx = 1f
+
+/** 顶部下拉过滚阈值：超过它视为「已回到原位并继续下拉」，立即落下。 */
+private const val PullDownPx = 2f
+
+/**
+ * 松手回弹的短时保持时长。
+ *
+ * 手指抬起后 Miuix 的 `SpringEngine` 会把 `overscrollOffset` 弹回 0，
+ * 这段时间内容仍在动，按钮必须还浮着，否则会「闪一下」。
+ * 250ms 覆盖绝大多数回弹，又短到用户下滑回原位时不会觉得「赖着不走」。
+ */
+private const val ReleaseHoldMillis = 250L
+
 /** 三个布尔合成一个可比较的帧信号，避免 `snapshotFlow` 每帧都向下游发射。 */
 private data class ScrollSignal(
     val contentScrolled: Boolean,
-    val overscrollUp: Boolean,
-    val overscrollDown: Boolean,
+    val overScrollUp: Boolean,
+    val pullDown: Boolean,
 )
