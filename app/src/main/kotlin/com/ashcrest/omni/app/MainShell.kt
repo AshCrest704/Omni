@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -32,7 +33,6 @@ import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.ui.component.BottomBarStyle
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
-import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationRail
 import com.ashcrest.omni.core.ui.component.LocalSidebarStartInset
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
@@ -102,6 +102,17 @@ private val WideScreenMinWidthDp = 600
  * `GlassNavigationBar` 内部按可用宽度均分，每项仍有 60dp+ 的可点区域。
  */
 private val BottomBarHorizontalInset = 72.dp
+
+/**
+ * 宽屏（横屏 / 平板）时 iOS 悬浮底栏的最大宽度。
+ *
+ * iOS 风格的导航是**一颗浮起的胶囊**，宽屏下拉满整条会变成「一条栏」，
+ * 失去悬浮感。封顶到 420dp 后左右各留出大片背景，才是 iOS 的轻盈观感。
+ *
+ * 用 `widthIn(max = …)` 而不是 `padding`：iOS 版内部已按
+ * `preferredHorizontalPadding` 自适应留白，外层 padding 会双重收窄。
+ */
+private val WideIosBottomBarMaxWidth = 420.dp
 
 /**
  * pager 外层的缺口让位（只处理横屏缺口，**不处理 Rail**）。
@@ -256,10 +267,13 @@ private fun MainShellContent(
 
     // 是否启用侧边栏。
     //
-    // **宽屏一律用侧边栏**，与底栏风格无关 —— iOS 风格下侧边栏也走 iOS 液态玻璃
-    // （见调用处的 `IosLiquidGlassNavigationRail` 分支）。
-    // 早期版本让 iOS 风格保持底部胶囊，结果横屏时没有侧栏、内容被摄像头裁切。
-    val useNavigationRail = isWideScreen
+    // **只有 HyperOS 风格在宽屏时用侧边栏**；iOS 风格一律用悬浮底栏（含横屏）。
+    //
+    // 原因：iOS 视觉体系里没有侧边栏这种导航形态 —— 它的核心是底部那颗悬浮胶囊。
+    // 之前在宽屏给 iOS 风格也做了侧边栏，但无论如何调参都拿不到与竖屏底栏一致的
+    // 液态玻璃观感（`GlassStyle` 管线在本机不产出折射，自绘又过重），
+    // 最终决定：iOS 风格就用它自己的形态，横屏同样是底部胶囊，只是收得更窄。
+    val useNavigationRail = isWideScreen && bottomBarStyle != BottomBarStyle.IOS
 
     // 侧边栏状态；不用侧边栏时不创建（null），避免白持有一份 morph 动画状态。
     // `rememberGlassNavigationRailState` 内部是 rememberSaveable：转屏 / 进程恢复后保持展开态。
@@ -278,12 +292,16 @@ private fun MainShellContent(
     // 横屏缺口 / 侧边导航栏：pager 外层统一避让一次（见 reserveRailSpace）。
     // 在这里取而不是在 modifier 里取，是因为 `WindowInsets.displayCutout` 是 @Composable 取值。
     //
-    // **宽屏有 Rail 时只取「起始边」**（Mishka `LocalHorizontalCutoutSides` 同款）：
-    // Rail 展开后本身就站在起始边并占据 262dp，若这里再按 `Horizontal`（两侧都让）
-    // 让一次，起始边会被「Rail 宽度 + 缺口」叠加推两次 —— 内容被挤到很窄后溢出裁切，
-    // 表现为用户反馈的「摄像头区域被裁掉」。
-    // 起始边交给 Rail 处理（它内部 `defaultWindowInsetsPadding` 已让缺口），
-    // 这里只补**末端**（另一侧的挖孔 / 侧边导航栏）。
+    // ## 为什么三种情况都要分清楚（踩过的坑）
+    //
+    // **有 Rail 时只让末端**：Rail 展开后本身就站在起始边并占据 262dp，
+    // Rail 内部 `defaultWindowInsetsPadding` 已经把起始边的缺口让掉了。
+    // 若这里再按 `Horizontal`（两侧都让）让一次，起始边会被「Rail 宽度 + 缺口」
+    // 叠加推两次 —— 内容被挤到很窄后溢出裁切（用户反馈的「摄像头区域被裁掉」）。
+    //
+    // **无 Rail 时（窄屏 / iOS 风格底栏）让两侧**：这两个分支没有 Rail 去处理起始边，
+    // 缺口必须由 pager 自己让。此前 iOS 风格在宽屏没走这个分支，
+    // 导致横屏时左侧摄像头区域的内容被裁掉。
     val cutoutInsets = if (railState != null) {
         rememberHorizontalCutoutInsets().only(WindowInsetsSides.End)
     } else {
@@ -443,9 +461,21 @@ private fun MainShellContent(
                             isBlurActive = blurEnabled,
                             isDark = isDark,
                             showLabels = true,
-                            // 不要再加 horizontal padding：iOS 版内部已按
-                            // preferredHorizontalPadding 自适应留白，外层再加会双重收窄。
-                            modifier = Modifier.fillMaxWidth(),
+                            // 宽屏（横屏 / 平板）时把胶囊收得**很窄**：
+                            // iOS 的悬浮胶囊在宽屏上如果拉满整条会显得像一条栏，
+                            // 收窄后左右留出大片背景，才是 iOS 那种轻盈的浮起感。
+                            //
+                            // 注意这里用 `widthIn(max = ...)` 而不是 `padding`：
+                            // iOS 版内部已按 `preferredHorizontalPadding` 自适应留白，
+                            // 外层再加 padding 会双重收窄、胶囊过窄。
+                            // 限宽则是「封顶」，窄屏不受影响。
+                            modifier = if (isWideScreen) {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .widthIn(max = WideIosBottomBarMaxWidth)
+                            } else {
+                                Modifier.fillMaxWidth()
+                            },
                         )
                     }
                 }
@@ -535,35 +565,16 @@ private fun MainShellContent(
             // `GlassNavigationRail` 的 `defaultWindowInsetsPadding`（默认 true）内部已经做了
             // `systemBars ∪ captionBar ∪ displayCutout` 的全向 padding（GlassNavigationRail.kt），
             // 所以面板本身已站到缺口右边；缺的一直是「内容侧的让位」，见 reserveRailSpace。
-            //
-            // 风格分支：iOS 底栏风格下侧边栏也走 iOS 液态玻璃。
-            // iOS 版是**自绘面板**（AndroidLiquidGlass 的 drawBackdrop + lens），
-            // 读同一个 `railState.progress` 保持展开/折叠动画同步。
-            val railBackdrop = if (blurEnabled) backdrop else null
-            if (bottomBarStyle == BottomBarStyle.IOS) {
-                IosLiquidGlassNavigationRail(
-                    items = navItems,
-                    selectedIndex = tabState.selectedPage,
-                    onSelect = { index -> tabState.animateToPage(index) },
-                    backdrop = railBackdrop,
-                    // 传 lambda 而不是当次值：让读取下沉到布局/绘制阶段，
-                    // morph 期间侧边栏不重组
-                    progress = { railState.progress },
-                    expanded = railState.expanded,
-                    onToggleExpanded = { railState.expanded = !railState.expanded },
-                )
-            } else {
-                GlassNavigationRail(
-                    items = navItems,
-                    // 直接跟 TabPagerState 走：点击立即选中，弹簧动画期间不回跳
-                    selectedIndex = tabState.selectedPage,
-                    onSelect = { index -> tabState.animateToPage(index) },
-                    // 与底栏一致：关闭模糊时传 null，Rail 回退为 surfaceContainer 填充，
-                    // 而不是去采样一个没有内容的空层（那样模糊会变成黑色涂抹块）
-                    backdrop = railBackdrop,
-                    state = railState,
-                )
-            }
+            GlassNavigationRail(
+                items = navItems,
+                // 直接跟 TabPagerState 走：点击立即选中，弹簧动画期间不回跳
+                selectedIndex = tabState.selectedPage,
+                onSelect = { index -> tabState.animateToPage(index) },
+                // 与底栏一致：关闭模糊时传 null，Rail 回退为 surfaceContainer 填充，
+                // 而不是去采样一个没有内容的空层（那样模糊会变成黑色涂抹块）
+                backdrop = if (blurEnabled) backdrop else null,
+                state = railState,
+            )
         }
     }
     }
