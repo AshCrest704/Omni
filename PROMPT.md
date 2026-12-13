@@ -13,6 +13,7 @@
 | v2.2 | 2026-12-13 | 修复 Monet 配色未下发给 Glass（双层 MiuixTheme）；修复预测性返回开关（HiddenApiBypass + manifest 去静态声明）；新增 TopLayer 解决浮层被底栏遮挡；宽屏适配 GlassNavigationRail；小窗渐进模糊裁切规避；悬浮按钮改回「滚动才浮起」；路径展示去掉前导 `/` |
 | v2.3 | 2026-12-13 | 横屏 `displayCutout` inset；悬浮控件粘滞触发（修复 `overscrollOffset` 恒为 0 的真根因）；小窗渐进模糊恢复（上轮为误判）；关于页重构为 OS3 Foreground Blur 并合并开源许可；设备型号与代号识别；下载页 Tab 改弹簧切页；下载路径改 `Omni/OmniDownload`。220 个单测全绿 |
 | v2.4 | 2026-12-13 | 修复 `.bin` 扩展名（`extensionFor` 兜底语义重写 + Content-Type 落盘前校正）；实现系统下载器；关于页 logo 随滚动上移 + 真 App 图标；通知权限首次启动申请与开关联动；底栏改名「媒体」+ 换图标（wght=330）；悬浮控件下滑回落；下载页 Tab 与底栏共用 `TabPagerState`。234 个单测全绿 |
+| v2.5 | 2026-12-13 | 优化 APK 体积 19.59 → 19.04 MB（移除未使用的 jsoup / WorkManager 依赖、清理失效 proguard 规则、收窄 parser-core 过度保留）。dex 4.93 → 4.38 MB |
 
 ### 验收状态（实测，v2.0）
 
