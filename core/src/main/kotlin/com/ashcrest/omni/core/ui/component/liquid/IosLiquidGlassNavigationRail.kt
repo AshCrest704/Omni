@@ -1,63 +1,106 @@
 package com.ashcrest.omni.core.ui.component.liquid
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.State
-import androidx.compose.runtime.computedStateOf
-import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.blur
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.material.EdgeLightSource
 import top.yukonga.miuix.kmp.material.EdgePeak
 import top.yukonga.miuix.kmp.material.EdgeStroke
-import top.yukonga.miuix.kmp.material.sensor.rememberDeviceTilt
-import kotlin.math.PI
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassNavigationItem
-import top.yukonga.miuix.kmp.glass.GlassNavigationRail
-import top.yukonga.miuix.kmp.glass.GlassNavigationRailState
-import top.yukonga.miuix.kmp.material.GlassStyles
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.SidebarCollapse
+import top.yukonga.miuix.kmp.icon.symbol.SidebarExpand
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** 折叠态胶囊宽度。 */
+private val CollapsedRailWidth = 56.dp
+
+/** 展开态面板宽度（与 `GlassNavigationRailDefaults.ExpandedWidth` 一致）。 */
+private val ExpandedRailWidth = 250.dp
+
+/** 面板与窗口边缘的间距（与 `GlassNavigationRailDefaults.Margin` 一致）。 */
+private val RailMargin = 12.dp
+
+/** 面板圆角。 */
+private val RailCornerRadius = 28.dp
+
+/** 单个导航行的高度。 */
+private val RailRowHeight = 48.dp
+
 /**
- * iOS 液态玻璃风格的宽屏侧边导航栏。
+ * iOS 液态玻璃风格的宽屏侧边导航栏（AndroidLiquidGlass 绘制方案）。
  *
- * ## 为什么不自己画一个
+ * ## 为什么不用 `GlassNavigationRail` 换材质
  *
- * 侧边栏的复杂度不在于「画一个圆角矩形」，而在于：
- * - **展开 / 折叠的 morph 动画**（宽度、圆角、行布局三者的连续插值）
- * - 折叠态的**居中胶囊**定位与行飞行动画
- * - 逐行图标的**非线性位移**（每一行从列位置飞到胶囊槽位）
- * - 面板的**缺口 / 系统栏 inset** 处理
- * - 无障碍语义、点击热区、滚动
+ * 试过两条路，都拿不到折射：
+ * 1. `material = GlassMaterials.dialogGlass(...)` → 一块死板的磨砂矩形
+ *    （`GlassMaterial` 只有 `blurRadius` + 三层混色，**不含折射**）；
+ * 2. `material = null` + `style = GlassStyles.Bold` → 仍无折射
+ *    （`GlassStyle` 着色器管线在这台设备上没有产出折射效果）。
  *
- * 这些 `GlassNavigationRail` 已经完整实现。复用它、只替换**视觉参数**
- * （材质 / 描边 / 阴影 / 指示器），既得到 iOS 观感，又不重复实现一遍动画逻辑。
+ * 而**竖屏 iOS 底栏有效**，因为它走的是另一套：AndroidLiquidGlass 的
+ * `drawBackdrop { vibrancy(); blur(); lens() }` —— 绘制阶段直接对 backdrop
+ * 采样并做折射，不依赖 `GlassStyle`。
  *
- * ## 与默认（HyperOS）版侧边栏的差异
+ * 所以这里改为自绘面板视觉，用与竖屏底栏**完全相同**的效果链。
  *
- * | 方面 | HyperOS 版 | iOS 版（本组件） |
- * |---|---|---|
- * | 面板材质 | `puredThinGlass`（默认） | `dialogGlass`（更厚、更接近 iOS 的磨砂） |
- * | 选中指示器 | 主题色 tint（6%~12%） | **主色实心**（与 iOS 底栏的一致） |
- * | 阴影 | `GlassShadows.Float` | 更轻，贴近 iOS 的悬浮胶囊 |
+ * ## 与 `GlassNavigationRail` 的分工
  *
- * 之所以选 `dialogGlass` 而不是新的材质：iOS 底栏的观感是「厚磨砂 + 强折射」，
- * Miuix 现有材质里 `dialogGlass` 最接近；`puredThinGlass` 太薄、透得像一层薄膜。
+ * 状态机（展开/折叠动画）仍由外部的 `GlassNavigationRailState` 驱动，
+ * 本组件只从 `progress` 读取进度。这样：
+ * - `LocalSidebarStartInset` 的内容让位与面板宽度天然同步；
+ * - 顶栏的 `topBarStartInset` / `titleAlpha` 也共用同一个 `progress`。
  *
- * @param items 导航项（与底栏 / 默认侧边栏共用同一份 `GlassNavigationItem`）
- * @param selectedIndex 当前选中项
- * @param onSelect 点击回调
- * @param backdrop 玻璃采样源；`null` 时退化为纯色填充
- * @param state 展开/折叠状态（与默认侧边栏共用同一个 `rememberGlassNavigationRailState`，
- *   这样在设置里来回切风格时展开态能保持）
+ * ## progress 的读取时机
+ *
+ * **不在组合期读**。`progress()` 在以下两处求值：
+ * - `Modifier.layout` 里决定宽度（布局阶段）
+ * - `graphicsLayer` 里决定文字透明度（绘制阶段）
+ *
+ * 两者都不触发重组，因此 morph 动画期间整个侧边栏不会逐帧重组。
  */
 @Composable
 fun IosLiquidGlassNavigationRail(
@@ -65,72 +108,177 @@ fun IosLiquidGlassNavigationRail(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     backdrop: Backdrop?,
-    state: GlassNavigationRailState,
+    progress: () -> Float,
+    expanded: Boolean,
+    /** 点击面板顶部的切换按钮时回调（`GlassNavigationRailState.expanded` 取反即可）。 */
+    onToggleExpanded: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (items.isEmpty()) return
     val isDark = MiuixTheme.colorScheme.background.luminance() < 0.5f
     val accent = MiuixTheme.colorScheme.primary
+    val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
+    // 关闭模糊时退化为不透明容器色（与竖屏底栏一致的降级策略）
+    val containerColor = if (backdrop != null) surfaceContainer.copy(alpha = 0.4f) else surfaceContainer
 
-    // iOS 观感靠 `style`（玻璃管线：折射 / 边缘 / 高光），**不传 material**。
-    //
-    // ## 为什么不传 material（踩过的坑）
-    //
-    // `material: GlassMaterial?` 的语义是「面板自己的本体材质」，它只有
-    // `blurRadius` + 三层混色（见 `GlassMaterials.dialogGlass`），**不含折射**。
-    // 一旦传了它，`glassPanel` 就用它替代整套 `GlassStyle` 管线 ——
-    // 结果是一块「压暗的磨砂矩形」，完全失去液态玻璃的折射与边缘高光
-    // （用户反馈的「iOS 风格侧边栏没有液态玻璃效果」）。
-    //
-    // 传 `null` 时（`GlassNavigationRail` 的文档明说 "null omits explicit material"），
-    // 面板回退到 `style` 指定的完整管线，与竖屏 iOS 底栏的 `lens()` 折射同一套实现。
-    //
-    // `Bold` 变体比默认的 `Regular` 更强：`blend.amount` 0.5 vs 0.2、
-    // `blur.small` 40 vs 36、`inner.tintStrength` 2.0 vs 1.0 ——
-    // 观感更接近 iOS 液态玻璃的「厚而有透光」。
-    val glassStyle = remember(isDark) {
-        GlassStyles.forTheme(
-            isDark = isDark,
-            light = GlassStyles.CommonMediumBoldLight,
-            dark = GlassStyles.CommonMediumBoldDark,
-        )
+    val panelShape = remember { RoundedCornerShape(RailCornerRadius) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            // 缺口 / 系统栏让位：只让起始边（侧边栏贴着左边）
+            .windowInsetsPadding(
+                WindowInsets.displayCutout.union(WindowInsets.navigationBars)
+                    .only(WindowInsetsSides.Start),
+            )
+            .padding(start = RailMargin),
+        contentAlignment = Alignment.TopStart,
+    ) {
+        Column(
+            modifier = Modifier
+                // 宽度在布局阶段由 progress 决定 —— 不参与重组
+                .railWidth(progress)
+                .clip(panelShape)
+                .dropShadow(
+                    shape = panelShape,
+                    shadow = Shadow(
+                        radius = 12.dp,
+                        color = Color.Black,
+                        alpha = if (isDark) 0.24f else 0.12f,
+                    ),
+                )
+                .then(
+                    if (backdrop != null) {
+                        Modifier.drawBackdrop(
+                            backdrop = backdrop,
+                            shape = { panelShape },
+                            effects = {
+                                padding = maxOf(padding, 48.dp.toPx())
+                                vibrancy()
+                                blur(4.dp.toPx(), 4.dp.toPx())
+                                // 折射：这是「液态」感的来源，参数与竖屏 iOS 底栏一致
+                                lens(
+                                    refractionHeight = 24.dp.toPx(),
+                                    refractionAmount = 24.dp.toPx(),
+                                )
+                            },
+                            onDrawFront = {
+                                drawEdgeStroke(
+                                    shape = panelShape,
+                                    stroke = railSpecular,
+                                    alpha = 0.75f,
+                                )
+                            },
+                            onDrawSurface = { drawRect(containerColor) },
+                        )
+                    } else {
+                        Modifier.background(containerColor, panelShape)
+                    },
+                )
+                .padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            // 顶部切换按钮：展开 / 折叠面板（与 GlassNavigationRail 的 showToggle 对应）。
+            // 自绘面板不会自动带这个按钮，必须显式提供，否则用户无法折叠侧边栏。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(RailRowHeight)
+                    .clip(RoundedCornerShape(24.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onToggleExpanded,
+                    )
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(
+                    modifier = Modifier.size(24.dp),
+                    imageVector = rememberSidebarToggleIcon(expanded),
+                    contentDescription = if (expanded) "折叠侧边栏" else "展开侧边栏",
+                    tint = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+
+            items.forEachIndexed { index, item ->
+                val isSelected = index == selectedIndex
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(RailRowHeight)
+                        .clip(RoundedCornerShape(24.dp))
+                        .then(
+                            if (isSelected) {
+                                Modifier.background(
+                                    accent.copy(alpha = if (isDark) 0.20f else 0.12f),
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelect(index) },
+                        )
+                        .semantics { selected = isSelected }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        modifier = Modifier.size(24.dp),
+                        imageVector = item.icon,
+                        contentDescription = item.contentDescription ?: item.label,
+                        tint = if (isSelected) accent else MiuixTheme.colorScheme.onSurface,
+                    )
+                    // 文字：折叠态被面板宽度裁掉，用绘制阶段的 alpha 做淡出
+                    Text(
+                        text = item.label.orEmpty(),
+                        fontSize = MiuixTheme.textStyles.body1.fontSize,
+                        color = if (isSelected) accent else MiuixTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.graphicsLayer {
+                            // 绘制阶段读 progress，不触发重组
+                            alpha = progress().coerceIn(0f, 1f)
+                        },
+                    )
+                }
+            }
+        }
     }
-
-    // 边缘高光（specular）：与竖屏 iOS 底栏同一套 `iosIndicatorSpecular` 参数，
-    // 并跟随设备倾斜做重力旋转 —— 这是「液态」感最明显的来源。
-    //
-    // 竖屏底栏里光源方向会随重力在屏幕平面内旋转（倾斜手机时高光沿边缘滑动）；
-    // 侧边栏复用同一个 `rememberGravityRotatedStroke`，保证横竖屏观感一致。
-    val railStroke by rememberRailStroke(iosRailSpecular, extraDegrees = 0f)
-
-    GlassNavigationRail(
-        items = items,
-        selectedIndex = selectedIndex,
-        onSelect = onSelect,
-        backdrop = backdrop,
-        state = state,
-        modifier = modifier.fillMaxSize(),
-        // 关键：null 让 Rail 用完整 GlassStyle 管线（含折射），而不是被 material 覆盖
-        material = null,
-        style = glassStyle,
-        // 重力跟随的边缘高光
-        stroke = railStroke,
-        // 选中项用主色，与竖屏 iOS 底栏的强调色一致
-        selectedColor = accent,
-        unselectedColor = MiuixTheme.colorScheme.onSurface,
-        indicatorColor = accent.copy(alpha = if (isDark) 0.20f else 0.12f),
-        indicatorPressedColor = accent.copy(alpha = if (isDark) 0.30f else 0.20f),
-        labelStyle = MiuixTheme.textStyles.body1,
-    )
 }
 
 /**
- * 侧边栏面板的边缘高光参数。
+ * 由 [progress] 决定面板宽度（布局阶段求值）。
  *
- * 数值对齐竖屏 iOS 底栏的 `iosIndicatorSpecular`：
- * 极细的白色描边（1dp）+ 低透明度（0.12）+ 单个主光源。
- * 主光源方向会在 [rememberGravityRotatedStroke] 里按重力实时重写。
+ * 用 `layout` 而不是 `width(dp)`：后者需要在组合期把 `progress()` 读成具体 Dp，
+ * 会导致 morph 动画每帧重组整个侧边栏。`layout` 里读值只触发重新测量。
  */
-private val iosRailSpecular = EdgeStroke(
+private fun Modifier.railWidth(progress: () -> Float): Modifier = layout { measurable, constraints ->
+    val p = progress().coerceIn(0f, 1f)
+    val widthDp = CollapsedRailWidth.value + (ExpandedRailWidth.value - CollapsedRailWidth.value) * p
+    val widthPx = widthDp.dp.roundToPx().coerceIn(0, constraints.maxWidth)
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = widthPx, maxWidth = widthPx),
+    )
+    layout(widthPx, placeable.height) {
+        placeable.place(0, 0)
+    }
+}
+
+/**
+ * 侧边栏面板的边缘高光参数（对齐竖屏 iOS 底栏的 `iosIndicatorSpecular`）。
+ *
+ * 与竖屏底栏的区别：这里**不做重力旋转**。侧边栏是竖向长条，
+ * 高光沿左右两边分布，旋转光源方向反而会让两边亮度不均衡。
+ */
+private val railSpecular = EdgeStroke(
     width = 1.dp,
     bevel = 2.dp,
     color = Color.White.copy(alpha = 0.12f),
@@ -141,7 +289,6 @@ private val iosRailSpecular = EdgeStroke(
         color = Color.White,
         intensity = 1f,
     ),
-    // 副光源：与竖屏底栏一致，给对侧边缘一点弱反光，避免「只有一边亮」的割裂感
     secondary = EdgeLightSource(
         x = 0.5f,
         y = 0.8f,
@@ -153,61 +300,18 @@ private val iosRailSpecular = EdgeStroke(
 )
 
 /**
- * 边缘高光跟随设备倾斜旋转。
+ * 切换按钮的图标：展开时显示「折叠」图标，收起时显示「展开」图标。
  *
- * 与竖屏 iOS 底栏的 `rememberGravityRotatedStroke` 同一套做法，
- * 但不能直接复用（那个是 `private`、且入了 `iosIndicatorSpecular` 的参数），
- * 这里独立实现一份，只服务侧边栏。
- *
- * ## 两个关键约束（踩过）
- *
- * 1. **不能在组合期读 `state.value`**：传感器以约 50Hz 写入，组合期读会让
- *    整个侧边栏每 tick 重组。所以返回 `State`，由 `glassPanel` 在 draw 阶段求值。
- * 2. **必须量化角度**：不量化时几乎每帧角度都变，draw 失效频率等于传感器速率。
- *    量化到约 3°（0.0524 rad）后，只有方向真正跨过步进才失效。
+ * 用 Miuix 的 `SidebarCollapse` / `SidebarExpand`（语义明确，且与
+ * `GlassNavigationRail` 内置切换按钮的图标一致）。
  */
 @Composable
-private fun rememberRailStroke(
-    base: EdgeStroke,
-    extraDegrees: Float,
-): State<EdgeStroke> {
-    val tiltState = rememberDeviceTilt()
-    val angle = remember(tiltState) {
-        computedStateOf {
-            val tilt = tiltState.value
-            val gx = tilt.gravityX
-            val gy = tilt.gravityY
-            if (gx * gx + gy * gy > GRAVITY_THRESHOLD_SQ) {
-                (atan2(gy, gx) / GRAVITY_STEP_RAD).roundToInt() * GRAVITY_STEP_RAD
-            } else {
-                // 近水平放置时平面内重力方向不稳定，固定朝上
-                (-PI / 2).toFloat()
-            }
-        }
-    }
-    return remember(angle, base, extraDegrees) {
-        computedStateOf {
-            val rad = angle.value + (extraDegrees * (PI / 180)).toFloat()
-            val opposite = rad + PI.toFloat()
-            base.copy(
-                primary = base.primary.copy(
-                    x = LIGHT_REF + cos(rad),
-                    y = LIGHT_REF + sin(rad),
-                ),
-                secondary = base.secondary.copy(
-                    x = LIGHT_REF + cos(opposite),
-                    y = LIGHT_REF + sin(opposite),
-                ),
-            )
-        }
+private fun rememberSidebarToggleIcon(expanded: Boolean): ImageVector {
+    val symbol = if (expanded) MiuixIcons.Symbol.SidebarCollapse else MiuixIcons.Symbol.SidebarExpand
+    return remember(symbol) {
+        symbol.toImageVector(
+            weight = SymbolWeights.Regular,
+            defaultSize = 24.dp,
+        )
     }
 }
-
-/** 光源参考点（与竖屏底栏的 `LIGHT_REF_X/Y` 一致，取面板中心）。 */
-private const val LIGHT_REF = 0.5f
-
-/** 重力方向量化步进：约 3°。 */
-private const val GRAVITY_STEP_RAD = 0.0524f
-
-/** 平面内重力分量平方阈值：低于此值认为设备接近水平，方向不可靠。 */
-private const val GRAVITY_THRESHOLD_SQ = 0.04f

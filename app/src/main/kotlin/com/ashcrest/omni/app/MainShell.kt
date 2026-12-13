@@ -536,8 +536,9 @@ private fun MainShellContent(
             // `systemBars ∪ captionBar ∪ displayCutout` 的全向 padding（GlassNavigationRail.kt），
             // 所以面板本身已站到缺口右边；缺的一直是「内容侧的让位」，见 reserveRailSpace。
             //
-            // 风格分支：iOS 底栏风格下侧边栏也走 iOS 液态玻璃（同一个 morph 状态，
-            // 展开/折叠行为完全一致，只是材质与指示器不同）。
+            // 风格分支：iOS 底栏风格下侧边栏也走 iOS 液态玻璃。
+            // iOS 版是**自绘面板**（AndroidLiquidGlass 的 drawBackdrop + lens），
+            // 读同一个 `railState.progress` 保持展开/折叠动画同步。
             val railBackdrop = if (blurEnabled) backdrop else null
             if (bottomBarStyle == BottomBarStyle.IOS) {
                 IosLiquidGlassNavigationRail(
@@ -545,7 +546,11 @@ private fun MainShellContent(
                     selectedIndex = tabState.selectedPage,
                     onSelect = { index -> tabState.animateToPage(index) },
                     backdrop = railBackdrop,
-                    state = railState,
+                    // 传 lambda 而不是当次值：让读取下沉到布局/绘制阶段，
+                    // morph 期间侧边栏不重组
+                    progress = { railState.progress },
+                    expanded = railState.expanded,
+                    onToggleExpanded = { railState.expanded = !railState.expanded },
                 )
             } else {
                 GlassNavigationRail(
