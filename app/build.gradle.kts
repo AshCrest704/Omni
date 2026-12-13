@@ -75,6 +75,33 @@ val keystoreStoreFile: File? = keystoreProps.getProperty("storeFile")
     ?.takeIf { it.exists() }
 val hasReleaseSigning = keystoreStoreFile != null
 
+// ---------------------------------------------------------------------------
+// debug 签名：`D:/Android/Key/debug-keystore.properties`（同样在仓库外）
+//
+// 用固定 debug 密钥而不是 AGP 默认的 `~/.android/debug.keystore`，
+// 是为了让「本地产物」和「CI 产物」签名一致 —— 否则两者不能互相覆盖安装。
+//
+// CI 里通过环境变量注入（见 .github/workflows/ci.yml 的 Decode signing material）：
+//   OMNI_DEBUG_SIGNING_FILE  指向解码后的 properties 文件
+// ---------------------------------------------------------------------------
+val debugKeystorePropsFile: File = run {
+    val fromEnv = System.getenv("OMNI_DEBUG_SIGNING_FILE")?.takeIf { it.isNotBlank() }?.let(::File)
+    when {
+        fromEnv != null && fromEnv.exists() -> fromEnv
+        File("D:/Android/Key/debug-keystore.properties").exists() ->
+            File("D:/Android/Key/debug-keystore.properties")
+        else -> File("D:/Android/Key/debug-keystore.properties")
+    }
+}
+val debugKeystoreProps = Properties().apply {
+    if (debugKeystorePropsFile.exists()) debugKeystorePropsFile.inputStream().use { load(it) }
+}
+val debugKeystoreFile: File? = debugKeystoreProps.getProperty("storeFile")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { File(it) }
+    ?.takeIf { it.exists() }
+val hasDebugSigning = debugKeystoreFile != null
+
 android {
     namespace = "com.ashcrest.omni"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -112,6 +139,20 @@ android {
                 enableV3Signing = true
             }
         }
+        // debug 也用自己的固定密钥（`AndroidDebug.jks`），而不是 AGP 默认的
+        // `~/.android/debug.keystore` —— 后者每台机器/每个 runner 都不同，
+        // 导致 CI 产出的 debug 包无法与本地包互相覆盖安装。
+        create("debugKey") {
+            if (hasDebugSigning) {
+                storeFile = debugKeystoreFile
+                storePassword = debugKeystoreProps.getProperty("storePassword")
+                keyAlias = debugKeystoreProps.getProperty("keyAlias")
+                keyPassword = debugKeystoreProps.getProperty("keyPassword")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
@@ -120,7 +161,12 @@ android {
             versionNameSuffix = "-debug"
             isMinifyEnabled = false
             isDebuggable = true
-            signingConfig = signingConfigs.getByName("debug")
+            // 有固定 debug 密钥就用它，否则退回 AGP 自动生成的默认 debug 密钥
+            signingConfig = if (hasDebugSigning) {
+                signingConfigs.getByName("debugKey")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         release {
             isMinifyEnabled = true
@@ -132,7 +178,13 @@ android {
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
-                signingConfigs.getByName("debug")
+                // 没有正式密钥时退化为 debug 密钥，保证产物可安装
+                // （CI 环境通过 Secrets 注入正式密钥，不会走到这里）
+                if (hasDebugSigning) {
+                    signingConfigs.getByName("debugKey")
+                } else {
+                    signingConfigs.getByName("debug")
+                }
             }
         }
     }
@@ -261,6 +313,19 @@ dependencies {
 // ---------------------------------------------------------------------------
 val apkRoot = "D:/Android/Apk"
 
+/**
+ * 发布任务只在**维护者的 Windows 机器**上启用。
+ *
+ * 这些任务把 APK 复制到 `D:/Android/Apk/...` 并自增 versionCode —— 纯本地工作流：
+ * - 路径是 Windows 绝对路径，Linux/macOS 上不存在（CI 会直接 FileNotFoundException）；
+ * - 自增 versionCode 会改写 `version.properties`，CI 里没有意义且会污染工作区。
+ *
+ * 所以在非 Windows 环境（或显式传 `-PskipApkPublish`）下**不注册**这些任务，
+ * 从根上避免 CI 因「本地发布脚本」失败。
+ */
+val isMaintainerMachine = System.getProperty("os.name").startsWith("Windows", ignoreCase = true) &&
+    !gradle.startParameter.projectProperties.containsKey("skipApkPublish")
+
 fun publishApk(variant: String, bumpVersion: Boolean = true) {
     val kind = if (variant == "release") "Release" else "Debug"
     val outDir = layout.buildDirectory.dir("outputs/apk/$variant").get().asFile
@@ -298,17 +363,19 @@ fun publishApk(variant: String, bumpVersion: Boolean = true) {
     }
 }
 
-tasks.register("publishReleaseApk") {
-    group = "omni"
-    description = "把 release APK 复制到 D:\\Android\\Apk\\Release 并自增 versionCode"
-    doLast { publishApk("release") }
-}
+if (isMaintainerMachine) {
+    tasks.register("publishReleaseApk") {
+        group = "omni"
+        description = "把 release APK 复制到 D:\\Android\\Apk\\Release 并自增 versionCode"
+        doLast { publishApk("release") }
+    }
 
-tasks.register("publishDebugApk") {
-    group = "omni"
-    description = "把 debug APK 复制到 D:\\Android\\Apk\\Debug 并自增 versionCode"
-    doLast { publishApk("debug") }
-}
+    tasks.register("publishDebugApk") {
+        group = "omni"
+        description = "把 debug APK 复制到 D:\\Android\\Apk\\Debug 并自增 versionCode"
+        doLast { publishApk("debug") }
+    }
 
-tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy("publishReleaseApk") }
-tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy("publishDebugApk") }
+    tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy("publishReleaseApk") }
+    tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy("publishDebugApk") }
+}
