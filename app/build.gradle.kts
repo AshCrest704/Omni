@@ -247,20 +247,21 @@ dependencies {
     implementation(project(":feature:feature-settings"))
 
     implementation(libs.androidx.core.ktx)
+    // appcompat：themes.xml 的父主题 Theme.AppCompat.DayNight.NoActionBar 依赖它。
+    // Kotlin 代码里没有 import，但**不能删** —— 删了 AAPT 链接会失败。
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.navigation.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.foundation)
-    implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.hilt.android)
+    // hiltViewModel() 来自 androidx.hilt.lifecycle.viewmodel.compose，
+    // 由 hilt-navigation-compose 提供（包名不带 navigation，容易误判为无用）。
+    implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.timber)

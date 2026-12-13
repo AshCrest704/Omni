@@ -24,7 +24,6 @@ dependencies {
     implementation(libs.timber)
     api(project(":parser:parser-core"))
     implementation(libs.okhttp)
-    implementation(libs.jsoup)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.javax.inject)

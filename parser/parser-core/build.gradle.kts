@@ -28,7 +28,6 @@ dependencies {
     api(project(":core:network"))
     api(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
-    implementation(libs.jsoup)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.javax.inject)
     implementation(libs.hilt.android)

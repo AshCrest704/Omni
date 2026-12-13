@@ -41,9 +41,11 @@ dependencies {
     // rememberLauncherForActivityResult + ActivityResultContracts.OpenDocumentTree
     // （转换设置页的自定义输出目录选择器）在 activity-compose 里，不是 lifecycle。
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.coil.compose)
     implementation(libs.hilt.android)
+    // hiltViewModel() 来自 androidx.hilt.lifecycle.viewmodel.compose，
+    // 由 hilt-navigation-compose 提供（包名不带 navigation，容易误判为无用）。
+    implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     ksp(libs.hilt.compiler)

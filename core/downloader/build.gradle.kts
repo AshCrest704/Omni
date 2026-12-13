@@ -32,7 +32,6 @@ dependencies {
     // MediaJob 的输入形态是 MediaInfo / TrackVariant，必须对下游可见
     api(project(":parser:parser-core"))
     implementation(project(":core:system"))
-    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)

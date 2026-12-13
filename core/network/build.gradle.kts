@@ -28,7 +28,6 @@ dependencies {
     api(libs.okhttp)
     api(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.jsoup)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)

@@ -75,13 +75,6 @@
 -keep class okhttp3.internal.platform.** { *; }
 
 # ---------------------------------------------------------------------------
-# Jsoup（HTML 解析）
-# ---------------------------------------------------------------------------
-
--keep class org.jsoup.** { *; }
--dontwarn org.jsoup.**
-
-# ---------------------------------------------------------------------------
 # Coil
 # ---------------------------------------------------------------------------
 
@@ -132,7 +125,12 @@
 # ---------------------------------------------------------------------------
 
 -keep class * implements com.ashcrest.omni.parser.core.IParser { *; }
--keep class com.ashcrest.omni.parser.core.** { *; }
+# 只保留对外契约的类名（ParserRegistry 的列表顺序是语义的一部分），
+# 其余 parser-core 内部类允许 R8 正常裁剪与混淆。
+-keepnames class com.ashcrest.omni.parser.core.IParser
+-keepnames class com.ashcrest.omni.parser.core.ParseResult
+-keepnames class com.ashcrest.omni.parser.core.MediaInfo
+-keepnames class com.ashcrest.omni.parser.core.TrackVariant
 
 # ---------------------------------------------------------------------------
 # 系统适配（反射读取 SystemProperties）
