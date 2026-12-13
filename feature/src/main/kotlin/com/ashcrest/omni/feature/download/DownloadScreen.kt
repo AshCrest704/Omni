@@ -287,7 +287,6 @@ fun DownloadScreen(
                                 task = task,
                                 onPause = { viewModel.pause(task.entity.taskKey) },
                                 onResume = { viewModel.resume(task.entity.taskKey) },
-                                onCancel = { viewModel.cancel(task.entity.taskKey) },
                                 onRetry = { viewModel.retry(task.entity.taskKey) },
                             )
                         }
@@ -405,22 +404,9 @@ private fun TaskCard(
     task: DownloadViewModel.TaskUi,
     onPause: () -> Unit,
     onResume: () -> Unit,
-    onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val entity = task.entity
-
-    // summary：`36.75 MB/387 MB · 16.75 MB/s`
-    // 速度只在真正下载中才显示（暂停/排队时显示 0 B/s 没有信息量）。
-    val summary = buildString {
-        append(Formats.bytes(task.downloaded))
-        append('/')
-        append(if (task.total > 0) Formats.bytes(task.total) else "--")
-        if (task.speed > 0 && task.status == DownloadStatus.RUNNING) {
-            append(" · ")
-            append(Formats.speed(task.speed))
-        }
-    }
 
     // 右侧主操作：暂停 / 继续 / 重试 三选一
     val primaryAction: Pair<String, () -> Unit>? = when {
@@ -483,25 +469,51 @@ private fun TaskCard(
             },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            // 文件名：**单行 + 中间省略**。
-            // 文件名末尾是扩展名（.mp4 / .jpg），用 End 省略会把扩展名切掉，
-            // 用 Middle 能同时保留开头（可辨识）和结尾（扩展名）。
+            // 文件名：**单行 + 中间省略**（`你好……更好.mp3` 那种）。
+            //
+            // 不能用 `TextOverflow.Ellipsis`（尾部省略）：文件名末尾是扩展名
+            // （.mp4 / .jpg / .mp3），尾部省略会把它切掉，用户就看不出文件类型了。
+            // `MiddleEllipsis` 同时保留开头（可辨识）和结尾（扩展名），
+            // 正好符合设计稿的 `9.3.95.4405...2279af.apk`。
             Text(
                 text = entity.fileName,
                 fontSize = MiuixTheme.textStyles.body1.fontSize,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.MiddleEllipsis,
             )
             Spacer(Modifier.height(3.dp))
-            Text(
-                text = summary,
-                fontSize = MiuixTheme.textStyles.footnote2.fontSize,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // 大小与速度：**同一行两端对齐**（设计稿排版）。
+            //
+            // 左「190.7 MB/314.6 MB」、右「18.9 MB/s」，中间用 weight 撑开。
+            // 速度只在真正下载中显示 —— 暂停/排队时右侧留空，
+            // 不用 ` · ` 拼成一整行（那样两者会挤在一起，失去「左右分栏」的观感）。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = buildString {
+                        append(Formats.bytes(task.downloaded))
+                        append('/')
+                        append(if (task.total > 0) Formats.bytes(task.total) else "--")
+                    },
+                    fontSize = MiuixTheme.textStyles.footnote2.fontSize,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.weight(1f))
+                if (task.speed > 0 && task.status == DownloadStatus.RUNNING) {
+                    Text(
+                        text = Formats.speed(task.speed),
+                        fontSize = MiuixTheme.textStyles.footnote2.fontSize,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
 
         // 失败原因
@@ -514,22 +526,6 @@ private fun TaskCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             )
-        }
-
-        // 取消：低频破坏性操作，单独一行靠右
-        if (task.canCancel) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = onCancel,
-                    colors = ButtonDefaults.textButtonColors(),
-                )
-            }
         }
     }
 }
