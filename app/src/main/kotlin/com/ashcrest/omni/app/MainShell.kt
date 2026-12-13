@@ -107,12 +107,21 @@ private val BottomBarHorizontalInset = 72.dp
  * 宽屏（横屏 / 平板）时 iOS 悬浮底栏的最大宽度。
  *
  * iOS 风格的导航是**一颗浮起的胶囊**，宽屏下拉满整条会变成「一条栏」，
- * 失去悬浮感。封顶到 420dp 后左右各留出大片背景，才是 iOS 的轻盈观感。
+ * 失去悬浮感。参考设计稿：横屏时胶囊大约只占屏宽的 1/3。
  *
- * 用 `widthIn(max = …)` 而不是 `padding`：iOS 版内部已按
- * `preferredHorizontalPadding` 自适应留白，外层 padding 会双重收窄。
+ * 320dp 在典型横屏（约 900dp 宽）下约占 35%，左右留出大片背景。
+ *
+ * ## 为什么用 `widthIn` 而不是 `padding`
+ *
+ * iOS 版内部已按 `preferredHorizontalPadding` 自适应留白，
+ * 外层再加 padding 会双重收窄、胶囊过窄。`widthIn` 只是「封顶」。
+ *
+ * ## 为什么就不会撞到摄像头了
+ *
+ * 限宽后胶囊在父容器里**居中**，两侧各有约 (屏宽 - 320dp)/2 的空白，
+ * 远超横屏摄像头的宽度（通常 30~44dp），所以不会压在挖孔下。
  */
-private val WideIosBottomBarMaxWidth = 420.dp
+private val WideIosBottomBarMaxWidth = 320.dp
 
 /**
  * pager 外层的缺口让位（只处理横屏缺口，**不处理 Rail**）。
@@ -436,7 +445,13 @@ private fun MainShellContent(
             // 用侧边栏时不给底栏：导航改由覆盖在内容之上的 GlassNavigationRail 承担。
             // 反之（含横屏选 iOS 底栏）走底栏分支，样式跟随设置。
             if (!useNavigationRail) {
-                Box(modifier = Modifier.fillMaxWidth()) {
+                // 内容居中对齐：宽屏时 iOS 胶囊会被 `widthIn` 收窄，
+                // 若用默认的 TopStart 对齐会贴在左边 —— 居中才是 iOS 的悬浮观感。
+                // 对 HyperOS 版没影响：它外层用 padding 收窄、自身 fillMaxWidth 撑满。
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
                     when (bottomBarStyle) {
                         BottomBarStyle.DEFAULT -> GlassNavigationBar(
                             items = navItems,
@@ -461,18 +476,20 @@ private fun MainShellContent(
                             isBlurActive = blurEnabled,
                             isDark = isDark,
                             showLabels = true,
-                            // 宽屏（横屏 / 平板）时把胶囊收得**很窄**：
-                            // iOS 的悬浮胶囊在宽屏上如果拉满整条会显得像一条栏，
-                            // 收窄后左右留出大片背景，才是 iOS 那种轻盈的浮起感。
+                            // 宽屏（横屏 / 平板）时把胶囊收窄成一颗紧凑的浮起胶囊：
+                            // iOS 的悬浮导航在宽屏上如果拉满整条会变成「一条栏」，
+                            // 失去悬浮感。参考设计稿：横屏时约只占屏宽 1/3。
                             //
-                            // 注意这里用 `widthIn(max = ...)` 而不是 `padding`：
-                            // iOS 版内部已按 `preferredHorizontalPadding` 自适应留白，
-                            // 外层再加 padding 会双重收窄、胶囊过窄。
-                            // 限宽则是「封顶」，窄屏不受影响。
+                            // 用 `widthIn(max = …)` 而不是 `padding`：iOS 版内部已按
+                            // `preferredHorizontalPadding` 自适应留白，外层再加 padding
+                            // 会双重收窄、胶囊过窄。限宽只是「封顶」。
+                            //
+                            // **顺序**：`widthIn` 在 `fillMaxWidth` 之前 ——
+                            // fillMaxWidth 会把宽度固定成父级的 max，之后 widthIn 就失效了。
                             modifier = if (isWideScreen) {
                                 Modifier
-                                    .fillMaxWidth()
                                     .widthIn(max = WideIosBottomBarMaxWidth)
+                                    .fillMaxWidth()
                             } else {
                                 Modifier.fillMaxWidth()
                             },

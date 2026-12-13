@@ -1,7 +1,7 @@
 package com.ashcrest.omni.core.system.picker
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -106,29 +106,42 @@ class VendorGalleryPickContract(
     private val mimeType: String,
 ) : ActivityResultContract<Unit, Uri?>() {
 
-    /** 记录本次 launch 实际用到的 provider，供 [parseResult] 判断是否需要特殊处理。 */
-    private var usedIntent: Intent? = null
 
     override fun createIntent(context: Context, input: Unit): Intent {
-        // 逐个探测哪个厂商图库存在 —— `resolveActivity` 比直接 startActivity
-        // 再捕获异常更干净（不会在 logcat 里留下一条 ActivityNotFoundException）
+        // 逐个探测哪个厂商图库存在。
+        //
+        // ## 为什么用 `getActivityInfo` 而不是 `resolveActivity`（踩过的坑）
+        //
+        // `resolveActivity` 要求目标 Activity 的 **intent-filter 匹配**这个 Intent。
+        // 厂商图库的 `PickGalleryActivity` 多数**没有**为 `ACTION_PICK` 注册 filter
+        // （它们靠系统内部 explicit intent 调用），所以即使包可见，
+        // `resolveActivity(intent with ACTION_PICK)` 也会返回 null。
+        //
+        // `getActivityInfo(ComponentName, 0)` 直接按组件名查询 —— 只要包可见且
+        // Activity 存在就返回，不要求 filter 匹配。这才是探测「某 Activity 是否存在」
+        // 的正确方式。
+        //
+        // 前提：manifest 的 `<queries>` 必须声明这些包（Android 11+ 包可见性），
+        // 否则查询会抛 `NameNotFoundException`。
         GalleryPickerProviders.forEach { provider ->
-            val intent = Intent(provider.action).apply {
-                setPackage(provider.packageName)
-                setClassName(provider.packageName, provider.activityName)
-                type = mimeType
-                // 部分厂商图库要求显式带上 MediaStore 的 extra 才会显示相册分类
-                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(mimeType))
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            if (context.packageManager.resolveActivity(intent, 0) != null) {
-                usedIntent = intent
-                return intent
+            val component = ComponentName(provider.packageName, provider.activityName)
+            val exists = runCatching {
+                context.packageManager.getActivityInfo(component, 0)
+            }.isSuccess
+            if (exists) {
+                return Intent(provider.action).apply {
+                    this.component = component
+                    type = mimeType
+                    // 部分厂商图库要求显式带上 MIME 数组才会显示相册分类
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(mimeType))
+                    // 单选：让图库只允许选一个（转换一次只能处理一个文件）
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
         }
 
         // 全都不存在 → 退回官方 Photo Picker（行为与 PickVisualMedia 一致）
-        usedIntent = null
         return Intent(MediaStore.ACTION_PICK_IMAGES).apply {
             type = mimeType
         }

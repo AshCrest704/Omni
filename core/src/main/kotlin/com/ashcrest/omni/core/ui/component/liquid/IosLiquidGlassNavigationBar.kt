@@ -415,7 +415,13 @@ fun IosLiquidGlassNavigationBar(
         }
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    // **不要在这里再 `fillMaxWidth()`**：调用方可能通过 `modifier` 传限宽
+    // （宽屏下把胶囊收窄成一颗紧凑的浮起胶囊）。内部再强制 fillMaxWidth
+    // 会把外部的 widthIn(max = …) 覆盖掉，限宽失效。
+    //
+    // 宽度语义交给调用方：窄屏传 `fillMaxWidth()`，宽屏传
+    // `fillMaxWidth().widthIn(max = …)`。
+    Column(modifier = modifier) {
         BoxWithConstraints(
             modifier = Modifier
                 .windowInsetsPadding(

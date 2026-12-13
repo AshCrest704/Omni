@@ -28,6 +28,39 @@
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!--
+      包可见性（Android 11+）。
+
+      **这是相册选择器适配的前提**：从 Android 11 起，`PackageManager.resolveActivity()`
+      只能看到本应用「声明过可见」的包。未在 `<queries>` 里声明的包一律查不到 ——
+      `resolveActivity` 返回 null，代码就会静默回退到官方 Photo Picker。
+
+      这正是之前「厂商图库选择器不生效、总是打开
+      `com.android.photopicker.hyper.HyperMainActivity`」的根因：
+      代码里写了按包名探测，但 manifest 没声明可见性，探测永远失败。
+
+      这里声明的都是**图库 / 相册选择器**，用途单一（读取用户选中的图片/视频），
+      不涉及 `QUERY_ALL_PACKAGES`。
+    -->
+    <queries>
+        <!-- 小米 / Redmi / POCO 相册 -->
+        <package android:name="com.miui.gallery" />
+        <!-- OPPO / 一加 / realme 相册 -->
+        <package android:name="com.coloros.gallery3d" />
+        <package android:name="com.oplus.gallery" />
+        <!-- vivo / iQOO 相册 -->
+        <package android:name="com.vivo.gallery" />
+        <!-- 荣耀相册 -->
+        <package android:name="com.hihonor.photos" />
+        <!-- 华为相册 -->
+        <package android:name="com.huawei.photos" />
+        <!-- 三星相册 -->
+        <package android:name="com.sec.android.gallery3d" />
+        <!-- 系统 Photo Picker（兜底） -->
+        <package android:name="com.google.android.providers.media.module" />
+        <package android:name="com.android.providers.media.module" />
+    </queries>
+
     <application
         android:name=".app.OmniApp"
         android:allowBackup="false"
