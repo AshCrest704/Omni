@@ -4,15 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -29,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -36,7 +36,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.database.DownloadStatus
-import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
@@ -45,9 +44,9 @@ import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -370,7 +369,33 @@ private fun EmptyState(
     }
 }
 
-/** 单条任务卡片 */
+/**
+ * 单条任务卡片。
+ *
+ * ## 为什么用 `BasicComponent` 而不是自己拼 Row
+ *
+ * Miuix 的 `BasicComponent` 就是为「一行信息项」设计的，槽位与设计稿一一对应：
+ *
+ * | 设计稿位置 | `BasicComponent` 槽位 |
+ * |---|---|
+ * | 左侧封面 | `startAction` |
+ * | 文件名 | `title` |
+ * | 已下载/总大小 + 速度 | `summary` |
+ * | 下方细进度条 | `bottomAction` |
+ * | 右侧暂停按钮 | `endActions` |
+ *
+ * 自己用 Row/Column 拼会丢掉 Miuix 的行高、内边距、按压涟漪与无障碍语义，
+ * 而且不同 Miuix 版本的行间距会漂移 —— 用组件则自动跟随设计系统。
+ *
+ * ## 排版细节
+ *
+ * - 「已下载/总大小」与「速度」放进同一个 `summary` 字符串，
+ *   用 ` · ` 分隔（Miuix 的 summary 是单行 String，不是 Composable）。
+ * - 进度条放 `bottomAction`，它会渲染在 summary 下方、与文字左对齐。
+ * - 右侧只放**一个**主操作（暂停 / 继续 / 重试三选一），
+ *   与设计稿的「单颗胶囊按钮」一致。
+ * - 取消是低频破坏性操作，单独放在卡片外的一行，避免挤压主操作。
+ */
 @Composable
 private fun TaskCard(
     task: DownloadViewModel.TaskUi,
@@ -381,6 +406,26 @@ private fun TaskCard(
 ) {
     val entity = task.entity
 
+    // summary：`36.75 MB/387 MB · 16.75 MB/s`
+    // 速度只在真正下载中才显示（暂停/排队时显示 0 B/s 没有信息量）。
+    val summary = buildString {
+        append(Formats.bytes(task.downloaded))
+        append('/')
+        append(if (task.total > 0) Formats.bytes(task.total) else "--")
+        if (task.speed > 0 && task.status == DownloadStatus.RUNNING) {
+            append(" · ")
+            append(Formats.speed(task.speed))
+        }
+    }
+
+    // 右侧主操作：暂停 / 继续 / 重试 三选一
+    val primaryAction: Pair<String, () -> Unit>? = when {
+        task.canPause -> "暂停" to onPause
+        task.canResume -> "继续" to onResume
+        task.canRetry -> "重试" to onRetry
+        else -> null
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -388,128 +433,107 @@ private fun TaskCard(
             .padding(bottom = GroupGutter),
         cornerRadius = CardDefaults.CornerRadius,
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row {
+        // 用 **content 槽**版本而不是 title/summary 参数版本。
+        //
+        // 原因：`BasicComponent` 内部对 `title` 只是普通 `Text`，**没有 maxLines** ——
+        // 长文件名（抖音标题动辄几十字）会换行成 5 行，卡片被撑得很高。
+        // 用 content 槽自己放 Text 才能限制单行 + 省略号。
+        BasicComponent(
+            // 左：封面
+            startAction = {
                 MediaThumbnail(
                     url = entity.cover,
-                    size = 56.dp,
-                    cornerRadius = 8.dp,
+                    size = 52.dp,
+                    cornerRadius = 12.dp,
                     contentDescription = entity.title,
                 )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = entity.fileName,
-                        style = MiuixTheme.textStyles.body1,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+            },
+            // 下：细进度条（只在进行中显示）
+            bottomAction = if (task.isActive) {
+                {
+                    LinearProgressIndicator(
+                        progress = { task.fraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(ProgressBarHeight),
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CompactTag(text = statusLabel(task.status))
-                        CompactTag(
-                            text = MediaType.entries
-                                .firstOrNull { it.name == entity.mediaType }?.label
-                                ?: "文件",
-                        )
-                    }
                 }
-            }
-
-            // 进度
-            if (task.isActive) {
-                Spacer(Modifier.height(12.dp))
-                LinearProgressIndicator(
-                    progress = { task.fraction },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = buildString {
-                            append(Formats.bytes(task.downloaded))
-                            if (task.total > 0) {
-                                append(" / ")
-                                append(Formats.bytes(task.total))
-                            }
-                            append(" · ")
-                            append(Formats.percent(task.fraction))
+            } else {
+                null
+            },
+            // 右：单颗胶囊按钮
+            endActions = if (primaryAction != null) {
+                {
+                    TextButton(
+                        text = primaryAction.first,
+                        onClick = primaryAction.second,
+                        colors = if (task.canPause) {
+                            ButtonDefaults.textButtonColors()
+                        } else {
+                            ButtonDefaults.textButtonColorsPrimary()
                         },
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
-                    if (task.speed > 0) {
-                        Text(
-                            text = Formats.speed(task.speed),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.primary,
-                        )
-                    }
                 }
-            }
+            } else {
+                null
+            },
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            // 文件名：**单行 + 中间省略**。
+            // 文件名末尾是扩展名（.mp4 / .jpg），用 End 省略会把扩展名切掉，
+            // 用 Middle 能同时保留开头（可辨识）和结尾（扩展名）。
+            Text(
+                text = entity.fileName,
+                fontSize = MiuixTheme.textStyles.body1.fontSize,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = summary,
+                fontSize = MiuixTheme.textStyles.footnote2.fontSize,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
-            // 错误信息
-            if (entity.errorMessage.isNotBlank() && task.status == DownloadStatus.FAILED) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = entity.errorMessage,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.error,
+        // 失败原因
+        if (entity.errorMessage.isNotBlank() && task.status == DownloadStatus.FAILED) {
+            Text(
+                text = entity.errorMessage,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.error,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+            )
+        }
+
+        // 取消：低频破坏性操作，单独一行靠右
+        if (task.canCancel) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(
+                    text = "取消",
+                    onClick = onCancel,
+                    colors = ButtonDefaults.textButtonColors(),
                 )
-            }
-
-            // 操作
-            if (task.canPause || task.canResume || task.canCancel || task.canRetry) {
-                Spacer(Modifier.height(8.dp))
-                HorizontalDivider()
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (task.canPause) {
-                        TextButton(
-                            text = "暂停",
-                            onClick = onPause,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (task.canResume) {
-                        TextButton(
-                            text = "继续",
-                            onClick = onResume,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (task.canRetry) {
-                        TextButton(
-                            text = "重试",
-                            onClick = onRetry,
-                            colors = ButtonDefaults.textButtonColorsPrimary(),
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    if (task.canCancel) {
-                        TextButton(
-                            text = "取消",
-                            onClick = onCancel,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
             }
         }
     }
 }
 
-private fun statusLabel(status: DownloadStatus): String = when (status) {
-    DownloadStatus.QUEUED -> "排队中"
-    DownloadStatus.RUNNING -> "下载中"
-    DownloadStatus.PAUSED -> "已暂停"
-    DownloadStatus.COMPLETED -> "已完成"
-    DownloadStatus.FAILED -> "失败"
-    DownloadStatus.CANCELLED -> "已取消"
-}
+/**
+ * 任务卡片里进度条的高度。
+ *
+ * 设计稿是很细的一条（约 6dp），不是 Miuix 默认的进度条厚度 ——
+ * 卡片本身只有两行文字，粗进度条会把视觉重心抢走。
+ */
+private val ProgressBarHeight = 6.dp

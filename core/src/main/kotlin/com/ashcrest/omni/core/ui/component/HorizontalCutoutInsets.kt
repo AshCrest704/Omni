@@ -8,8 +8,12 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * 横屏左右两侧必须避让的 inset：屏幕缺口（挖孔 / 刘海 / 侧边摄像头）+ 侧边系统导航栏。
@@ -48,19 +52,82 @@ fun rememberHorizontalCutoutInsets(): WindowInsets {
 }
 
 /**
- * 让内容避开横屏缺口 / 侧边导航栏。
+ * 宽屏侧边导航栏占用的起始边宽度（`progress` 驱动的动态值）。
  *
- * 注意 `Modifier.windowInsetsPadding` 会**消费**这些 inset：同一个子树里再调一次
- * [horizontalCutoutPadding] 会拿到 0。这正是我们想要的 —— `MainShell` 在 pager 外层
- * 用 [rememberHorizontalCutoutInsets] 统一避让一次，页面内部就不会叠加第二遍。
+ * ## 为什么是「动态值」而不是常量
  *
- * 适用场景：
- * - **独立页面**（不在 `MainShell` 里的二级页，例如关于 / 开源许可 / 主题设置）的滚动容器；
- * - `MainShell` 的 NavDisplay 外层与 pager 外层（四个一级页由它统一避让）。
+ * `GlassNavigationRail` 展开/收起是**逐帧 morph 动画**。内容要让位的宽度必须跟着
+ * 动画走，否则要么让位过早（内容突然跳开）、要么过晚（被面板压住）。
+ * 这个类型让调用方把「读状态」推迟到 layout/draw 阶段 —— 只读
+ * [LocalSidebarStartInset] 拿到的是 `() -> Dp`，**组合期不订阅状态**，
+ * morph 期间页面不会逐帧重组。
+ *
+ * ## 宽屏收起态为什么让 0
+ *
+ * Miuix 的 Rail 收起后不是贴左边，而是一颗**居中悬浮的胶囊**
+ * （`collapsedStart = (viewportWidth - capsuleWidth) / 2`），
+ * 与悬浮底栏同性质 —— 它是浮在内容上方的，内容不需要让位。
+ */
+val LocalSidebarStartInset = compositionLocalOf<() -> Dp> { { 0.dp } }
+
+/**
+ * 让内容避开宽屏侧边导航栏（Mishka `sidebarStartInset()` 同款）。
+ *
+ * ## 实现要点（踩过的坑）
+ *
+ * 不能用 `padding(start = ...)` —— 那会把内容**压窄**，Rail 底下露出纯背景，
+ * 视觉上是一条与页面断开的色带。
+ *
+ * 正确做法是「**整体右移但不收窄**」：
+ * 1. 测量时把可用宽度**收窄** `insetPx`（假装右边少一块），子节点按这个宽度布局；
+ * 2. 布局容器宽度**补回** `placeable.width + insetPx`（即原始全宽）；
+ * 3. 最后 `place(insetPx, 0)` 把内容推到面板右侧。
+ *
+ * 容器始终是全宽 → 不会溢出父级被裁切；内容宽度不变 → 不会被压窄变形。
+ *
+ * 用绝对 `place` 而非 `placeRelative`：Miuix 的 Rail 用绝对偏移把面板固定在
+ * 物理左边（RTL 下也不换边），内容要让出的同样是物理左边。
+ */
+@Composable
+fun Modifier.sidebarStartInset(): Modifier {
+    val startInset = LocalSidebarStartInset.current
+    return layout { measurable, constraints ->
+        val insetPx = startInset().roundToPx().coerceIn(0, constraints.maxWidth)
+        if (insetPx == 0) {
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        } else {
+            val narrowed = constraints.copy(
+                minWidth = (constraints.minWidth - insetPx).coerceAtLeast(0),
+                maxWidth = (constraints.maxWidth - insetPx).coerceAtLeast(0),
+            )
+            val placeable = measurable.measure(narrowed)
+            layout(placeable.width + insetPx, placeable.height) {
+                placeable.place(insetPx, 0)
+            }
+        }
+    }
+}
+
+/**
+ * 让内容避开横屏缺口 / 侧边导航栏，**并**避开宽屏侧边栏（若启用）。
+ *
+ * ## 与缺口 inset 的关系
+ *
+ * `Modifier.windowInsetsPadding` 会**消费**这些 inset：同一个子树里再调一次
+ * [horizontalCutoutPadding] 会拿到 0。所以：
+ * - **一级页**由 `MainShell` 的 pager 外层统一避让缺口，页面内部只补
+ *   `sidebarStartInset()`（`applySidebarInset` 默认 true，缺口已被消费为 0）；
+ * - **二级页**（不在 MainShell 里）自己调用本函数，缺口与侧栏都要处理。
  *
  * 只加左右 padding，不改上下 —— 顶部由顶栏自己的 `defaultWindowInsetsPadding` 处理，
  * 底部由 `PageBottomSpacer` / `navigationBarsPadding()` 处理，三者不重叠。
+ *
+ * @param applySidebarInset 是否叠加宽屏侧边栏让位。一级页内部传 false 时
+ *   只让缺口；传 true（默认）则两者都让。
  */
 @Composable
-fun Modifier.horizontalCutoutPadding(): Modifier =
-    this.windowInsetsPadding(rememberHorizontalCutoutInsets())
+fun Modifier.horizontalCutoutPadding(applySidebarInset: Boolean = true): Modifier {
+    val withCutout = this.windowInsetsPadding(rememberHorizontalCutoutInsets())
+    return if (applySidebarInset) withCutout.sidebarStartInset() else withCutout
+}

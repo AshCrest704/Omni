@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -21,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -30,6 +32,7 @@ import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.ui.component.BottomBarStyle
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
+import com.ashcrest.omni.core.ui.component.LocalSidebarStartInset
 import com.ashcrest.omni.core.ui.component.rememberHorizontalCutoutInsets
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import com.ashcrest.omni.feature.convert.ConvertScreen
@@ -94,90 +97,35 @@ private val WideScreenMinWidthDp = 600
 private val BottomBarHorizontalInset = 48.dp
 
 /**
- * 为侧边导航栏 + 横屏缺口让出起始边的空间。
+ * pager 外层的缺口让位（只处理横屏缺口，**不处理 Rail**）。
  *
- * ## 为什么用自定义 `layout` 而不是 `padding(start = animatedDp)`
+ * ## 为什么 Rail 让位不放在这里
  *
- * 官方文档明确要求把 `railState.progress` 读在 **layout / draw** 阶段：progress 每帧都在变，
- * 若在组合阶段读它，morph 期间整棵内容树（4 个 Tab 页 + 各自的列表）会逐帧重组。
- * 这里只在测量阶段读，进度变化最多让这一层重新测量，页面内容不参与重组。
+ * `GlassNavigationRail` 是**悬浮覆盖层**（Mishka 同款）：内容保持全宽垫在它下面，
+ * 让位由各页面内部的 `Modifier.sidebarStartInset()` 完成。
  *
- * ## 两段让位（顺序不能换）
+ * 放在 pager 外层有两个问题：
+ * 1. morph 动画每帧都改 `progress`，pager 层重新测量会牵动**整个页面树**
+ *    （4 个 Tab + 各自的列表），代价远大于「页面内部只挪一次滚动容器」；
+ * 2. 页面内部拿不到正确的可视宽度，Rail 底下的区域会被误判为可用空间。
  *
- * 1. **横屏缺口 / 侧边导航栏**（`displayCutout ∪ navigationBars` 的左右分量）：
- *    Rail 自己是用 `defaultWindowInsetsPadding` 站到缺口右边的（`GlassNavigationRail`
- *    内部会 `systemBars ∪ captionBar ∪ displayCutout` 全向 padding），
- *    而内容此前只按 `progress` 收窄、**没算这段缺口**，于是 Rail 右移了、内容没右移，
- *    两者叠加正好把左侧内容盖住（用户截图里的「被工具栏挡住」）。
- *    这里必须同样右移 `cutoutLeft` 才能对齐。
- *    顺带的作用是**消费**掉这些 inset：页面内部再调 `horizontalCutoutPadding()`
- *    会拿到 0，不会叠加第二遍。
- * 2. **Rail 面板宽度**：内容再收窄 `(Margin + ExpandedWidth) * progress` 并右移同样的距离。
+ * ## 宽屏时只让末端
  *
- * ## 语义
+ * Rail 展开后占据起始边 262dp（`Margin` 12 + `ExpandedWidth` 250），
+ * 起始边已由 Rail 自己的 `defaultWindowInsetsPadding` 处理
+ * （`GlassNavigationRail` 内部会 `systemBars ∪ captionBar ∪ displayCutout` 全向 padding）。
+ * 若这里再按 `Horizontal`（两侧都让）让一次，起始边会被叠加推两次 ——
+ * 内容被挤窄后溢出裁切，正是「摄像头区域被裁掉」的成因。
  *
- * 内容**收窄**后整体右移，背景层（调用方那个画 surface 的 Box）保持全宽，
- * 所以 Rail / 缺口底下都不会出现色带。Rail 收起（progress = 0）时宽度只保留缺口让位。
- *
- * 偏移用绝对坐标 `place` 而不是 `placeRelative`：Miuix 的 Rail 用绝对偏移把面板
- * 固定在物理左边（RTL 下也不换边），因此内容要让出的同样是物理左边。
+ * 顺带的作用是**消费**掉这些 inset：页面内部再调 `horizontalCutoutPadding()`
+ * 的缺口部分会拿到 0，不会叠加第二遍。
  */
 private fun Modifier.reserveRailSpace(
     railState: GlassNavigationRailState?,
     cutoutInsets: WindowInsets,
 ): Modifier {
-    // 缺口让位：`windowInsetsPadding` 只影响左右（Horizontal 侧），竖屏时恒为 0
-    val withCutoutSpace = this.windowInsetsPadding(cutoutInsets)
-    if (railState == null) return withCutoutSpace
-    // 宽屏：内容**整体右移**让出 Rail，但**不收窄**。
-    //
-    // 三种做法的取舍（前两种都试过，都不对）：
-    //
-    // A. 内容收窄 + 右移（最早）：Rail 底下只剩纯 surface，左侧出现与页面断开的色带，
-    //    看起来像「侧栏范围内的内容被裁掉了」。
-    // B. 完全不动（上一版）：底色能透到 Rail 下面了，但**文字被 Rail 压住**
-    //    （用户反馈「侧边栏会挡住内容」）。
-    // C. 当前做法（Mishka `sidebarStartInset()` 同款）：
-    //    先用 `constraints.offset(horizontal = -insetPx)` 让子节点按**更宽的约束**测量
-    //    （等价于「假装左边没有 Rail」），再 `place(insetPx, 0)` 整体右移。
-    //    这样内容保持**原有宽度**（不会被压窄、不会溢出裁切），
-    //    只是整体挪到 Rail 右侧；而 Rail 底下的区域由外层背景 Box 的 surface 填充。
-    //
-    // 用绝对 `place` 而不是 `placeRelative`：Miuix 的 Rail 用绝对偏移把面板固定在
-    // 物理左边（RTL 下也不换边），内容要让出的同样是物理左边。
-    return withCutoutSpace.layout { measurable, constraints ->
-        val insetPx = (
-            (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) *
-                railState.progress.coerceIn(0f, 1f)
-            ).roundToPx().coerceIn(0, constraints.maxWidth)
-        if (insetPx == 0) {
-            val placeable = measurable.measure(constraints)
-            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-        } else {
-            // Mishka `sidebarStartInset()` 的等价实现（**注意方向**）：
-            //
-            //   `constraints.offset(horizontal = -insetPx)` 是**收窄**可用宽度
-            //   （offset 会把 horizontal 加到 min/max 上，负数即减小），
-            //   等价于这里的 `maxWidth = W - insetPx`。
-            //
-            //   然后 `layout(placeable.width + insetPx, ...)` 把容器宽度补回 W，
-            //   再 `place(insetPx, 0)` 把内容推到 Rail 右侧 —— 容器仍是全宽，
-            //   所以不会溢出父级、不会被裁切。
-            //
-            // 曾经写反成「加宽测量 + 右移但容器不补」，结果内容右侧溢出 W
-            // 被父级裁掉，表现为用户截图里的「摄像头区域被裁切」。
-            //
-            // `Constraints.offset()` 是 androidx 内部 API，用公开的 `copy()` 表达同一语义。
-            val narrowed = constraints.copy(
-                minWidth = (constraints.minWidth - insetPx).coerceAtLeast(0),
-                maxWidth = (constraints.maxWidth - insetPx).coerceAtLeast(0),
-            )
-            val placeable = measurable.measure(narrowed)
-            layout(placeable.width + insetPx, placeable.height) {
-                placeable.place(insetPx, 0)
-            }
-        }
-    }
+    // 宽屏时 cutoutInsets 已在调用处用 `.only(WindowInsetsSides.End)` 收窄过
+    return this.windowInsetsPadding(cutoutInsets)
 }
 
 /**
@@ -378,6 +326,24 @@ private fun MainShellContent(
         )
     }
 
+    // 宽屏 Rail 的让位宽度，下发给各页面（页面内部用 `Modifier.sidebarStartInset()` 消费）。
+    //
+    // 关键：这里传的是 **lambda** 而不是当次读到的 Dp ——
+    // `railState.progress` 每帧都在变，若在这里直接读值，morph 期间
+    // MainShellContent 会逐帧重组（连带 4 个 Tab 页）。包成 lambda 后，
+    // 真正的读取发生在页面内部的 layout 阶段，只重新测量滚动容器。
+    val sidebarStartInset: () -> Dp = remember(railState) {
+        if (railState != null) {
+            {
+                (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) *
+                    railState.progress.coerceIn(0f, 1f)
+            }
+        } else {
+            { 0.dp }
+        }
+    }
+
+    CompositionLocalProvider(LocalSidebarStartInset provides sidebarStartInset) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         // 透明容器：背景由 pager 所在的 Box 绘制（同时作为玻璃采样源）
@@ -429,13 +395,16 @@ private fun MainShellContent(
         ) {
             HorizontalPager(
                 state = pagerState,
-                // 横屏缺口 + 宽屏 Rail：内容整体右移并收窄，两个让位都在 reserveRailSpace 里。
-                // 进度在 layout 阶段读取（见 reserveRailSpace），morph 期间页面不重组；
-                // 窄屏时 railState 为 null，只保留缺口让位（竖屏时该值为 0，等于空操作）。
                 // 缺口让位在**这一层统一做一次并消费掉**，四个一级页内部不要再调
-                // `Modifier.horizontalCutoutPadding()`，否则会叠加第二遍。
-                // **必须排在 fillMaxSize 之前**：fillMaxSize 会把约束固定成
-                // minX=maxX=maxWidth，那样这里的约束收窄就不生效了。
+                // `horizontalCutoutPadding()` 的缺口部分，否则会叠加第二遍。
+                //
+                // **Rail 让位不在这里做**：`GlassNavigationRail` 是悬浮覆盖层
+                // （Mishka 同款），内容保持全宽垫在它下面，让位由各页面内部的
+                // `sidebarStartInset()` 完成 —— 那里能读到 morph 动画的实时 progress，
+                // 而放在这里会让 pager 在 morph 期间逐帧重新布局整个页面树。
+                //
+                // 顺序：`reserveRailSpace` 必须在 `fillMaxSize` 之前 ——
+                // Modifier 链是 `A(B(content))`，左边的先拿到父级约束。
                 modifier = Modifier
                     .reserveRailSpace(railState, cutoutInsets)
                     .fillMaxSize(),
@@ -511,5 +480,6 @@ private fun MainShellContent(
                 state = railState,
             )
         }
+    }
     }
 }
