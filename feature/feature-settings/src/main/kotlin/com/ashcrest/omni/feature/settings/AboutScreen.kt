@@ -244,10 +244,6 @@ private fun AboutContent(
     val density = LocalDensity.current
     var logoHeightPx by remember { mutableIntStateOf(0) }
     val topInset = innerPadding.calculateTopPadding()
-    // 位移基准换算成 px 后缓存在组合期：logo 的 translationY 在绘制阶段按滚动进度计算，
-    // 每帧只失效绘制、不触发重组（与 Miuix / Mishka 的「读点下沉到绘制阶段」约定一致）
-    val topInsetPx = with(density) { topInset.roundToPx() }
-    val logoGapPx = with(density) { LogoListGap.roundToPx() }
     // 启动器图标：`getApplicationIcon` 走 PackageManager，返回的是系统处理过的自适应图标
     // （含背景层与系统遮罩），比直接画 `ic_launcher_foreground` 更接近桌面观感。
     // 图标资源在 :app 模块，feature 模块编译期拿不到它的 R，只能运行时取。
@@ -296,86 +292,100 @@ private fun AboutContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                // onSizeChanged 必须在 padding **之外**：它量到的是「含顶部留白」的
-                // 整块 logo 高度，占位项直接用它减掉 contentPadding 里的 topInset 即可。
+                // **测量与位移必须分开**：
+                // `onSizeChanged` 要量的是「静止时的整块 logo 高度」，
+                // 所以它必须挂在**没有 graphicsLayer 位移**的这一层上。
+                // 若把 onSizeChanged 和 translationY 挂在同一个 modifier 上，
+                // 位移会改变后续测量的基准，spacer 高度与位移量互相污染 ——
+                // 表现为 spacer 偏小、卡片压到 logo 上（GlassCard 半透明会透出 logo）。
                 .onSizeChanged { logoHeightPx = it.height }
-                // 位移在绘制阶段算：进度每帧都变，读点落在这里不会触发重组。
-                // 位移量取「占位项高度 × 进度」——占位项正是列表用来让出 logo 的那段距离，
-                // 所以 logo 与列表内容**同速**上移（不是钉住只淡出），走完即完全离场。
-                .graphicsLayer {
-                    translationY = -(logoHeightPx - topInsetPx + logoGapPx) *
-                        scrollProgressProvider() * LogoScrollFactor
-                }
-                .padding(top = topInset + 52.dp),
+                .padding(top = topInset + LogoTopGap),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(AppIconSize)
-                    .graphicsLayer {
-                        val progress = ((scrollProgressProvider() - 0.35f) / 0.15f).coerceIn(0f, 1f)
-                        alpha = 1f - progress
-                        scaleX = 1f - progress * 0.05f
-                        scaleY = 1f - progress * 0.05f
-                    }
-                    .squircleSurface(Color.White, cornerRadius = AppIconCornerRadius),
-            ) {
-                // 真正的启动器图标：`getApplicationIcon` 会返回系统处理好的自适应图标
-                // （含背景层与系统遮罩），比单独画 `ic_launcher_foreground` 更接近桌面观感。
-                // 图标资源在 :app 模块，feature 模块编译期看不到它的 R，只能运行时取。
-                if (appIcon != null) {
-                    Image(
-                        bitmap = appIcon,
-                        contentDescription = "Omni 图标",
-                        modifier = Modifier.size(AppIconSize),
-                    )
-                }
-            }
-
-            Text(
-                modifier = Modifier
-                    .padding(top = 12.dp, bottom = 5.dp)
-                    .graphicsLayer {
-                        val progress = ((scrollProgressProvider() - 0.20f) / 0.15f).coerceIn(0f, 1f)
-                        alpha = 1f - progress
-                        scaleX = 1f - progress * 0.05f
-                        scaleY = 1f - progress * 0.05f
-                    }
-                    .then(
-                        if (shaderSupported) {
-                            Modifier.textureBlur(
-                                backdrop = logoBackdrop,
-                                shape = RoundedCornerShape(16.dp),
-                                blurRadius = 100f,
-                                colors = BlurDefaults.blurColors(blendColors = logoBlend),
-                                contentBlendMode = BlendMode.DstIn,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ),
-                text = "Omni",
-                color = MiuixTheme.colorScheme.onBackground,
-                fontWeight = FontWeight.Bold,
-                fontSize = 35.sp,
-            )
-
-            Text(
+            // 内层才做位移：位移只影响绘制位置，不影响上面那层的测量结果
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    // 位移在绘制阶段算：进度每帧都变，读点落在这里不会触发重组。
+                    // 位移量取「占位项高度 × 进度」——占位项正是列表用来让出 logo 的那段距离，
+                    // 所以 logo 与列表内容**同速**上移（不是钉住只淡出），走完即完全离场。
                     .graphicsLayer {
-                        val progress = ((scrollProgressProvider() - 0.05f) / 0.15f).coerceIn(0f, 1f)
-                        alpha = 1f - progress
-                        scaleX = 1f - progress * 0.05f
-                        scaleY = 1f - progress * 0.05f
+                        // 位移量 = 占位高度（logo 整块 + 列表间距）× 进度，
+                        // 与 spacer 的口径完全一致，所以 logo 与列表严格同速上移
+                        translationY = -(logoHeightPx.toFloat() +
+                            with(density) { LogoListGap.toPx() }) *
+                            scrollProgressProvider() * LogoScrollFactor
                     },
-                text = "v$versionName ($versionCode)",
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-            )
-        }
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(AppIconSize)
+                        .graphicsLayer {
+                            val progress = ((scrollProgressProvider() - 0.35f) / 0.15f).coerceIn(0f, 1f)
+                            alpha = 1f - progress
+                            scaleX = 1f - progress * 0.05f
+                            scaleY = 1f - progress * 0.05f
+                        }
+                        .squircleSurface(Color.White, cornerRadius = AppIconCornerRadius),
+                ) {
+                    // 真正的启动器图标：`getApplicationIcon` 会返回系统处理好的自适应图标
+                    // （含背景层与系统遮罩），比单独画 `ic_launcher_foreground` 更接近桌面观感。
+                    // 图标资源在 :app 模块，feature 模块编译期看不到它的 R，只能运行时取。
+                    if (appIcon != null) {
+                        Image(
+                            bitmap = appIcon,
+                            contentDescription = "Omni 图标",
+                            modifier = Modifier.size(AppIconSize),
+                        )
+                    }
+                }
+
+                Text(
+                    modifier = Modifier
+                        .padding(top = 12.dp, bottom = 5.dp)
+                        .graphicsLayer {
+                            val progress = ((scrollProgressProvider() - 0.20f) / 0.15f).coerceIn(0f, 1f)
+                            alpha = 1f - progress
+                            scaleX = 1f - progress * 0.05f
+                            scaleY = 1f - progress * 0.05f
+                        }
+                        .then(
+                            if (shaderSupported) {
+                                Modifier.textureBlur(
+                                    backdrop = logoBackdrop,
+                                    shape = RoundedCornerShape(16.dp),
+                                    blurRadius = 100f,
+                                    colors = BlurDefaults.blurColors(blendColors = logoBlend),
+                                    contentBlendMode = BlendMode.DstIn,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    text = "Omni",
+                    color = MiuixTheme.colorScheme.onBackground,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 35.sp,
+                )
+
+                Text(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val progress = ((scrollProgressProvider() - 0.05f) / 0.15f).coerceIn(0f, 1f)
+                            alpha = 1f - progress
+                            scaleX = 1f - progress * 0.05f
+                            scaleY = 1f - progress * 0.05f
+                        },
+                    text = "v$versionName ($versionCode)",
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+                }
+            }
 
         // 列表层：盖在 logo 之上，第一项是与 logo 等高的透明占位
         LazyColumn(
@@ -391,7 +401,12 @@ private fun AboutContent(
             contentPadding = PaddingValues(top = topInset),
         ) {
             item(key = LogoSpacerKey) {
-                val spacerHeight = with(density) { logoHeightPx.toDp() } - topInset + LogoListGap
+                // 占位高度 = logo 整块高度（含顶部留白，由 onSizeChanged 量得）+ 列表与 logo 的间距。
+                //
+                // **不要再减 topInset**：`logoHeightPx` 已经是「含 padding(top = topInset + LogoTopGap)」
+                // 的完整高度，而 LazyColumn 自己的 contentPadding.top 也是 topInset，
+                // 两者相减会把占位压短一个 inset 的量 —— 卡片就会压到 logo 上。
+                val spacerHeight = with(density) { logoHeightPx.toDp() } + LogoListGap
                 Spacer(Modifier.height(spacerHeight.coerceAtLeast(0.dp)))
             }
 
@@ -573,6 +588,13 @@ private val LogoSpacerKey = "logoSpacer"
 
 /** logo 与第一张卡片之间的呼吸空间。 */
 private val LogoListGap = 40.dp
+
+/**
+ * logo 区顶部留白（在系统栏 inset 之上额外加的距离）。
+ *
+ * 与 Mishka 的 + 52.dp 对齐，让图标不贴着顶栏下沿。
+ */
+private val LogoTopGap = 52.dp
 
 /**
  * logo 上移速度相对列表滚动的倍率。
