@@ -38,6 +38,7 @@ import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
 import com.ashcrest.omni.core.ui.component.topBarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
@@ -180,6 +181,8 @@ private fun SettingsPageContent(
                 // Rail 展开时整个顶栏内容右移，避开面板；收起时标题避开居中胶囊
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
+                // 收起侧栏后标题淡出（Mishka 同款）：此时整条内容横贯屏幕，标题多余
+                titleAlpha = LocalTopAppBarTitleAlpha.current,
                 // 悬浮玻璃按钮：**滚动后才出现**。
                 //
                 // 语义见 `rememberIsContentScrolled`：Mishka 的 `contentOffset < -1f` /

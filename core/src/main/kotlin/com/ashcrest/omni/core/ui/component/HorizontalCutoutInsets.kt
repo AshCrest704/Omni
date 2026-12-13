@@ -65,6 +65,23 @@ fun rememberHorizontalCutoutInsets(): WindowInsets {
 val LocalTopBarStartInset = compositionLocalOf<() -> Dp> { { 0.dp } }
 
 /**
+ * 顶栏标题容器的透明度（0..1），由宽屏侧边栏的 morph 进度驱动。
+ *
+ * ## 为什么需要它（Mishka 的 `LocalTopAppBarTitleAlpha` 同款）
+ *
+ * - Rail **展开**（progress = 1）→ 标题不透明。此时面板在左侧、标题已通过
+ *   [LocalTopBarStartInset] 右移到面板右侧，两者并排显示，标题起到页名提示作用。
+ * - Rail **收起**（progress = 0）→ 标题**透明**。收起后只剩一颗居中胶囊，
+ *   页面内容整条横贯屏幕，此时再在左上角（或居中）显示标题会显得多余，
+ *   且与胶囊、右上角操作按钮挤在一起（用户反馈的「折叠后左上角还有标题」）。
+ *
+ * 窄屏没有 Rail，恒为 1（始终显示）。
+ *
+ * 传 lambda 让读取发生在 draw 阶段 —— morph 期间顶栏不重组。
+ */
+val LocalTopAppBarTitleAlpha = compositionLocalOf<() -> Float> { { 1f } }
+
+/**
  * 宽屏 Rail **收起态**下，居中胶囊的起始 x 坐标（窗口坐标）。
  *
  * ## 为什么需要它

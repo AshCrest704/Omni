@@ -34,6 +34,7 @@ import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
 import com.ashcrest.omni.core.ui.component.LocalSidebarStartInset
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
 import com.ashcrest.omni.core.ui.component.LocalTopBarStartInset
 import com.ashcrest.omni.core.ui.component.rememberHorizontalCutoutInsets
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
@@ -388,10 +389,26 @@ private fun MainShellContent(
         Dp.Unspecified
     }
 
+    // 标题透明度：**等于 Rail 的 morph 进度**（Mishka `LocalTopAppBarTitleAlpha` 同款）。
+    //
+    // Rail 展开时标题可见（已右移到面板右侧，作为页名提示）；
+    // Rail 收起后标题淡出 —— 此时整条内容横贯屏幕，左上角再挂一个标题
+    // 既多余又与居中胶囊、右上角按钮挤在一起（用户截图的「折叠后左上角还有标题」）。
+    //
+    // 传 lambda：读取推迟到 draw 阶段，morph 期间顶栏不重组。
+    val topAppBarTitleAlpha: () -> Float = remember(railState) {
+        if (railState != null) {
+            { railState.progress.coerceIn(0f, 1f) }
+        } else {
+            { 1f }
+        }
+    }
+
     CompositionLocalProvider(
         LocalSidebarStartInset provides sidebarStartInset,
         LocalTopBarStartInset provides topBarStartInset,
         LocalTopAppBarCenterObstructionStart provides centerObstructionStart,
+        LocalTopAppBarTitleAlpha provides topAppBarTitleAlpha,
     ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
