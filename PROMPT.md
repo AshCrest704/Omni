@@ -11,6 +11,7 @@
 | v2.0 | 2026-12-12 | 全面转向 Miuix Glass：所有顶栏改 `GlassTopAppBar`、功能按钮改 `GlassIconButton`、下载页改 `GlassSegmentedTabRow`、设置下拉改 `GlassDropdownPopup`；新增 iOS 液态玻璃底栏；主题默认关闭 Monet 并加配图选择；转换页按源类型过滤目标格式；抖音新增 WebView 注入兜底。148 个单元测试全绿 |
 | v2.1 | 2026-12-13 | Miuix 升级 rc06；顶栏开启渐进模糊；悬浮玻璃按钮常驻；底栏图标加大加粗；主题页拆分「界面/导航」、跟随系统也有配图选中框、加纯黑背景、Monet 扩展项带动画；下载页切换加过渡动画；清晰度改下拉；下拉补触感；并发加「无限制」、分片加 16，智能模式改为按网络与文件大小动态决策；下载与转换统一落到 `Omni/` 下 |
 | v2.2 | 2026-12-13 | 修复 Monet 配色未下发给 Glass（双层 MiuixTheme）；修复预测性返回开关（HiddenApiBypass + manifest 去静态声明）；新增 TopLayer 解决浮层被底栏遮挡；宽屏适配 GlassNavigationRail；小窗渐进模糊裁切规避；悬浮按钮改回「滚动才浮起」；路径展示去掉前导 `/` |
+| v2.3 | 2026-12-13 | 横屏 `displayCutout` inset；悬浮控件粘滞触发（修复 `overscrollOffset` 恒为 0 的真根因）；小窗渐进模糊恢复（上轮为误判）；关于页重构为 OS3 Foreground Blur 并合并开源许可；设备型号与代号识别；下载页 Tab 改弹簧切页；下载路径改 `Omni/OmniDownload`。220 个单测全绿 |
 
 ### 验收状态（实测，v2.0）
 
@@ -298,18 +299,18 @@ CDN 在签名过期或风控时**不返回错误码**，而是返回 200 + 一�
 
 | 产物 | `RELATIVE_PATH` | 实际落点 | UI 展示 |
 |---|---|---|---|
-| 下载 | `Omni/Download` | `/storage/emulated/0/Omni/Download/` | `/Omni/Download` |
-| 转换 | `Omni/格式转换` | `/storage/emulated/0/Omni/格式转换/` | `/Omni/格式转换` |
+| 下载 | `Omni/OmniDownload` | `/storage/emulated/0/Omni/OmniDownload/` | `Omni/OmniDownload` |
+| 转换 | `Omni/格式转换` | `/storage/emulated/0/Omni/格式转换/` | `Omni/格式转换` |
 
 关键点：`RELATIVE_PATH` 相对**存储卷根**，不是相对集合默认目录。
-所以写 `Omni/Download` 就落到 `/storage/emulated/0/Omni/Download/`，
-**不需要**加 `Download/` 前缀（加了会变成 `Download/Omni/Download`）。
+所以写 `Omni/OmniDownload` 就落到 `/storage/emulated/0/Omni/OmniDownload/`，
+**不需要**加 `Download/` 前缀（加了会变成 `Download/Omni/OmniDownload`）。
 
 展示时统一用 `OmniPaths.displayPath()` 折叠掉 `/storage/emulated/0/` 前缀 ——
 这个前缀恒长 19 字符，对用户没有信息量。
 
 自定义目录走 SAF，`treeUriToDisplayPath()` 把
-`primary:Omni/Download` 解析成 `/Omni/Download`。
+`primary:Omni/OmniDownload` 解析成 `Omni/OmniDownload`（展示时去掉前导 `/`）。
 
 两条路都保留 ROM 兼容回退：主路径 insert 被 MediaProvider 拒绝时
 自动降级到 `Download/Omni/...`，保证不因一次 insert 失败丢掉产物。
@@ -633,16 +634,57 @@ MainShell
 `GlassHeaderContext.floating` + `materialProgress` 的驱动：
 为 false 时 `keepMaterial = false`，按钮降级为实色填充。
 
-判定（Mishka `AdaptiveTopAppBar` 同款）：
-```kotlin
-val topBarState = scrollBehavior.state
-val isContentScrolled = topBarState.contentOffset < -1f || topBarState.overscrollOffset != 0f
-```
-- `contentOffset < -1f` → 列表已向上滚过（第一项被顶出视口）
-- `overscrollOffset != 0` → 正在过滚（**内容不足一屏时唯一能触发的路径**）
+**这里踩过一个真坑**：Miuix 的 `TopAppBarState.overscrollOffset` 只是普通字段，
+**不会自动写** —— `overScrollVertical()` 的 `onOffsetChanged` 默认是 `null`。
+所以只写 `.overScrollVertical()` 时 `overscrollOffset` **恒为 0f**，
+任何基于它的判定都失效（这解释了「长列表能触发、短页面不能」的现象：
+只有 `contentOffset` 路径在起作用）。
+
+正确做法：`core/ui/.../TopBarFloating.kt` 提供
+`Modifier.overScrollVertical(scrollBehavior)`，把过滚位移回写进 `state.overscrollOffset`。
+
+判定与粘滞（`rememberIsContentScrolled`）：
+- 阈值对齐 Mishka：`contentOffset < -1f`、`overscrollOffset < -1f`
+  （负值才是向上过滚；用 `!= 0f` 会把下拉也算进去）
+- **粘滞**：过滚向上 → `sticky = true`；过滚向下（> 1f，用户往回拉）→ 复位；
+  只有「长列表确实滚过」时才在回到顶部时复位。短页面 `contentOffset` 从没到过 `-1f`，
+  这条不触发 → 上滑一次就稳定浮起
+- 性能：`snapshotFlow` + `distinctUntilChanged` 后**只在布尔翻转时**写一次
+  `mutableStateOf`，一次手势最多重组 2 次
 
 **不能**用 `listState.canScrollBackward`（内容不足一屏时恒为 false），
 也**不能**恒传 `true`（那会让按钮静止时也带玻璃底，像「常驻悬浮」）。
+
+### 7.9.1 横屏挖孔 inset
+
+**根因**：Miuix `Scaffold` 的 `contentWindowInsets` 本来就包含
+`systemBars ∪ displayCutout`，且已 exclude 掉祖先消费过的部分；
+但页面只取 `calculateTopPadding()` / `calculateBottomPadding()`，
+把 `start` / `end` 直接丢掉了 → 横屏时内容压到挖孔下。
+
+**修法**：`core/ui/.../HorizontalCutoutInsets.kt` 提供
+`rememberHorizontalCutoutInsets()` = `displayCutout ∪ navigationBars` 的
+`.only(Horizontal)`（对齐 Mishka `LiquidGlassNavigationBar` 396~398 行）。
+
+- 不判横屏、不写死 dp —— 竖屏时左右分量恒为 0，天然空操作
+- 用 `contentPadding` 的 `calculateStartPadding(layoutDirection)` 而非 modifier padding：
+  底色仍铺满全宽，缺口下不留白条
+- 宽屏 Rail 时 `reserveRailSpace` 先做缺口让位、再按 `progress` 收窄，顺序固定；
+  **Rail 本身不用再加**（它内部 `defaultWindowInsetsPadding` 已做，重复加会双倍）
+
+### 7.9.2 小窗渐进模糊（上一轮的误判已纠正）
+
+v2.2 曾判断「`GlassTopAppBar` 的 `coveredHeight` 用 systemBars + 常量，
+窗口变矮时 band 裁剪轮廓脱钩」，并因此在多窗口下关闭了 `progressiveBlur`。**这是错的。**
+
+复核 rc06 源码：本项目所有页面都走 `expandable = true` + 传 `scrollBehavior` 的分支，
+该分支的 `coveredHeight = height + heightOffsetLimit - heightOffset`，
+**跟随顶栏自身高度**，与窗口高度无关（只有 else 分支才用 `topInsets`，且仍以 `height` 为下界）。
+真正裁 band 的 `layoutLayerBlock`（`clip = true`）与 `SharpBandOverlay` 的 `clipRect`
+都严格等于 band 自身矩形，不会越界。
+
+所以 v2.3 **删掉了多窗口门控**，普通分屏/小窗恢复渐进模糊。
+仅保留 `screenHeightDp < 200` 的极端小窗兜底（普通分屏 ≥340dp 不命中）。
 
 ### 7.10 宽屏：GlassNavigationRail
 
