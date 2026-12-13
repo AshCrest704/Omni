@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -80,6 +82,18 @@ class BottomBarStyleViewModel @Inject constructor(
 private val WideScreenMinWidthDp = 600
 
 /**
+ * 悬浮底栏的左右留白。
+ *
+ * 这个值直接决定底栏「看起来有多短」：底栏容器本身是 `fillMaxWidth()`，
+ * 靠外层 padding 收窄。24dp 时几乎贴满屏幕两侧，观感偏实心长条；
+ * 48dp 让两侧露出更多背景，悬浮感更明显（对齐 HyperOS 胶囊底栏的比例）。
+ *
+ * 只影响外层容器宽度，**不缩小单个导航项的触摸目标** ——
+ * `GlassNavigationBar` 内部按可用宽度均分，每项仍有 60dp+ 的可点区域。
+ */
+private val BottomBarHorizontalInset = 48.dp
+
+/**
  * 为侧边导航栏 + 横屏缺口让出起始边的空间。
  *
  * ## 为什么用自定义 `layout` 而不是 `padding(start = animatedDp)`
@@ -115,17 +129,44 @@ private fun Modifier.reserveRailSpace(
     // 缺口让位：`windowInsetsPadding` 只影响左右（Horizontal 侧），竖屏时恒为 0
     val withCutoutSpace = this.windowInsetsPadding(cutoutInsets)
     if (railState == null) return withCutoutSpace
-    // 宽屏：**不再收窄/右移内容**。
+    // 宽屏：内容**整体右移**让出 Rail，但**不收窄**。
     //
-    // 早期实现把内容按 `railState.progress` 收窄并右移，意图是「让内容避开 Rail」。
-    // 但 GlassNavigationRail 是**悬浮覆盖层**（Mishka 同款），它的玻璃需要采样下方内容；
-    // 内容一旦让开，Rail 底下就只剩纯 surface —— 表现为左侧一条与页面断开的色带，
-    // 观感上像「侧栏范围内的内容被裁掉了」（用户实机反馈的正是这个）。
+    // 三种做法的取舍（前两种都试过，都不对）：
     //
-    // 正确做法：内容保持**全宽垫在下面**，Rail 浮在上面透出它。
-    // 页面内部的列表通过 `LocalMainContentStartInset` 自行留出左内边距，
-    // 保证**文字不被 Rail 压住**，同时底色与滚动内容仍铺满整个宽度。
-    return withCutoutSpace
+    // A. 内容收窄 + 右移（最早）：Rail 底下只剩纯 surface，左侧出现与页面断开的色带，
+    //    看起来像「侧栏范围内的内容被裁掉了」。
+    // B. 完全不动（上一版）：底色能透到 Rail 下面了，但**文字被 Rail 压住**
+    //    （用户反馈「侧边栏会挡住内容」）。
+    // C. 当前做法（Mishka `sidebarStartInset()` 同款）：
+    //    先用 `constraints.offset(horizontal = -insetPx)` 让子节点按**更宽的约束**测量
+    //    （等价于「假装左边没有 Rail」），再 `place(insetPx, 0)` 整体右移。
+    //    这样内容保持**原有宽度**（不会被压窄、不会溢出裁切），
+    //    只是整体挪到 Rail 右侧；而 Rail 底下的区域由外层背景 Box 的 surface 填充。
+    //
+    // 用绝对 `place` 而不是 `placeRelative`：Miuix 的 Rail 用绝对偏移把面板固定在
+    // 物理左边（RTL 下也不换边），内容要让出的同样是物理左边。
+    return withCutoutSpace.layout { measurable, constraints ->
+        val insetPx = (
+            (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) *
+                railState.progress.coerceIn(0f, 1f)
+            ).roundToPx().coerceIn(0, constraints.maxWidth)
+        if (insetPx == 0) {
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        } else {
+            // 关键：把子节点的可用宽度放宽 insetPx（等价于 Mishka 的 `constraints.offset(-insetPx)`），
+            // 让它按「左边没有 Rail」的宽度布局，而不是被压窄。
+            // `Constraints.offset()` 是 androidx 内部 API，这里用公开的 `copy()` 表达同一语义。
+            val widened = constraints.copy(
+                minWidth = (constraints.minWidth - insetPx).coerceAtLeast(0),
+                maxWidth = (constraints.maxWidth + insetPx),
+            )
+            val placeable = measurable.measure(widened)
+            layout(placeable.width, placeable.height) {
+                placeable.place(insetPx, 0)
+            }
+        }
+    }
 }
 
 /**
@@ -169,6 +210,8 @@ fun MainShell(
     onOpenDefaultContent: () -> Unit,
     onOpenConvertSettings: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
+    /** 打开下载任务中心（`Route.Downloads` 二级页）。 */
+    onOpenDownloads: () -> Unit,
 ) {
     // ------------------------------------------------------------------ TopLayer 宿主
     //
@@ -210,6 +253,7 @@ fun MainShell(
             onOpenDefaultContent = onOpenDefaultContent,
             onOpenConvertSettings = onOpenConvertSettings,
             onOpenBackgroundSettings = onOpenBackgroundSettings,
+            onOpenDownloads = onOpenDownloads,
         )
     }
 }
@@ -228,6 +272,7 @@ private fun MainShellContent(
     onOpenDefaultContent: () -> Unit,
     onOpenConvertSettings: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
+    onOpenDownloads: () -> Unit,
 ) {
     val destinations = remember { Destination.entries.toList() }
     val pagerState = rememberPagerState(pageCount = { destinations.size })
@@ -259,7 +304,18 @@ private fun MainShellContent(
 
     // 横屏缺口 / 侧边导航栏：pager 外层统一避让一次（见 reserveRailSpace）。
     // 在这里取而不是在 modifier 里取，是因为 `WindowInsets.displayCutout` 是 @Composable 取值。
-    val cutoutInsets = rememberHorizontalCutoutInsets()
+    //
+    // **宽屏有 Rail 时只取「起始边」**（Mishka `LocalHorizontalCutoutSides` 同款）：
+    // Rail 展开后本身就站在起始边并占据 262dp，若这里再按 `Horizontal`（两侧都让）
+    // 让一次，起始边会被「Rail 宽度 + 缺口」叠加推两次 —— 内容被挤到很窄后溢出裁切，
+    // 表现为用户反馈的「摄像头区域被裁掉」。
+    // 起始边交给 Rail 处理（它内部 `defaultWindowInsetsPadding` 已让缺口），
+    // 这里只补**末端**（另一侧的挖孔 / 侧边导航栏）。
+    val cutoutInsets = if (railState != null) {
+        rememberHorizontalCutoutInsets().only(WindowInsetsSides.End)
+    } else {
+        rememberHorizontalCutoutInsets()
+    }
 
     // 手势滑动后同步选中项已由 `rememberTabPagerState` 内部订阅，无需在这里重复 LaunchedEffect。
     //
@@ -290,14 +346,8 @@ private fun MainShellContent(
                 label = Destination.HOME.label,
                 contentDescription = Destination.HOME.label,
             ),
-            GlassNavigationItem(
-                icon = MiuixIcons.Symbol.FileDownloads.toImageVector(
-                    weight = SymbolWeights.Regular,
-                    defaultSize = 28.dp,
-                ),
-                label = Destination.DOWNLOADS.label,
-                contentDescription = Destination.DOWNLOADS.label,
-            ),
+            // 下载**不再是一级页**：媒体页右上角已有下载入口，底栏再放一个属于重复。
+            // 它现在是 `Route.Downloads` 二级页，从媒体页图标或主页图标按钮进入。
             GlassNavigationItem(
                 icon = MiuixIcons.Symbol.HtmlViewer.toImageVector(
                     weight = SymbolWeights.Regular,
@@ -334,9 +384,12 @@ private fun MainShellContent(
                             backdrop = if (blurEnabled) backdrop else null,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                // 左右各留 24dp：收窄容器让底栏更短、两侧留白更多。
-                                // 只收窄外层容器，不缩小单个导航项的触摸目标。
-                                .padding(horizontal = 24.dp),
+                                // 左右留白：把底栏收窄，两侧露出更多背景。
+                                // 24dp 时底栏几乎贴满，观感偏「实心长条」；加宽到 48dp 后
+                                // 悬浮感明显，也符合 HyperOS 胶囊底栏的留白比例。
+                                // 只收窄外层容器，不缩小单个导航项的触摸目标
+                                // （`GlassNavigationBar` 内部按可用宽度均分，项仍够大）。
+                                .padding(horizontal = BottomBarHorizontalInset),
                         )
 
                         BottomBarStyle.IOS -> IosLiquidGlassNavigationBar(
@@ -380,20 +433,13 @@ private fun MainShellContent(
                 // 子列表的纵向 overscroll / 下拉刷新不受影响
                 overscrollEffect = null,
             ) { page ->
-                // 页面内容的内边距：
-                // - bottom：避让悬浮底栏（滚动内边距，不是 modifier padding，
-                //   否则内容永远滚不到底栏下方）
-                // - start：宽屏时避让悬浮的 Rail。**只给文字让位，不给底色让位** ——
-                //   `contentPadding` 是滚动内边距，列表底色仍铺满全宽，
-                //   所以 Rail 底下能透出自己的内容，不会出现断开的色带。
-                val railStartInset = if (railState != null) {
-                    (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) *
-                        railState.progress.coerceIn(0f, 1f)
-                } else {
-                    0.dp
-                }
+                // 页面内容的内边距：只避让悬浮底栏。
+                //
+                // **不要再在这里加 `start = 侧栏宽度`**：让位已经由 pager 外层的
+                // `reserveRailSpace` 统一完成（整体右移，不收窄）。若这里再加一次，
+                // 内容会被推两次 —— 左侧留白变成两倍宽，右侧内容被挤出可视区并裁切，
+                // 这正是「摄像头区域被裁掉」的成因（双重让位）。
                 val bottomPadding = PaddingValues(
-                    start = railStartInset,
                     bottom = scaffoldPadding.calculateBottomPadding(),
                 )
 
@@ -401,12 +447,8 @@ private fun MainShellContent(
                     Destination.HOME -> HomeScreen(
                         contentPadding = bottomPadding,
                         blurEnabled = blurEnabled,
-                        onNavigateToDownloads = { tabState.animateToPage(Destination.DOWNLOADS.ordinal) },
-                    )
-
-                    Destination.DOWNLOADS -> DownloadScreen(
-                        contentPadding = bottomPadding,
-                        blurEnabled = blurEnabled,
+                        // 下载页已降级为二级页（`Route.Downloads`），由 NavDisplay 压栈打开
+                        onNavigateToDownloads = onOpenDownloads,
                     )
 
                     Destination.CONVERT -> ConvertScreen(

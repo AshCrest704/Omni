@@ -58,6 +58,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
@@ -113,7 +114,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  */
 @Composable
 fun DownloadScreen(
-    contentPadding: PaddingValues,
+    onBack: () -> Unit,
     blurEnabled: Boolean,
     viewModel: DownloadViewModel = hiltViewModel(),
 ) {
@@ -172,6 +173,19 @@ fun DownloadScreen(
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
                 // 判定来自 rememberIsContentScrolled。
                 isContentScrolled = isContentScrolled,
+                navigationIcon = {
+                    // 二级页返回：下载页原本是一级 Tab（不需要返回键），
+                    // 改为从媒体页进入的二级页后必须有返回入口。
+                    GlassIconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = remember {
+                                MiuixIcons.Symbol.ChevronBackward.toImageVector(defaultSize = 28.dp)
+                            },
+                            contentDescription = "返回",
+                            tint = MiuixTheme.colorScheme.onSurface,
+                        )
+                    }
+                },
                 actions = {
                     // 右上角：悬浮圆形玻璃按钮 → 清理已结束任务（不再显示文字）
                     GlassIconButton(onClick = viewModel::clearFinished) {
@@ -237,7 +251,9 @@ fun DownloadScreen(
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
                     contentPadding = PaddingValues(
                         top = innerPadding.calculateTopPadding(),
-                        bottom = contentPadding.calculateBottomPadding(),
+                        // 二级页没有悬浮底栏，底部直接用 Scaffold 给的 inset
+                        // （一级页时代这里接的是 MainShell 传进来的 contentPadding）。
+                        bottom = innerPadding.calculateBottomPadding(),
                         // 横屏缺口 / 侧边导航栏：Scaffold 的 contentWindowInsets 已包含
                         // displayCutout 并 exclude 掉祖先消费过的部分，start/end 直接用即可。
                         // 之前只取 top/bottom，横屏时内容会压到挖孔下。

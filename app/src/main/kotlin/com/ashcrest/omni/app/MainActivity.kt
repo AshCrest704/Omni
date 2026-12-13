@@ -29,6 +29,7 @@ import com.ashcrest.omni.core.datastore.ThemeMode
 import com.ashcrest.omni.core.system.NotificationPermission
 import com.ashcrest.omni.core.ui.theme.OmniTheme
 import com.ashcrest.omni.core.ui.theme.OmniThemeMode
+import com.ashcrest.omni.feature.download.DownloadScreen
 import com.ashcrest.omni.feature.settings.AboutScreen
 import com.ashcrest.omni.feature.settings.BackgroundSettingsScreen
 import com.ashcrest.omni.feature.settings.ConvertSettingsScreen
@@ -381,6 +382,14 @@ private fun OmniRoot(
                 onOpenDefaultContent = { backStack.add(Route.DefaultContent) },
                 onOpenConvertSettings = { backStack.add(Route.ConvertSettings) },
                 onOpenBackgroundSettings = { backStack.add(Route.BackgroundSettings) },
+                onOpenDownloads = { backStack.add(Route.Downloads) },
+            )
+        }
+
+        entry<Route.Downloads>(swipeDismiss = secondarySwipe) {
+            DownloadScreen(
+                onBack = { backStack.removeLastOrNull() },
+                blurEnabled = blurEnabled,
             )
         }
 

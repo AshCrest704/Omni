@@ -43,6 +43,15 @@ sealed interface Route : NavKey {
     /** 后台与权限（二级页） */
     @Serializable
     data object BackgroundSettings : Route
+
+    /**
+     * 下载任务中心（二级页）。
+     *
+     * 曾经是一级页（底栏第三个 Tab）。改为二级页的原因：媒体页右上角已有下载入口，
+     * 底栏再放一个属于重复；去掉后底栏只剩 3 个 Tab，胶囊可以收得更短更精致。
+     */
+    @Serializable
+    data object Downloads : Route
 }
 
 /**
@@ -63,7 +72,6 @@ enum class Destination(
     val label: String,
 ) {
     HOME("媒体"),
-    DOWNLOADS("下载"),
     CONVERT("转换"),
     SETTINGS("设置"),
 }

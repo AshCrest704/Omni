@@ -71,6 +71,8 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
@@ -170,8 +172,6 @@ fun AboutScreen(
         }
     }
 
-    var licensesExpanded by remember { mutableStateOf(false) }
-
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         // 透明容器：底色由内容层的动态背景自己画，避免转场时遮住下层页面
@@ -221,8 +221,6 @@ fun AboutScreen(
             contentBackdrop = contentBackdrop,
             logoBackdrop = logoBackdrop,
             shaderSupported = shaderSupported,
-            licensesExpanded = licensesExpanded,
-            onToggleLicenses = { licensesExpanded = !licensesExpanded },
         )
     }
 }
@@ -238,8 +236,6 @@ private fun AboutContent(
     contentBackdrop: LayerBackdrop,
     logoBackdrop: LayerBackdrop,
     shaderSupported: Boolean,
-    licensesExpanded: Boolean,
-    onToggleLicenses: () -> Unit,
 ) {
     val isInDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val density = LocalDensity.current
@@ -380,9 +376,28 @@ private fun AboutContent(
                             scaleX = 1f - progress * 0.05f
                             scaleY = 1f - progress * 0.05f
                         },
-                    text = "全能媒体下载与转换",
+                    text = "全能媒体下载与文件转换",
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+
+                // 版本号：格式 `版本名（versionCode）`，例如 `1.0.0（32）`。
+                // 单独一行放在副标题下方 —— 版本信息不再单独占一张卡片
+                // （关于页只保留「项目」与「开放源代码许可」两组，避免信息碎片化）。
+                Text(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .graphicsLayer {
+                            val progress = ((scrollProgressProvider() - 0.05f) / 0.15f).coerceIn(0f, 1f)
+                            alpha = 1f - progress
+                            scaleX = 1f - progress * 0.05f
+                            scaleY = 1f - progress * 0.05f
+                        },
+                    text = "$versionName（$versionCode）",
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    fontSize = 12.sp,
                     textAlign = TextAlign.Center,
                 )
                 }
@@ -411,51 +426,18 @@ private fun AboutContent(
                 Spacer(Modifier.height(spacerHeight.coerceAtLeast(0.dp)))
             }
 
-            item(key = "licenses") {
-                GlassCard(
-                    modifier = Modifier
-                        .padding(horizontal = GroupGutter)
-                        .padding(top = GroupGutter),
-                ) {
-                    LicenseHeader(
-                        expanded = licensesExpanded,
-                        onClick = onToggleLicenses,
-                    )
-                    AnimatedVisibility(
-                        visible = licensesExpanded,
-                        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                    ) {
-                        Column(modifier = Modifier.padding(bottom = 8.dp)) {
-                            SectionLabel("第三方组件")
-                            RuntimeLibraries.forEach { LicenseLine(it) }
-                            SectionLabel("参考项目（非依赖）")
-                            ReferenceProjects.forEach { LicenseLine(it) }
-                            Text(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                                text = "各组件协议以上方标注为准，完整协议文本见对应项目的 LICENSE；" +
-                                    "FFmpegKit 自带的开源许可清单随 APK 一起分发（res/raw/license_*.txt），" +
-                                    "其中 FFmpeg 本体为 LGPL，本构建未启用 GPL 组件。",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            )
-                        }
-                    }
-                }
-            }
-
+            // 项目链接在前，许可在后（用户指定顺序）。
             item(key = "project_links") {
+                val uriHandler = LocalUriHandler.current
+                SmallTitle(text = "项目")
                 GlassCard(
                     modifier = Modifier
                         .padding(horizontal = GroupGutter)
-                        .padding(top = GroupGutter),
+                        .padding(bottom = GroupGutter),
                 ) {
-                    val uriHandler = LocalUriHandler.current
                     LinkRow(
                         title = "项目主页",
-                        summary = "github.com/AshCrest704/Omni",
+                        summary = OmniProjectUrl.removePrefix("https://"),
                         onClick = { uriHandler.openUri(OmniProjectUrl) },
                     )
                     LinkRow(
@@ -464,6 +446,60 @@ private fun AboutContent(
                         onClick = { uriHandler.openUri("$OmniProjectUrl/issues") },
                     )
                 }
+            }
+
+            // 开放源代码许可。
+            //
+            // 参照 Mishka 关于页的做法：**不做折叠展开**，直接一个
+            // `SmallTitle` + `GlassCard` + 每行一个可点击条目（名称 + 协议 + 链接）。
+            //
+            // 早期版本用了「折叠面板 + 分组标签 + 大段说明文字」，信息密度虽高但观感杂乱，
+            // 而且要点击两次才能看到内容。Miuix 的 `ArrowPreference` 本身就是为
+            // 「一行一个可跳转条目」设计的，直接用即可。
+            item(key = "licenses") {
+                val uriHandler = LocalUriHandler.current
+                SmallTitle(text = "开放源代码许可")
+                GlassCard(
+                    modifier = Modifier
+                        .padding(horizontal = GroupGutter)
+                        .padding(bottom = GroupGutter),
+                ) {
+                    RuntimeLibraries.forEach { item ->
+                        ArrowPreference(
+                            title = item.name,
+                            summary = "${item.license} · ${item.usage}",
+                            onClick = { uriHandler.openUri(item.url) },
+                        )
+                    }
+                }
+
+                // 参考项目单独一张卡：它们不是依赖，混在一起会让人误以为打进包里了。
+                SmallTitle(text = "参考项目")
+                GlassCard(
+                    modifier = Modifier
+                        .padding(horizontal = GroupGutter)
+                        .padding(bottom = GroupGutter),
+                ) {
+                    ReferenceProjects.forEach { item ->
+                        ArrowPreference(
+                            title = item.name,
+                            summary = "${item.license} · ${item.usage}",
+                            onClick = { uriHandler.openUri(item.url) },
+                        )
+                    }
+                }
+
+                Text(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = GroupGutter)
+                        .padding(bottom = GroupGutter),
+                    text = "各组件协议以对应项目仓库的 LICENSE 为准。" +
+                        "FFmpegKit 自带的开源许可全文随 APK 分发（res/raw/license_*.txt）；" +
+                        "本构建为 LGPL 变体，未启用 GPL 组件（不含 x264 / x265）。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
             }
 
             item(key = "disclaimer") {
@@ -522,29 +558,6 @@ private fun LinkRow(
     )
 }
 
-/** 「开放源代码许可」的展开入口：标题 + 说明 + 会翻转的箭头。 */
-@Composable
-private fun LicenseHeader(expanded: Boolean, onClick: () -> Unit) {
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (expanded) 90f else 0f,
-        animationSpec = tween(durationMillis = 200),
-    )
-    BasicComponent(
-        title = "开放源代码许可",
-        summary = if (expanded) "共 ${RuntimeLibraries.size} 个第三方组件" else "第三方组件与协议",
-        onClick = onClick,
-        onClickLabel = "展开或收起许可清单",
-        endActions = {
-            Icon(
-                imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(defaultSize = 20.dp),
-                contentDescription = null,
-                modifier = Modifier.rotate(arrowRotation),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-            )
-        },
-    )
-}
-
 /** 一行「标签 — 值」。 */
 @Composable
 private fun InfoLine(label: String, value: String) {
@@ -567,48 +580,14 @@ private fun InfoLine(label: String, value: String) {
     }
 }
 
-/** 许可清单里的小节标题。 */
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
-        text = text,
-        style = MiuixTheme.textStyles.footnote2,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    )
-}
-
-/** 一条许可：左名称、右协议、下方用途说明。 */
-@Composable
-private fun LicenseLine(item: LicenseItem) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = item.name,
-                style = MiuixTheme.textStyles.body1,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = item.license,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        Text(
-            text = item.usage,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
-}
-
 // ---------------------------------------------------------------- 数据
 
-/** 许可清单的一条。 */
+/** 许可清单的一条：名称 + 协议 + 用途 + 项目地址（点击跳转）。 */
 private data class LicenseItem(
     val name: String,
     val license: String,
     val usage: String,
+    val url: String,
 )
 
 /** 项目主页。改仓库地址时只需改这一处（关于页的两条链接都从它派生）。 */
@@ -653,26 +632,19 @@ private val AppIconCornerRadius = 24.dp
  * 版本号刻意不写死在这里 —— 它们随 `libs.versions.toml` 变动，写死必然过期。
  */
 private val RuntimeLibraries = listOf(
-    LicenseItem("Miuix", "Apache-2.0", "HyperOS 设计语言的 Compose 组件库，全部界面基于它构建"),
-    LicenseItem("FFmpegKit（full 变体）", "LGPL-3.0", "音视频转码与硬件编解码"),
-    LicenseItem(
-        "FFmpeg",
-        "LGPL-2.1+（上游可选 GPL-2.0+）",
-        "FFmpegKit 内置；本构建未启用 --enable-gpl，按 LGPL-3.0 分发，不含 x264 / x265",
-    ),
-    LicenseItem("AndroidX / Jetpack Compose", "Apache-2.0", "基础框架、界面与生命周期"),
-    LicenseItem("WorkManager", "Apache-2.0", "后台下载任务调度"),
-    LicenseItem("Room", "Apache-2.0", "本地数据库"),
-    LicenseItem("DataStore", "Apache-2.0", "设置项持久化"),
-    LicenseItem("Hilt / Dagger", "Apache-2.0", "依赖注入"),
-    LicenseItem("Kotlin / kotlinx.coroutines", "Apache-2.0", "开发语言与协程运行时"),
-    LicenseItem("kotlinx.serialization", "Apache-2.0", "JSON 序列化"),
-    LicenseItem("OkHttp", "Apache-2.0", "HTTP 客户端"),
-    LicenseItem("Jsoup", "MIT", "HTML 解析（分享页兜底）"),
-    LicenseItem("Coil", "Apache-2.0", "图片加载与缓存"),
-    LicenseItem("DocumentFile", "Apache-2.0", "SAF 目录访问"),
-    LicenseItem("HiddenApiBypass（LSPosed）", "Apache-2.0", "仅在切换预测性返回手势时解除隐藏 API 限制"),
-    LicenseItem("Timber", "Apache-2.0", "日志封装"),
+    LicenseItem("Miuix", "Apache-2.0", "HyperOS 设计语言的 Compose 组件库", "https://github.com/compose-miuix-ui/miuix"),
+    LicenseItem("FFmpegKit", "LGPL-3.0", "音视频转码", "https://github.com/ffmpegkit-maintained/ffmpeg-kit"),
+    LicenseItem("FFmpeg", "LGPL-2.1+", "FFmpegKit 内置，未启用 GPL 组件", "https://ffmpeg.org"),
+    LicenseItem("AndroidX / Jetpack Compose", "Apache-2.0", "基础框架与界面", "https://github.com/androidx/androidx"),
+    LicenseItem("Room", "Apache-2.0", "本地数据库", "https://developer.android.com/jetpack/androidx/releases/room"),
+    LicenseItem("DataStore", "Apache-2.0", "设置项持久化", "https://developer.android.com/jetpack/androidx/releases/datastore"),
+    LicenseItem("Hilt / Dagger", "Apache-2.0", "依赖注入", "https://dagger.dev"),
+    LicenseItem("Kotlin / kotlinx.coroutines", "Apache-2.0", "开发语言与协程运行时", "https://kotlinlang.org"),
+    LicenseItem("kotlinx.serialization", "Apache-2.0", "JSON 序列化", "https://github.com/Kotlin/kotlinx.serialization"),
+    LicenseItem("OkHttp", "Apache-2.0", "HTTP 客户端", "https://square.github.io/okhttp"),
+    LicenseItem("Coil", "Apache-2.0", "图片加载与缓存", "https://coil-kt.github.io/coil"),
+    LicenseItem("HiddenApiBypass", "Apache-2.0", "预测性返回手势的隐藏 API 豁免", "https://github.com/LSPosed/AndroidHiddenApiBypass"),
+    LicenseItem("Timber", "Apache-2.0", "日志封装", "https://github.com/JakeWharton/timber"),
 )
 
 /**
@@ -683,12 +655,10 @@ private val RuntimeLibraries = listOf(
  * 这条区分对使用者判断合规性很重要，不能含糊成「Apache-2.0」。
  */
 private val ReferenceProjects = listOf(
-    LicenseItem("Miuix 官方示例", "Apache-2.0", "OS3 动态背景着色器与关于页结构"),
-    LicenseItem("Mishka", "仓库 GPL-3.0；移植文件头为 Apache-2.0", "iOS 液态玻璃底栏、主题配图、TopLayer"),
-    LicenseItem("Kyant0/AndroidLiquidGlass", "Apache-2.0", "液态玻璃绘制的原始实现"),
-    LicenseItem("OmniDownloader", "MIT", "抖音 WebView 注入捕获方案"),
-    LicenseItem("Eta", "GPL-3.0", "页面骨架参考"),
-    LicenseItem("Melox", "GPL-3.0", "页面骨架参考"),
+    LicenseItem("Miuix 官方示例", "Apache-2.0", "OS3 背景效果与页面结构", "https://github.com/compose-miuix-ui/miuix"),
+    LicenseItem("Mishka", "GPL-3.0", "设计参考（未复制其 GPL 代码）", "https://github.com/YuKongA/Mishka"),
+    LicenseItem("AndroidLiquidGlass", "Apache-2.0", "液态玻璃绘制实现", "https://github.com/Kyant0/AndroidLiquidGlass"),
+    LicenseItem("OmniDownloader", "MIT", "抖音 WebView 捕获方案", "https://github.com/baishu136/OmniDownloader"),
 )
 
 // ---------------------------------------------------------------- 小工具

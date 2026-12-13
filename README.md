@@ -1,163 +1,143 @@
 # Omni
 
-**全能媒体下载与转换** —— 一个基于 Miuix（HyperOS 设计语言）的 Android 工具应用。
+**全能媒体下载与文件转换** —— 一个基于 Miuix（HyperOS 设计语言）的 Android 工具应用。
 
-[![CI](https://github.com/AshCrest704/Omni/actions/workflows/ci.yml/badge.svg)](https://github.com/AshCrest704/Omni/actions/workflows/ci.yml)
+[![Android CI](https://github.com/AshCrest704/Omni/actions/workflows/ci.yml/badge.svg)](https://github.com/AshCrest704/Omni/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Kotlin](https://img.shields.io/badge/kotlin-2.5.0-purple.svg)](https://kotlinlang.org)
-[![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc06-green.svg)](https://github.com/compose-miuix-ui/miuix)
+[![Platform](https://img.shields.io/badge/Android-36%2B-brightgreen.svg)](https://www.android.com)
 
 ---
 
-## 功能
+## 这是什么
 
-### 下载
+把网页上的视频、音频、图片保存到本地，再把它们转成你需要的格式。
 
-- **15 个平台**：抖音 / 快手 / B 站 / 小红书 / 微博 / 网易云 / 头条 / 皮皮虾 / 皮皮搞笑 / 最右 / 豆包 / 即梦 / YouTube / X / Instagram
-- **多产物支持**：视频主链 + 独立音轨 + 封面 + 实况动图
-- **自建下载引擎**：分片并行、断点续传、智能调度（按网络类型与文件大小动态决策并发与分片数）
-- **系统下载器**：可切换交给系统 `DownloadManager` 处理
-- **抖音 WebView 兜底**：官方分享链解析失败时注入 WebView 捕获真实媒体地址
+粘贴一条分享链接，Omni 会解析出这个作品里所有可下载的内容——视频、封面、音轨、实况动图——让你挑要哪些，然后下载到手机里。下载完的文件如果格式不合适，可以直接转成别的格式。
 
-### 转换
-
-- **视频**：MP4 / MKV / WebM / MOV / GIF
-- **音频**：MP3 / M4A / AAC / FLAC / WAV / OGG / OPUS
-- **图片**：WebP / JPG / PNG
-- 按源文件类型自动过滤可选目标格式
-- 视频编码优先走 `h264_mediacodec` 硬件路径
-
-### 界面
-
-- 全面采用 [Miuix](https://github.com/compose-miuix-ui/miuix) Glass 材质（`GlassTopAppBar` / `GlassIconButton` / `GlassNavigationBar` / `GlassNavigationRail` / `GlassDropdownPopup`）
-- iOS 液态玻璃底栏（移植自 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) 的 Apache-2.0 实现）
-- 宽屏自适应（600dp 断点切换侧边导航栏）
-- 渐进式模糊顶栏、滚动才浮起的悬浮控件
-- Monet 动态色彩（可选，默认关闭）
-- 深色 / 浅色 / 纯黑背景
+不需要登录任何平台账号，也不需要 Root。
 
 ---
 
-## 构建
+## 能下载什么
 
-### 环境要求
+支持 **15 个平台**：
 
-| 项 | 版本 |
+| 平台 | 说明 |
 |---|---|
-| JDK | 25 |
-| Gradle | 9.9.3 |
-| AGP | 9.5.3 |
-| Kotlin | 2.5.0 |
-| Android SDK | compileSdk 37.2 / minSdk 36 / targetSdk 37 |
+| 抖音 | 视频、图集、实况动图；官方分享短链直接可用 |
+| 快手 | 视频、图集 |
+| B 站 | 视频轨与音频轨（DASH 分离轨分别保存） |
+| 小红书 | 笔记视频与图片 |
+| 微博 | 视频 |
+| 网易云音乐 | 歌曲音频 |
+| 今日头条 | 视频 |
+| 皮皮虾 / 皮皮搞笑 / 最右 | 视频 |
+| 豆包 / 即梦 | AI 生成内容 |
+| YouTube | 视频与音频 |
+| X（Twitter） | 视频 |
+| Instagram | 视频与图片 |
 
-### 本地构建
-
-```bash
-# 单元测试
-./gradlew testDebugUnitTest
-
-# Debug APK
-./gradlew assembleDebug
-
-# Release APK（需要自备签名配置，见下）
-./gradlew assembleRelease
-```
-
-> Windows 用户若使用自带的 `gradlew.bat` 遇到镜像源问题，可改用本地 Gradle 发行版。
-
-### 签名配置
-
-Release 构建从**仓库外**读取签名信息，密钥不会进入版本库：
-
-```properties
-# 放在项目根目录（已被 .gitignore 忽略）
-storeFile=D:/path/to/your.jks
-storePassword=****
-keyAlias=****
-keyPassword=****
-```
-
-CI 只运行单元测试，**不参与签名**。
+**一个链接可能产出多份文件**：比如抖音作品既有视频又有封面，你可以只勾选想要的；B 站的视频和音频是分开的两条轨，会分别保存。
 
 ---
 
-## 项目结构
+## 能转换什么
 
-```
-Omni/
-├── app/            应用入口、导航外壳、主题装配
-├── core/           数据层与基础设施
-│   ├── common/     通用工具、路径、媒体命名
-│   ├── network/    HTTP 客户端、抓取
-│   ├── database/   Room
-│   ├── datastore/  设置持久化
-│   ├── downloader/ 下载引擎（分片/续传/调度）
-│   ├── converter/  转换引擎（MediaCodec + FFmpeg）
-│   ├── system/     设备识别、通知权限
-│   └── ui/         设计系统、Glass 组件、动效
-├── parser/         各平台解析器（统一 IParser 契约）
-├── feature/        四个一级页面（媒体/下载/转换/设置）
-└── build-logic/    构建约定
-```
+| 类型 | 支持的目标格式 |
+|---|---|
+| **视频** | MP4 · MKV · WebM · MOV · GIF |
+| **音频** | MP3 · M4A · AAC · FLAC · WAV · OGG · OPUS |
+| **图片** | WebP · JPG · PNG |
 
-依赖方向单向无环：`:app → :feature → :parser → :core`
+可选格式会**按源文件类型自动过滤**——比如 MP4 不会给你「转成 PDF」这种无意义的选项。
+
+视频转码优先走手机的**硬件编码器**，速度快、发热低。
 
 ---
 
-## 测试
+## 下载功能
 
-```bash
-./gradlew testDebugUnitTest
-```
+- **多任务并行**：同时下载多个文件，并发数可手动指定，也可以交给智能调度
+- **智能调度**：根据当前网络（Wi-Fi / 移动数据）和文件大小自动决定并发数与分片数，避免一开下载就把流量吃光
+- **分片加速**：单个大文件拆成多段并行下载，最大 16 段
+- **断点续传**：中断后可以接着下，不用从头开始
+- **后台下载**：切到别的应用也会继续，有通知栏进度
+- **可选择下载器**：用 Omni 自建引擎（支持分片与续传），或交给系统下载器
 
-单元测试覆盖路径处理、媒体命名、下载规划、调度决策、短链判定、解析器契约、设备识别、Monet 主题下发等纯逻辑层。
+---
 
-> 本仓库**不含**设备/UI 自动化测试，界面行为需真机验证。
+## 界面
+
+- **HyperOS 风格**：基于 [Miuix](https://github.com/compose-miuix-ui/miuix) 构建，玻璃材质、渐进式模糊、悬浮控件
+- **两种底栏**：Xiaomi HyperOS 风格（默认）/ iOS 液态玻璃风格，可在设置里切换
+- **宽屏适配**：平板和横屏手机自动切换成侧边导航栏
+- **深浅色与纯黑**：跟随系统 / 强制浅色 / 强制深色，深色下可开纯黑背景
+- **Monet 动态色彩**：可选，从壁纸取色（默认关闭）
+- **界面缩放**：可调
+
+---
+
+## 使用
+
+1. 在任意支持的平台里点「分享」→ 复制链接
+2. 打开 Omni，粘贴到输入框
+3. 等待解析，勾选想要的内容
+4. 点下载
+
+文件默认保存到 `Omni/OmniDownload/`（转换结果在 `Omni/格式转换/`），可以在设置里改成自定义目录。
+
+---
+
+## 安装
+
+从 [Releases](https://github.com/AshCrest704/Omni/releases) 下载 APK 安装。
+
+- 需要 **Android 16（API 36）及以上**
+- 仅支持 **arm64-v8a**（绝大多数现代手机）
+- 安装包约 19 MB（内含 FFmpeg，用于格式转换）
+
+---
+
+## 已知限制
+
+| 限制 | 说明 |
+|---|---|
+| 文件不进系统相册 | 全部保存到「下载」目录，需从文件管理器查看 |
+| 抖音主页批量下载 | 未实现，需要登录 Cookie，本项目不做登录 |
+| B 站 DASH 不自动合并 | 视频轨与音频轨分别保存，需自行合并 |
+| AV1 编码不可用 | 编码速度极慢（1 分钟视频要数十分钟），明确不支持 |
+| 部分内容需要登录 | 匿名接口受限，会提示「需要登录」而不是笼统报错 |
+| 平台接口可能失效 | 用的是非官方接口，平台改版后解析器需要更新 |
 
 ---
 
 ## 开源许可
 
-本项目以 [Apache License 2.0](LICENSE) 发布。
+本项目以 [Apache License 2.0](LICENSE) 发布。第三方组件与参考项目的完整归属说明见 [NOTICE](NOTICE)。
 
-### 第三方组件
+### 使用的开源项目
 
-完整清单（含协议与项目地址）见 [NOTICE](NOTICE)。主要组件：
+主要依赖：[Miuix](https://github.com/compose-miuix-ui/miuix)（UI）、[FFmpegKit](https://github.com/ffmpegkit-maintained/ffmpeg-kit)（转码）、[AndroidX](https://developer.android.com/jetpack)、[Hilt](https://dagger.dev)、[OkHttp](https://square.github.io/okhttp)、[Coil](https://coil-kt.github.io/coil)、[Room](https://developer.android.com/jetpack/androidx/releases/room)、[HiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) 等。
 
-| 组件 | 协议 | 用途 |
-|---|---|---|
-| [Miuix](https://github.com/compose-miuix-ui/miuix) | Apache-2.0 | UI 组件库 |
-| [FFmpegKit](https://github.com/ffmpegkit-maintained/ffmpeg-kit) | LGPL-3.0 | 音视频转码 |
-| [FFmpeg](https://ffmpeg.org) | LGPL-2.1+ | FFmpegKit 内置 |
-| [AndroidX / Jetpack Compose](https://developer.android.com/jetpack) | Apache-2.0 | 基础框架 |
-| [Hilt](https://dagger.dev) | Apache-2.0 | 依赖注入 |
-| [OkHttp](https://square.github.io/okhttp) | Apache-2.0 | HTTP |
-| [Coil](https://coil-kt.github.io/coil) | Apache-2.0 | 图片加载 |
-| [Room](https://developer.android.com/jetpack/androidx/releases/room) | Apache-2.0 | 数据库 |
-| [HiddenApiBypass](https://github.com/LSPosed/AndroidHiddenApiBypass) | Apache-2.0 | 隐藏 API 豁免 |
-| [Timber](https://github.com/JakeWharton/timber) | Apache-2.0 | 日志 |
-
-### 关于 FFmpeg（重要）
+### 关于 FFmpeg
 
 本项目使用 **LGPL 变体**的 FFmpegKit：
 
 - 未启用 `--enable-gpl` / `--enable-nonfree`
 - **不含 `libx264` / `libx265`**（GPL 传染组件）
 - 因此不提供软件 H.264/H.265 编码，视频编码走平台 `MediaCodec` 硬件路径
-- FFmpeg 以**独立 `.so`** 分发（`useLegacyPackaging = true`），满足 LGPL 的可替换要求
+- FFmpeg 以独立 `.so` 分发，满足 LGPL 的可替换要求
 - 各组件协议全文随 APK 分发（`res/raw/license_*.txt`）
 
 ### 致谢
 
-开发过程中参考了以下项目的设计思路与实现（**非运行时依赖**）：
+界面与交互参考了以下项目（**非运行时依赖**）：
 
-- [Miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）—— 组件用法、页面结构、OS3 Foreground Blur 效果
-- [Mishka](https://github.com/YuKongA/Mishka)（GPL-3.0）—— 设计参考；本项目仅借鉴交互与布局思路，未复制其 GPL 代码
+- [Miuix](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）—— 组件用法、页面结构、OS3 背景效果
+- [Mishka](https://github.com/YuKongA/Mishka)（GPL-3.0）—— 设计参考；仅借鉴交互与布局思路，未复制其 GPL 代码
 - [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Apache-2.0）—— iOS 液态玻璃底栏
 - [OmniDownloader](https://github.com/baishu136/OmniDownloader)（MIT）—— 抖音 WebView 捕获方案
 - Eta / Melox（GPL-3.0）—— 页面骨架参考
-
-各项目协议以对应仓库 LICENSE 为准。完整归属说明见 [NOTICE](NOTICE)。
 
 ---
 
@@ -169,14 +149,10 @@ Omni/
 
 ---
 
-## 贡献
+## 问题反馈
 
-欢迎提交 Issue 与 Pull Request。
+遇到 bug 或有功能建议，请到 [Issues](https://github.com/AshCrest704/Omni/issues) 反馈。
 
-- 提交前请确保 `./gradlew testDebugUnitTest` 通过
-- 涉及 UI 的改动请附真机截图
-- 新增平台解析器请实现 `IParser` 契约并补充单元测试
-
-> **关于本 README 的更新**：它只描述**功能面**，因此只在新增功能时才更新
+> **关于本 README 的更新**：它面向使用者介绍**功能**，因此只在新增功能时才更新
 > （例如新增一个下载平台、新增一种转换格式、新增一个功能模块）。
-> 修 bug、调 UI、升级依赖、重构代码都不需要改它。
+> 修 bug、调界面、升级依赖、重构代码都不需要改它。
