@@ -115,21 +115,17 @@ private fun Modifier.reserveRailSpace(
     // 缺口让位：`windowInsetsPadding` 只影响左右（Horizontal 侧），竖屏时恒为 0
     val withCutoutSpace = this.windowInsetsPadding(cutoutInsets)
     if (railState == null) return withCutoutSpace
-    return withCutoutSpace.layout { measurable, constraints ->
-        val insetPx = (
-            (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) *
-                railState.progress.coerceIn(0f, 1f)
-            ).roundToPx().coerceIn(0, constraints.maxWidth)
-        val placeable = measurable.measure(
-            constraints.copy(
-                minWidth = 0,
-                maxWidth = (constraints.maxWidth - insetPx).coerceAtLeast(0),
-            ),
-        )
-        layout(constraints.maxWidth, placeable.height) {
-            placeable.place(insetPx, 0)
-        }
-    }
+    // 宽屏：**不再收窄/右移内容**。
+    //
+    // 早期实现把内容按 `railState.progress` 收窄并右移，意图是「让内容避开 Rail」。
+    // 但 GlassNavigationRail 是**悬浮覆盖层**（Mishka 同款），它的玻璃需要采样下方内容；
+    // 内容一旦让开，Rail 底下就只剩纯 surface —— 表现为左侧一条与页面断开的色带，
+    // 观感上像「侧栏范围内的内容被裁掉了」（用户实机反馈的正是这个）。
+    //
+    // 正确做法：内容保持**全宽垫在下面**，Rail 浮在上面透出它。
+    // 页面内部的列表通过 `LocalMainContentStartInset` 自行留出左内边距，
+    // 保证**文字不被 Rail 压住**，同时底色与滚动内容仍铺满整个宽度。
+    return withCutoutSpace
 }
 
 /**
@@ -384,9 +380,22 @@ private fun MainShellContent(
                 // 子列表的纵向 overscroll / 下拉刷新不受影响
                 overscrollEffect = null,
             ) { page ->
-                // 底栏高度通过 contentPadding 传给页面（滚动内边距），
-                // 不能当成 modifier padding —— 否则内容永远滚不到底栏下方
-                val bottomPadding = PaddingValues(bottom = scaffoldPadding.calculateBottomPadding())
+                // 页面内容的内边距：
+                // - bottom：避让悬浮底栏（滚动内边距，不是 modifier padding，
+                //   否则内容永远滚不到底栏下方）
+                // - start：宽屏时避让悬浮的 Rail。**只给文字让位，不给底色让位** ——
+                //   `contentPadding` 是滚动内边距，列表底色仍铺满全宽，
+                //   所以 Rail 底下能透出自己的内容，不会出现断开的色带。
+                val railStartInset = if (railState != null) {
+                    (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) *
+                        railState.progress.coerceIn(0f, 1f)
+                } else {
+                    0.dp
+                }
+                val bottomPadding = PaddingValues(
+                    start = railStartInset,
+                    bottom = scaffoldPadding.calculateBottomPadding(),
+                )
 
                 when (destinations[page]) {
                     Destination.HOME -> HomeScreen(

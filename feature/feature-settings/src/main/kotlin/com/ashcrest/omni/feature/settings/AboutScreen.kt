@@ -379,7 +379,7 @@ private fun AboutContent(
                             scaleX = 1f - progress * 0.05f
                             scaleY = 1f - progress * 0.05f
                         },
-                    text = "v$versionName ($versionCode)",
+                    text = "全能媒体下载与转换",
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     fontSize = 14.sp,
                     textAlign = TextAlign.Center,
@@ -408,26 +408,6 @@ private fun AboutContent(
                 // 两者相减会把占位压短一个 inset 的量 —— 卡片就会压到 logo 上。
                 val spacerHeight = with(density) { logoHeightPx.toDp() } + LogoListGap
                 Spacer(Modifier.height(spacerHeight.coerceAtLeast(0.dp)))
-            }
-
-            item(key = "version") {
-                GlassCard(modifier = Modifier.padding(horizontal = GroupGutter)) {
-                    InfoLine("版本名称", versionName)
-                    InfoLine("版本号", versionCode.toString())
-                    InfoLine("应用包名", LocalContext.current.packageName)
-                }
-            }
-
-            item(key = "project") {
-                GlassCard(
-                    modifier = Modifier
-                        .padding(horizontal = GroupGutter)
-                        .padding(top = GroupGutter),
-                ) {
-                    InfoLine("项目", "全能媒体下载与转换")
-                    InfoLine("支持平台", "15 个（抖音 / 快手 / B 站 / YouTube …）")
-                    InfoLine("界面", "Miuix（HyperOS 设计语言）")
-                }
             }
 
             item(key = "licenses") {
