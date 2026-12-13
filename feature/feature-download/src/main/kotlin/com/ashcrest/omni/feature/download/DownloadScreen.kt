@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,7 +40,9 @@ import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
+import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
+import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -57,7 +62,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /**
@@ -100,22 +104,23 @@ fun DownloadScreen(
     viewModel: DownloadViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换）
+    val layoutDirection = LocalLayoutDirection.current
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
 
-    // 「滚动后才浮起」：contentOffset < -1f 表示已向上滚过，
-    // overscrollOffset != 0 表示正在过滚（内容不足一屏时唯一能触发的路径）。
-    // 不能用 canScrollBackward —— 它在内容不足一屏时恒为 false。
-    val topBarState = scrollBehavior.state
-    val isContentScrolled = topBarState.contentOffset < -1f || topBarState.overscrollOffset != 0f
+    // 「滚动后才浮起」：Mishka 同款阈值（`contentOffset < -1f` / `overscrollOffset < -1f`）
+    // + **粘滞**语义 —— 向上过滚触发后记住状态，松手回弹不归零。
+    // 空列表 / 任务很少时内容不足一屏，上一版靠 `overscrollOffset != 0f` 只能在过滚瞬间
+    // 闪一下，现在上滑一次就稳定保持。判定由 snapshotFlow 驱动，滚动不逐帧重组整页。
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
 
     val filters = DownloadViewModel.Filter.entries.toList()
     val selectedIndex = filters.indexOf(state.filter).coerceAtLeast(0)
 
-    // 小窗 / 分屏下渐进式模糊会把下方内容生硬截断（Miuix rc06 内部 band 裁剪区
-    // 按 systemBars + 常量算高度，窗口变矮时与顶栏可见范围对不齐）。
-    // 这是**规避而非修复**：多窗口形态下退化为普通玻璃顶栏（渐变 band 仍在）。
+    // 小窗 / 分屏**不再关闭**渐进式模糊：上一轮的多窗口门控是误判，
+    // 只剩「窗口高度 < 200dp 的极端小窗」一档兜底降级（见 rememberAllowProgressiveBlur）。
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
 
     Scaffold(
@@ -126,13 +131,13 @@ fun DownloadScreen(
                 title = "下载",
                 // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
-                // 小窗/分屏时强制关闭（见 allowProgressiveBlur 注释）。
+                // 小窗/分屏保持开启，只有极端小窗口才降级（见 allowProgressiveBlur 注释）。
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
-                // 玻璃按钮常驻（关键修复）：
-                // 此参数只驱动按钮材质进度，**不门控** backdrop 采样。
-                // 传常量 true，避免内容不足一屏（canScrollBackward 恒 false）时按钮没有玻璃底。
+                // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
+                // 判定来自 rememberIsContentScrolled（Mishka 阈值 + 粘滞），
+                // 避免内容不足一屏（canScrollBackward 恒 false）时按钮没有玻璃底。
                 isContentScrolled = isContentScrolled,
                 actions = {
                     // 右上角：悬浮圆形玻璃按钮 → 清理已结束任务（不再显示文字）
@@ -194,11 +199,16 @@ fun DownloadScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .scrollEndHaptic()
-                        .overScrollVertical()
+                        .overScrollVertical(scrollBehavior)
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
                     contentPadding = PaddingValues(
                         top = innerPadding.calculateTopPadding(),
                         bottom = contentPadding.calculateBottomPadding(),
+                        // 横屏缺口 / 侧边导航栏：Scaffold 的 contentWindowInsets 已包含
+                        // displayCutout 并 exclude 掉祖先消费过的部分，start/end 直接用即可。
+                        // 之前只取 top/bottom，横屏时内容会压到挖孔下。
+                        start = innerPadding.calculateStartPadding(layoutDirection),
+                        end = innerPadding.calculateEndPadding(layoutDirection),
                     ),
                 ) {
                     if (tasks.isEmpty()) {

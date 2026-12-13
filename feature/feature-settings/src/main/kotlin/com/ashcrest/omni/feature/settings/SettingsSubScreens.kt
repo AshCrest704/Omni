@@ -1,6 +1,5 @@
 package com.ashcrest.omni.feature.settings
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,20 +7,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ashcrest.omni.core.system.DeviceIdentity
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -55,13 +52,24 @@ fun BackgroundSettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
+    // 设备代号 / 型号是编译期常量（Build.*），进程内不会变：
+    // remember 一次即可，不值得为它加 ViewModel 字段或 Flow。
+    val identity = remember { DeviceIdentity.read() }
 
     SecondaryPage(title = "后台与权限", onBack = onBack) {
-        item(key = "vendor") {
-            SettingsGroup(title = "设备信息") {
-                InfoRow("厂商", state.vendor.label)
-                InfoRow("内存档位", state.memoryTier.label)
+        // 「设备代号」单独一张卡，放在设备信息之上 ——
+        // 代号是排障时最常被问到的一项（提 issue / 对 ROM 适配都靠它）。
+        item(key = "codename") {
+            SettingsGroup(title = "设备代号") {
+                InfoRow("代号", identity.codeName)
+            }
+        }
+
+        item(key = "device") {
+            SettingsGroup(title = "设备") {
+                // displayModel 在「型号只是内部编号」时会自动补上厂商前缀，
+                // 否则一行 `SM-G991B` / `22127RK46C` 对用户毫无意义。
+                InfoRow("设备型号", identity.displayModel)
             }
         }
 
@@ -114,111 +122,6 @@ fun BackgroundSettingsScreen(
     }
 }
 
-/** 关于 */
-@Composable
-fun AboutScreen(
-    versionName: String,
-    versionCode: Long,
-    onBack: () -> Unit,
-) {
-    SecondaryPage(title = "关于", onBack = onBack) {
-        item(key = "hero") {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = GroupGutter)
-                    .padding(bottom = GroupGutter),
-                cornerRadius = CardDefaults.CornerRadius,
-            ) {
-                Column(modifier = Modifier.padding(24.dp)) {
-                    Text(
-                        text = "Omni",
-                        style = MiuixTheme.textStyles.title1,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "全能媒体下载与转换",
-                        style = MiuixTheme.textStyles.body1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        text = "版本 $versionName ($versionCode)",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        }
-
-        item(key = "thanks") {
-            SettingsGroup(title = "开源致谢") {
-                TextBlock(
-                    "Miuix",
-                    "HyperOS 设计语言的 Compose 组件库，本应用的全部 UI 基于它构建。",
-                )
-                TextBlock(
-                    "OkHttp / kotlinx.serialization / Jsoup",
-                    "网络请求、JSON 解析与 HTML 抓取。",
-                )
-                TextBlock(
-                    "Coil",
-                    "图片加载与缓存。",
-                )
-            }
-        }
-
-        item(key = "disclaimer") {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = GroupGutter)
-                    .padding(bottom = GroupGutter),
-                cornerRadius = CardDefaults.CornerRadius,
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "免责声明",
-                        style = MiuixTheme.textStyles.subtitle,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "本应用仅提供技术工具，不存储、不分发任何内容。" +
-                            "请仅下载您拥有权利或已获授权的内容，并遵守各平台的服务条款。" +
-                            "因使用本应用产生的任何法律责任由使用者自行承担。",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-            }
-        }
-
-        item(key = "bottom") { PageBottomSpacer() }
-    }
-}
-
-/** 开源许可 */
-@Composable
-fun LicensesScreen(onBack: () -> Unit) {
-    SecondaryPage(title = "开源许可", onBack = onBack) {
-        item(key = "list") {
-            SettingsGroup(title = "组件清单") {
-                LicenseBlock("Miuix", "Apache License 2.0", "Compose Multiplatform UI 组件库")
-                LicenseBlock("OkHttp", "Apache License 2.0", "HTTP 客户端")
-                LicenseBlock("kotlinx.serialization", "Apache License 2.0", "JSON 序列化")
-                LicenseBlock("kotlinx.coroutines", "Apache License 2.0", "协程运行时")
-                LicenseBlock("Jsoup", "MIT License", "HTML 解析")
-                LicenseBlock("Coil", "Apache License 2.0", "图片加载")
-                LicenseBlock("Timber", "Apache License 2.0", "日志封装")
-                LicenseBlock("Room", "Apache License 2.0", "本地数据库")
-                LicenseBlock("DataStore", "Apache License 2.0", "偏好设置存储")
-                LicenseBlock("Hilt / Dagger", "Apache License 2.0", "依赖注入")
-            }
-        }
-        item(key = "bottom") { PageBottomSpacer() }
-    }
-}
-
 // ---------------------------------------------------------------- 小工具
 
 @Composable
@@ -248,41 +151,4 @@ private fun ArrowRow(title: String, summary: String, onClick: () -> Unit) {
         summary = summary,
         onClick = onClick,
     )
-}
-
-@Composable
-private fun TextBlock(title: String, body: String) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Text(text = title, style = MiuixTheme.textStyles.subtitle)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = body,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
-}
-
-@Composable
-private fun LicenseBlock(name: String, license: String, desc: String) {
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Row {
-            Text(
-                text = name,
-                style = MiuixTheme.textStyles.subtitle,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = license,
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = desc,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
 }

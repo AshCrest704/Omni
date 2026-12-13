@@ -46,7 +46,6 @@ fun SettingsScreen(
     onOpenDefaultContent: () -> Unit,
     onOpenConvertSettings: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
-    onOpenLicenses: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -139,6 +138,7 @@ fun SettingsScreen(
                 DropdownSettingRow(
                     title = "下载器",
                     value = downloaderItems[if (settings.preferSystemDownloader) 1 else 0],
+                    summary = downloaderSummary(settings.preferSystemDownloader),
                     state = downloaderDropdown,
                 )
                 DropdownSettingRow(
@@ -150,6 +150,7 @@ fun SettingsScreen(
                 DropdownSettingRow(
                     title = "单文件分片",
                     value = threadsItems[threadsIndex],
+                    summary = threadsSummary(THREAD_VALUES[threadsIndex]),
                     state = threadsDropdown,
                 )
                 DropdownSettingRow(
@@ -237,13 +238,8 @@ fun SettingsScreen(
             SettingsGroup(title = "关于", bottomPadding = 0.dp) {
                 ArrowPreference(
                     title = "关于 Omni",
-                    summary = "版本信息与致谢",
+                    summary = "版本信息、致谢与开放源代码许可",
                     onClick = onOpenAbout,
-                )
-                ArrowPreference(
-                    title = "开源许可",
-                    summary = "使用的开源组件与许可证",
-                    onClick = onOpenLicenses,
                 )
             }
         }
@@ -321,14 +317,37 @@ private val THREAD_VALUES = listOf(0, 1, 2, 4, 6, 8, 16)
 private val THREAD_ITEMS = listOf("智能") + THREAD_VALUES.drop(1).map { it.toString() }
 
 /**
- * 「无限制」只是「不主动限流」，并不真的开无限个任务：
- * `DownloadManager` 内部仍会收敛到一个安全上限（16）。
- * 在 UI 上把这条事实讲清楚，免得用户以为能把线程与带宽全占满。
+ * 任务并发的小字。
+ *
+ * 入参是**落盘值**而不是下拉下标：`0` = 智能、`-1` = 无限制、`1..6` = 具体任务数。
+ * 「无限制」的文案由用户指定为「所有任务同时进行」，不要改动；
+ * 真正的安全上限在代码注释里说明，不塞进小字，免得一行太长被截断。
  */
-private fun concurrencySummary(value: Int): String? = when (value) {
-    -1 -> "排队任务全部开始（内部仍有安全上限）"
-    else -> null
+private fun concurrencySummary(value: Int): String = when (value) {
+    0 -> "根据网络与文件大小自动决定"
+    -1 -> "所有任务同时进行"
+    1 -> "逐个下载，最省流量"
+    else -> "同时下载 $value 个任务"
 }
+
+/**
+ * 单文件分片的小字。
+ *
+ * 入参是落盘值：`0` = 智能、`1` = 不分片、`2/4/6/8/16` = 并行段数。
+ */
+private fun threadsSummary(value: Int): String = when (value) {
+    0 -> "根据网络与文件大小自动决定"
+    1 -> "不分片，单连接下载"
+    else -> "拆成 $value 段并行下载"
+}
+
+/** 下载器的小字：自建 / 系统两条路线各说清取舍 */
+private fun downloaderSummary(preferSystem: Boolean): String =
+    if (preferSystem) {
+        "交给系统，省电但无法自定义请求头"
+    } else {
+        "支持分片与断点续传"
+    }
 
 /** 把四个勾选状态压成一行摘要，让二级页里的值在首页也能看见 */
 private fun defaultContentSummary(settings: OmniSettings): String {

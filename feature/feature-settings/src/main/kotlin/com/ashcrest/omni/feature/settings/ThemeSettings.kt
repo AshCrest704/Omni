@@ -409,9 +409,9 @@ fun ThemeSettingsScreen(
                     value = BottomBarItems[bottomBarIndex],
                     state = bottomBarDropdown,
                     summary = if (bottomBarIndex == 0) {
-                        "Xiaomi HyperOS风格底栏"
+                        "Xiaomi HyperOS 风格底栏"
                     } else {
-                        "iOS风格底栏"
+                        "iOS 风格底栏"
                     },
                 )
 

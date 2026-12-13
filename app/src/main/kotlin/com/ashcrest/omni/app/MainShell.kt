@@ -3,9 +3,11 @@ package com.ashcrest.omni.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -35,6 +37,7 @@ import com.ashcrest.omni.core.ui.component.BottomBarStyle
 import com.ashcrest.omni.core.ui.component.FloatingBarSpace
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
+import com.ashcrest.omni.core.ui.component.rememberHorizontalCutoutInsets
 import com.ashcrest.omni.feature.convert.ConvertScreen
 import com.ashcrest.omni.feature.download.DownloadScreen
 import com.ashcrest.omni.feature.home.HomeScreen
@@ -159,7 +162,7 @@ class BottomBarStyleViewModel @Inject constructor(
 private val WideScreenMinWidthDp = 600
 
 /**
- * 宽屏时为侧边导航栏让出起始边的空间。
+ * 为侧边导航栏 + 横屏缺口让出起始边的空间。
  *
  * ## 为什么用自定义 `layout` 而不是 `padding(start = animatedDp)`
  *
@@ -167,18 +170,34 @@ private val WideScreenMinWidthDp = 600
  * 若在组合阶段读它，morph 期间整棵内容树（4 个 Tab 页 + 各自的列表）会逐帧重组。
  * 这里只在测量阶段读，进度变化最多让这一层重新测量，页面内容不参与重组。
  *
+ * ## 两段让位（顺序不能换）
+ *
+ * 1. **横屏缺口 / 侧边导航栏**（`displayCutout ∪ navigationBars` 的左右分量）：
+ *    Rail 自己是用 `defaultWindowInsetsPadding` 站到缺口右边的（`GlassNavigationRail`
+ *    内部会 `systemBars ∪ captionBar ∪ displayCutout` 全向 padding），
+ *    而内容此前只按 `progress` 收窄、**没算这段缺口**，于是 Rail 右移了、内容没右移，
+ *    两者叠加正好把左侧内容盖住（用户截图里的「被工具栏挡住」）。
+ *    这里必须同样右移 `cutoutLeft` 才能对齐。
+ *    顺带的作用是**消费**掉这些 inset：页面内部再调 `horizontalCutoutPadding()`
+ *    会拿到 0，不会叠加第二遍。
+ * 2. **Rail 面板宽度**：内容再收窄 `(Margin + ExpandedWidth) * progress` 并右移同样的距离。
+ *
  * ## 语义
  *
- * 内容**收窄** `(Margin + ExpandedWidth) * progress` 并整体右移同样的距离；
- * 背景层（调用方那个画 surface 的 Box）保持全宽，所以 Rail 底下不会出现色带。
- * Rail 收起（progress = 0）时宽度完全恢复。
+ * 内容**收窄**后整体右移，背景层（调用方那个画 surface 的 Box）保持全宽，
+ * 所以 Rail / 缺口底下都不会出现色带。Rail 收起（progress = 0）时宽度只保留缺口让位。
  *
  * 偏移用绝对坐标 `place` 而不是 `placeRelative`：Miuix 的 Rail 用绝对偏移把面板
  * 固定在物理左边（RTL 下也不换边），因此内容要让出的同样是物理左边。
  */
-private fun Modifier.reserveRailSpace(railState: GlassNavigationRailState?): Modifier {
-    if (railState == null) return this
-    return this.layout { measurable, constraints ->
+private fun Modifier.reserveRailSpace(
+    railState: GlassNavigationRailState?,
+    cutoutInsets: WindowInsets,
+): Modifier {
+    // 缺口让位：`windowInsetsPadding` 只影响左右（Horizontal 侧），竖屏时恒为 0
+    val withCutoutSpace = this.windowInsetsPadding(cutoutInsets)
+    if (railState == null) return withCutoutSpace
+    return withCutoutSpace.layout { measurable, constraints ->
         val insetPx = (
             (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) *
                 railState.progress.coerceIn(0f, 1f)
@@ -236,7 +255,6 @@ fun MainShell(
     onOpenDefaultContent: () -> Unit,
     onOpenConvertSettings: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
-    onOpenLicenses: () -> Unit,
 ) {
     // ------------------------------------------------------------------ TopLayer 宿主
     //
@@ -278,7 +296,6 @@ fun MainShell(
             onOpenDefaultContent = onOpenDefaultContent,
             onOpenConvertSettings = onOpenConvertSettings,
             onOpenBackgroundSettings = onOpenBackgroundSettings,
-            onOpenLicenses = onOpenLicenses,
         )
     }
 }
@@ -297,7 +314,6 @@ private fun MainShellContent(
     onOpenDefaultContent: () -> Unit,
     onOpenConvertSettings: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
-    onOpenLicenses: () -> Unit,
 ) {
     val destinations = remember { Destination.entries.toList() }
     val pagerState = rememberPagerState(pageCount = { destinations.size })
@@ -325,6 +341,10 @@ private fun MainShellContent(
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
 
     val backdrop = rememberLayerBackdrop()
+
+    // 横屏缺口 / 侧边导航栏：pager 外层统一避让一次（见 reserveRailSpace）。
+    // 在这里取而不是在 modifier 里取，是因为 `WindowInsets.displayCutout` 是 @Composable 取值。
+    val cutoutInsets = rememberHorizontalCutoutInsets()
 
     // 手势滑动后同步选中项
     LaunchedEffect(pagerState) {
@@ -424,13 +444,15 @@ private fun MainShellContent(
         ) {
             HorizontalPager(
                 state = pagerState,
-                // 宽屏：内容按 Rail 的展开进度收窄并右移，避免被面板遮挡。
+                // 横屏缺口 + 宽屏 Rail：内容整体右移并收窄，两个让位都在 reserveRailSpace 里。
                 // 进度在 layout 阶段读取（见 reserveRailSpace），morph 期间页面不重组；
-                // 窄屏时 railState 为 null，该 modifier 是空操作。
+                // 窄屏时 railState 为 null，只保留缺口让位（竖屏时该值为 0，等于空操作）。
+                // 缺口让位在**这一层统一做一次并消费掉**，四个一级页内部不要再调
+                // `Modifier.horizontalCutoutPadding()`，否则会叠加第二遍。
                 // **必须排在 fillMaxSize 之前**：fillMaxSize 会把约束固定成
                 // minX=maxX=maxWidth，那样这里的约束收窄就不生效了。
                 modifier = Modifier
-                    .reserveRailSpace(railState)
+                    .reserveRailSpace(railState, cutoutInsets)
                     .fillMaxSize(),
                 verticalAlignment = Alignment.Top,
                 // 固定对等页边界：关闭 pager 自身的横向 overscroll 位移，
@@ -467,7 +489,6 @@ private fun MainShellContent(
                         onOpenDefaultContent = onOpenDefaultContent,
                         onOpenConvertSettings = onOpenConvertSettings,
                         onOpenBackgroundSettings = onOpenBackgroundSettings,
-                        onOpenLicenses = onOpenLicenses,
                     )
                 }
             }
@@ -488,6 +509,10 @@ private fun MainShellContent(
         // 整页覆盖，Rail 随之离开组合，因此不存在「二级页里 Rail 还亮着某个 Tab」的问题；
         // 返回一级页时选中态自然恢复为 pager 当前 Tab。
         if (railState != null) {
+            // 横屏缺口：**不要**在这里再加 `windowInsetsPadding`。
+            // `GlassNavigationRail` 的 `defaultWindowInsetsPadding`（默认 true）内部已经做了
+            // `systemBars ∪ captionBar ∪ displayCutout` 的全向 padding（GlassNavigationRail.kt），
+            // 所以面板本身已站到缺口右边；缺的一直是「内容侧的让位」，见 reserveRailSpace。
             GlassNavigationRail(
                 items = navItems,
                 // 直接跟 TabPagerState 走：点击立即选中，弹簧动画期间不回跳

@@ -43,10 +43,6 @@ sealed interface Route : NavKey {
     /** 后台与权限（二级页） */
     @Serializable
     data object BackgroundSettings : Route
-
-    /** 开源许可（二级页） */
-    @Serializable
-    data object Licenses : Route
 }
 
 /**

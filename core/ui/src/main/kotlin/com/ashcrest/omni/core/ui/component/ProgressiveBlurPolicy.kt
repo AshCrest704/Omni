@@ -1,59 +1,61 @@
 package com.ashcrest.omni.core.ui.component
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 
 /**
- * 小窗 / 分屏下「渐进式模糊」的**防御性规避**开关。
+ * `GlassTopAppBar(progressiveBlur = true)` 的自适应开关。
  *
- * ## 这不是修复，是规避
+ * ## 结论先写：上一轮的多窗口门控是**误判**，已经移除
  *
- * Miuix rc06 的 `GlassTopAppBar(progressiveBlur = true)` 并不直接画「顶栏高度的模糊」，
- * 而是先算出一条 band 再把它当独立背景测量、绘制，关键几步都在
- * `GlassTopAppBar.kt` 的 `GlassTopAppBarLayout` 里：
+ * 上一版用 `Activity.isInMultiWindowMode == true` 直接关掉渐进式模糊，理由是
+ * 「小窗 / 分屏下 band 的裁剪区与顶栏可见范围对不齐，会把下方内容生硬截断」。
+ * 重新对着 rc06 源码复核后，这个推断站不住：
  *
- * ```kotlin
- * val height = constraints.constrainHeight(foreground.height)     // 顶栏前景高度
- * val coveredHeight = maxOf(height, topInsets.getTop(this) + CollapsedHeight + bottomContentHeight)
- * val bandHeight = (coveredHeight + gradientOverhang.toPx()).fastRoundToInt()
- * val background = measurables[0].measure(Constraints.fixed(width, bandHeight))
- * layout(width, height) { background.placeRelative(0, 0); foreground.placeRelative(0, 0) }
- * ```
+ * 1. band 的高度上限**不是**「systemBars + 常量」这种与窗口无关的公式，
+ *    `GlassTopAppBar.kt` 的 `GlassTopAppBarLayout` 是：
  *
- * 要注意两点：
- * 1. band 的**高度上限来自 `WindowInsets.systemBars` 与常量**，而不是「当前窗口实际高度」；
- * 2. band 以固定尺寸贴在 `(0, 0)`，Compose 默认不裁剪越界子节点，
- *    于是 band 的真实绘制范围与顶栏自身高度并不绑定。
+ *    ```kotlin
+ *    val foreground = measurables[1].measure(...)          // 先量顶栏前景
+ *    val height = constraints.constrainHeight(foreground.height)
+ *    val coveredHeight = if (useCollapseProgress && scrollBehavior != null) {
+ *        // 折叠进度分支：height + heightOffsetLimit - heightOffset，下界是
+ *        // CollapsedHeight + bottomContentHeight
+ *    } else {
+ *        maxOf(height, topInsets.getTop(this) + CollapsedHeight + bottomContentHeight)
+ *    }
+ *    val bandHeight = (coveredHeight + gradientOverhang).fastRoundToInt()
+ *    layout(width, height) { background.placeRelative(0, 0); foreground.placeRelative(0, 0) }
+ *    ```
  *
- * 窗口变矮（分屏 / 小窗 / 自由窗口）时，这两点会一起失效：band 的裁剪区
- * （`progressiveTextureBlur` 内部 `clip = true` 的图层轮廓 + `SharpBandOverlay` 的
- * `clipRect(bandLeft, bandTop, bandRight, bandBottom)`）不再和「顶栏可见范围」对齐，
- * 表现就是用户截图里那条**把下方内容生硬截断**的边界。
+ *    注意第一个分支（本项目的所有页面都命中它：`expandable = true` 且传了
+ *    `scrollBehavior`）里 band 高度**跟随顶栏自身高度**变化，
+ *    与「窗口有多高」无关；第二个分支才用到 `topInsets`，
+ *    而它的取值仍然以 `height` 为下界。也就是说 band 最多比顶栏高出一个
+ *    `bandOverhang`（10dp），不存在「band 远高于顶栏、一直画到内容中间」的情况。
+ * 2. 真正裁切 band 的是 `miuix-blur` 的 `layoutLayerBlock`（`clip = true` +
+ *    `RectangleShape`）与 `SharpBandOverlay` 的 `clipRect(bandLeft, bandTop, bandRight, bandBottom)`，
+ *    两者的矩形都等于 band 自身尺寸 —— 不会越界到内容里。
+ * 3. 参照实现 Mishka 的 `AdaptiveTopAppBar` 也是无条件 `progressiveBlur = blurEnabled`，
+ *    **没有任何窗口形态门控**，分屏 / 小窗下照常开启。
  *
- * 官方修复要等 Miuix 侧把 band 的高度改为以窗口/宿主约束为准，
- * 所以在不 fork 上游的前提下，这里做**降级**：检测到多窗口形态时关闭
- * `progressiveBlur`，退化为「普通玻璃顶栏 + 渐变 band」（`bandBrush` 仍在，
- * 观感几乎无损，只是少了 32dp 的实blur渐变）。
+ * 所以「小窗丢模糊」的直接原因就是那道门控本身。本次把它删掉，恢复全窗口开启。
  *
- * ## 判定条件（两道，任一命中即关闭）
+ * ## 保留的唯一降级：极端小窗口（< 200dp 高）
  *
- * 1. **`Activity.isInMultiWindowMode == true`** —— 分屏 / 自由窗口的精确信号。
- *    由 [LocalContext] 逐层解包 `ContextWrapper` 找到 Activity 后读取。
- * 2. **`LocalConfiguration.screenHeightDp < 340`** —— 兜底。
- *    `screenHeightDp` 在分屏下就是**本应用窗口**的高度（Android 12+ 的
- *    `Configuration` 按窗口上报），所以小窗会直接体现为极小的值；
- *    该阈值刻意压得很低，只兜住「真正的极小窗口」以及「取不到 Activity」的场景，
- *    不会误伤横屏手机（常见横屏高度 360~480dp）。
+ * 这不是修复，只是**兜底**：当窗口高度不足 200dp 时，顶栏（展开态约 100dp）
+ * 加上 10dp band 会占掉半个以上窗口，视觉上确实会糊成一片。
+ * 该阈值刻意压到极低，普通分屏（高度通常 ≥ 340dp）与常见自由窗口都不会命中；
+ * 命中时只降级 `progressiveBlur`，`backdrop` 仍然照传、玻璃按钮材质不变，
+ * 顶栏回落到 `bandBrush` 渐变带。
  *
- * 注意：设置里的「界面缩放」只改 `LocalDensity`，不影响 `screenHeightDp`，
- * 因此这个判定不会随缩放漂移。
+ * ## 判定为何用 `screenHeightDp`
+ *
+ * `LocalConfiguration.screenHeightDp` 在 Android 12+ 按**窗口**上报，
+ * 分屏 / 小窗会直接体现为很小的值；设置里的「界面缩放」只改 `LocalDensity`，
+ * 不影响它，所以判定不会随缩放漂移。
  */
-private const val MinWindowHeightForProgressiveBlurDp = 340
+private const val MinWindowHeightForProgressiveBlurDp = 200
 
 /**
  * 是否允许使用 `GlassTopAppBar` 的渐进式模糊。
@@ -65,43 +67,19 @@ private const val MinWindowHeightForProgressiveBlurDp = 340
  * GlassTopAppBar(progressiveBlur = blurEnabled && allowProgressiveBlur, ...)
  * ```
  *
- * 关闭时**只降级 `progressiveBlur`**：`backdrop` 继续传、玻璃按钮材质不变，
- * 顶栏回落到 `bandBrush` 渐变带 —— 不要顺手把 `backdrop` 也置空，
- * 那会连带把玻璃按钮的采样一起关掉。
+ * 关闭时**只降级 `progressiveBlur`**：`backdrop` 继续传、玻璃按钮材质不变。
+ * 不要顺手把 `backdrop` 也置空，那会连带把玻璃按钮的采样一起关掉。
  */
 @Composable
 fun rememberAllowProgressiveBlur(): Boolean {
-    val configuration = LocalConfiguration.current
-    val context = LocalContext.current
-    // 用 configuration 作为 remember key：进出分屏 / 改变窗口尺寸都会换一个新的
-    // Configuration 实例，届时重读一次 isInMultiWindowMode。
-    val inMultiWindowMode = remember(configuration, context) {
-        context.findActivity()?.isInMultiWindowMode == true
-    }
-    return allowProgressiveBlur(
-        screenHeightDp = configuration.screenHeightDp,
-        isInMultiWindowMode = inMultiWindowMode,
-    )
+    // Configuration 实例在转屏 / 进出分屏 / 拖动窗口尺寸时会被替换，读取值随组合自动更新
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp
+    return allowProgressiveBlur(screenHeightDp = screenHeightDp)
 }
 
-/**
- * 纯函数形式的判定，便于单测与在非 Composable 处复用。
- */
-internal fun allowProgressiveBlur(
-    screenHeightDp: Int,
-    isInMultiWindowMode: Boolean,
-): Boolean {
-    // screenHeightDp <= 0 属于异常/未就绪状态，此时不做判断（宁可开，也不要在正常全屏下误关）
+/** 纯函数形式，便于单测与在非 Composable 处复用。 */
+internal fun allowProgressiveBlur(screenHeightDp: Int): Boolean {
+    // screenHeightDp <= 0 属于异常 / 未就绪状态，此时不做判断（宁可开，也不要在正常窗口下误关）
     val tooShort = screenHeightDp in 1 until MinWindowHeightForProgressiveBlurDp
-    return !isInMultiWindowMode && !tooShort
-}
-
-/** 从 [LocalContext] 逐层解包出 Activity；解不到时返回 null（预览、测试等场景）。 */
-private fun Context.findActivity(): Activity? {
-    var current: Context? = this
-    while (current is ContextWrapper) {
-        if (current is Activity) return current
-        current = current.baseContext
-    }
-    return current as? Activity
+    return !tooShort
 }

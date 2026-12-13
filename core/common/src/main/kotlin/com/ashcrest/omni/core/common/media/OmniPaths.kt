@@ -53,10 +53,10 @@ object OmniPaths {
     // ---------------------------------------------------------------- 下载
 
     /** 下载产物的相对路径（相对 `/storage/emulated/0/`） */
-    const val DOWNLOAD_RELATIVE_DIR: String = "Omni/Download"
+    const val DOWNLOAD_RELATIVE_DIR: String = "Omni/OmniDownload"
 
     /** 下载产物的回退相对路径 */
-    const val DOWNLOAD_FALLBACK_RELATIVE_DIR: String = "Download/Omni"
+    const val DOWNLOAD_FALLBACK_RELATIVE_DIR: String = "Download/Omni/OmniDownload"
 
     /**
      * 下载产物的默认展示路径。

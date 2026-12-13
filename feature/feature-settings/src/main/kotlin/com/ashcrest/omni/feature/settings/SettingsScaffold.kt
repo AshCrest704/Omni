@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,12 +28,15 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
+import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
+import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Icon
@@ -53,7 +58,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /**
@@ -132,28 +136,25 @@ private fun SettingsPageContent(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
+    // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换），所以需要布局方向
+    val layoutDirection = LocalLayoutDirection.current
     // 采样源自带不透明底色：单趟不透明填充，避免录制到透明层后玻璃采到黑块
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
-    // 「滚动后才浮起」的判定（Mishka `AdaptiveTopAppBar` 同款）：
-    //   contentOffset < -1f   → 列表已向上滚过（第一项被顶出视口）
-    //   overscrollOffset != 0 → 正在下拉过滚（内容不足一屏时唯一能触发的路径）
-    // 两者任一成立即让玻璃按钮浮起。这样内容不足一屏时强行上滑也能浮现控件，
-    // 而页面静止时按钮保持无玻璃底（符合 HyperOS 观感）。
-    //
-    // 用 `scrollBehavior.state` 而不是 `listState.canScrollBackward`：
-    // 后者在内容不足一屏时恒为 false，且不感知 overscroll。
-    val topBarState = scrollBehavior.state
-    val isContentScrolled = topBarState.contentOffset < -1f || topBarState.overscrollOffset != 0f
+    // 「滚动后才浮起」的判定（Mishka `AdaptiveTopAppBar` 同款阈值 + 粘滞语义）：
+    // `rememberIsContentScrolled` 内部用 `contentOffset < -1f`、`overscrollOffset < -1f`
+    // 判过滚，并把「向上过滚」的状态**记住**，松手回弹后不归零 ——
+    // 内容不足一屏的页面（关于 / 开源许可 / 后台与权限）也能稳定看到悬浮玻璃按钮。
+    // 判定状态用 snapshotFlow + 布尔 state 承载，滚动过程中不会逐帧重组整页。
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
 
     // 关闭模糊时把 backdrop 传成 null：GlassTopAppBar / GlassIconButton 会回落到
     // 不透明填充色，而不是「采样一个空层」导致黑块。
     val samplingBackdrop: Backdrop? = if (blurEnabled) backdrop else null
 
-    // 小窗 / 分屏下渐进式模糊会把下方内容生硬截断（Miuix rc06 内部 band 裁剪区
-    // 按 systemBars + 常量算高度，窗口变矮时与顶栏可见范围对不齐）。
-    // 这是**规避而非修复**：多窗口形态下退化为普通玻璃顶栏（渐变 band 仍在），
-    // 判定条件见 rememberAllowProgressiveBlur。
+    // 小窗 / 分屏**不再关闭**渐进式模糊：上一轮的多窗口门控是误判（band 高度跟随顶栏自身高度，
+    // 不会越过顶栏把内容截断），详见 rememberAllowProgressiveBlur 的注释。
+    // 现在只剩「窗口高度 < 200dp 的极端小窗」这一档兜底降级。
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
 
     Scaffold(
@@ -165,14 +166,13 @@ private fun SettingsPageContent(
                 title = title,
                 // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
-                // 小窗/分屏时强制关闭（见 allowProgressiveBlur 注释）。
+                // 只有窗口高度 < 200dp 的极端小窗才降级（见 allowProgressiveBlur 注释）。
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 // 悬浮玻璃按钮：**滚动后才出现**。
                 //
-                // 语义（与 Mishka `AdaptiveTopAppBar` 一致）：
-                // `contentOffset < -1f` 表示列表已向上滚动过（第一项被顶出视口），
-                // 或 `overscrolled` 表示正在下拉过滚。两者任一成立就显示玻璃底。
-                //
+                // 语义见 `rememberIsContentScrolled`：Mishka 的 `contentOffset < -1f` /
+                // `overscrollOffset < -1f` 阈值 + **粘滞**，向上过滚触发后松手不归零，
+                // 因此内容不足一屏的二级页（关于 / 开源许可）上滑一次也能稳定浮起。
                 // 注意**不能**恒传 true —— 那会让按钮在页面静止时就带玻璃底，
                 // 看起来像「常驻悬浮」，与 HyperOS 的「滚动才浮起」不符。
                 isContentScrolled = isContentScrolled,
@@ -206,11 +206,24 @@ private fun SettingsPageContent(
                     .then(if (blurEnabled) Modifier.layerBackdrop(backdrop) else Modifier)
                     .background(MiuixTheme.colorScheme.surface)
                     .scrollEndHaptic()
-                    .overScrollVertical()
+                    .overScrollVertical(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding(),
                     bottom = extraBottomPadding,
+                    // 横屏缺口 / 侧边导航栏：**必须把 Scaffold 给的 start/end 也用上**。
+                    //
+                    // Miuix `Scaffold` 的 `contentWindowInsets` 默认是
+                    // `systemBars ∪ displayCutout`，并且已经 `exclude` 掉祖先消费过的 inset，
+                    // 所以 `innerPadding` 的 start/end 就是「本页还需要避让的横向安全区」。
+                    // 之前只取 top/bottom、把 start/end 丢掉，正是横屏内容压到挖孔下的原因。
+                    //
+                    // 用 `contentPadding` 而不是 modifier padding：底色仍然铺满全宽，
+                    // 缺口下方不会出现一条空白色带；列表也仍能滚到缺口区域之外。
+                    // 一级页（设置 Tab）在 MainShell 里，缺口已被 reserveRailSpace 消费，
+                    // 这里算出来就是 0，不会叠加第二遍。
+                    start = innerPadding.calculateStartPadding(layoutDirection),
+                    end = innerPadding.calculateEndPadding(layoutDirection),
                 ),
                 content = list,
             )

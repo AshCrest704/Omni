@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +38,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,7 +53,9 @@ import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.TopLayer
+import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
+import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -81,7 +86,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /**
@@ -123,22 +127,24 @@ fun HomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换）
+    val layoutDirection = LocalLayoutDirection.current
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
 
-    // 「滚动后才浮起」：contentOffset < -1f 表示已向上滚过，
-    // overscrollOffset != 0 表示正在过滚（内容不足一屏时唯一能触发的路径）。
-    // 不能用 canScrollBackward —— 它在内容不足一屏时恒为 false。
-    val topBarState = scrollBehavior.state
-    val isContentScrolled = topBarState.contentOffset < -1f || topBarState.overscrollOffset != 0f
+    // 「滚动后才浮起」：Mishka 同款阈值（`contentOffset < -1f` / `overscrollOffset < -1f`）
+    // + **粘滞**语义 —— 向上过滚触发后记住状态，松手回弹不归零。
+    // 首页初始只有一个输入卡（内容不足一屏），上一版靠 `overscrollOffset != 0f` 只能在过滚瞬间
+    // 闪一下，这就是「首页直接上滑不会触发悬浮控件」的根因；现在稳定保持。
+    // 判定状态由 snapshotFlow 驱动，滚动时不会逐帧重组整页。
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
 
     // 关闭模糊时传 null：玻璃组件会回落到不透明填充，而不是采样一个空层变黑块
     val samplingBackdrop: Backdrop? = if (blurEnabled) backdrop else null
 
-    // 小窗 / 分屏下渐进式模糊会把下方内容生硬截断（Miuix rc06 内部 band 裁剪区
-    // 按 systemBars + 常量算高度，窗口变矮时与顶栏可见范围对不齐）。
-    // 这是**规避而非修复**：多窗口形态下退化为普通玻璃顶栏（渐变 band 仍在）。
+    // 小窗 / 分屏**不再关闭**渐进式模糊：上一轮的多窗口门控是误判，
+    // 只剩「窗口高度 < 200dp 的极端小窗」一档兜底降级（见 rememberAllowProgressiveBlur）。
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
 
     // 全屏只可能有一个清晰度下拉展开，状态提到屏幕级，
@@ -160,14 +166,14 @@ fun HomeScreen(
                 // 渐进式模糊：顶栏自上而下从「模糊 32dp」渐变到「清晰」，
                 // 内容滚到顶栏下方时才有明显的渐进带。
                 // 前提是 backdrop 非空且运行时支持 shader，否则自动回退渐变 band。
-                // 小窗/分屏时强制关闭（见 allowProgressiveBlur 注释）。
+                // 小窗/分屏保持开启，只有极端小窗口才降级（见 allowProgressiveBlur 注释）。
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 backdrop = samplingBackdrop,
                 scrollBehavior = scrollBehavior,
-                // 玻璃按钮常驻（关键修复）：
-                // 该参数只决定「按钮材质进度/floating」，不参与 backdrop 采样门控。
-                // 传常量 true 而不是 `listState.canScrollBackward` —— 后者在内容不足一屏时
-                // 恒为 false，按钮材质进度一直是 0，于是「只有长列表才有玻璃」。
+                // 玻璃按钮「滚动后浮起」：该参数只决定按钮材质进度 / floating，
+                // 不参与 backdrop 采样门控。判定来自 `rememberIsContentScrolled`
+                // （Mishka 阈值 + 粘滞），不要退回 `listState.canScrollBackward` ——
+                // 它在内容不足一屏时恒为 false，会让首屏永远没有玻璃底。
                 // 渐进模糊带仍由 scrollBehavior.collapsedFraction 驱动，不受此值影响。
                 isContentScrolled = isContentScrolled,
                 actions = {
@@ -192,11 +198,19 @@ fun HomeScreen(
                     // 记录内容层供玻璃顶栏采样；必须排在内容绘制之前
                     .layerBackdrop(backdrop)
                     .scrollEndHaptic()
-                    .overScrollVertical()
+                    .overScrollVertical(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding(),
                     bottom = contentPadding.calculateBottomPadding(),
+                    // 横屏缺口 / 侧边导航栏：Miuix `Scaffold` 的 `contentWindowInsets`
+                    // 默认就是 `systemBars ∪ displayCutout`，且已 exclude 掉祖先消费过的 inset，
+                    // 所以 innerPadding 的 start/end 正是本页还需避让的横向安全区。
+                    // 之前只取 top/bottom、把 start/end 丢掉，就是横屏内容压到挖孔下的原因。
+                    // 用 contentPadding 而非 modifier padding：底色仍铺满全宽，缺口下方不留白条。
+                    // 一级页在 MainShell 内，缺口已被 reserveRailSpace 消费，这里恒为 0。
+                    start = innerPadding.calculateStartPadding(layoutDirection),
+                    end = innerPadding.calculateEndPadding(layoutDirection),
                 ),
             ) {
                 // ---- 输入区 ----

@@ -29,7 +29,6 @@ import com.ashcrest.omni.feature.settings.AboutScreen
 import com.ashcrest.omni.feature.settings.BackgroundSettingsScreen
 import com.ashcrest.omni.feature.settings.ConvertSettingsScreen
 import com.ashcrest.omni.feature.settings.DefaultContentScreen
-import com.ashcrest.omni.feature.settings.LicensesScreen
 import com.ashcrest.omni.feature.settings.ThemeSettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -328,7 +327,6 @@ private fun OmniRoot(
                 onOpenDefaultContent = { backStack.add(Route.DefaultContent) },
                 onOpenConvertSettings = { backStack.add(Route.ConvertSettings) },
                 onOpenBackgroundSettings = { backStack.add(Route.BackgroundSettings) },
-                onOpenLicenses = { backStack.add(Route.Licenses) },
             )
         }
 
@@ -354,10 +352,6 @@ private fun OmniRoot(
 
         entry<Route.BackgroundSettings>(swipeDismiss = secondarySwipe) {
             BackgroundSettingsScreen(onBack = { backStack.removeLastOrNull() })
-        }
-
-        entry<Route.Licenses>(swipeDismiss = secondarySwipe) {
-            LicensesScreen(onBack = { backStack.removeLastOrNull() })
         }
     }
 }

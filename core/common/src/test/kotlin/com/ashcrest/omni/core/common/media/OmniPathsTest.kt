@@ -16,7 +16,7 @@ class OmniPathsTest {
 
     @Test
     fun `download relative dir is Omni Download`() {
-        assertEquals("Omni/Download", OmniPaths.DOWNLOAD_RELATIVE_DIR)
+        assertEquals("Omni/OmniDownload", OmniPaths.DOWNLOAD_RELATIVE_DIR)
     }
 
     @Test
@@ -33,7 +33,7 @@ class OmniPathsTest {
 
     @Test
     fun `display paths omit storage root`() {
-        assertEquals("Omni/Download", OmniPaths.DOWNLOAD_DISPLAY_PATH)
+        assertEquals("Omni/OmniDownload", OmniPaths.DOWNLOAD_DISPLAY_PATH)
         assertEquals("Omni/格式转换", OmniPaths.CONVERT_DISPLAY_PATH)
         assertFalse(OmniPaths.DOWNLOAD_DISPLAY_PATH.contains("/storage/emulated/0"))
         assertFalse(OmniPaths.CONVERT_DISPLAY_PATH.contains("/storage/emulated/0"))
@@ -42,8 +42,8 @@ class OmniPathsTest {
     @Test
     fun `fallback prepends Download`() {
         assertEquals(
-            "Download/Omni/Download",
-            OmniPaths.fallbackOf("Omni/Download"),
+            "Download/Omni/OmniDownload",
+            OmniPaths.fallbackOf("Omni/OmniDownload"),
         )
         assertEquals(
             "Download/Omni/格式转换",
@@ -55,8 +55,8 @@ class OmniPathsTest {
     fun `fallback of already Download prefixed is unchanged`() {
         // 幂等：已经是回退路径时不能变成 Download/Download/...
         assertEquals(
-            "Download/Omni/Download",
-            OmniPaths.fallbackOf("Download/Omni/Download"),
+            "Download/Omni/OmniDownload",
+            OmniPaths.fallbackOf("Download/Omni/OmniDownload"),
         )
         assertEquals("Download", OmniPaths.fallbackOf("Download"))
     }
@@ -64,20 +64,20 @@ class OmniPathsTest {
     @Test
     fun `displayPath returns default when tree uri blank`() {
         assertEquals(
-            "Omni/Download",
+            "Omni/OmniDownload",
             OmniPaths.displayPath("", OmniPaths.DOWNLOAD_DISPLAY_PATH),
         )
         assertEquals(
-            "Omni/Download",
+            "Omni/OmniDownload",
             OmniPaths.displayPath("   ", OmniPaths.DOWNLOAD_DISPLAY_PATH),
         )
     }
 
     @Test
     fun `displayPath parses saf tree uri`() {
-        val uri = "content://com.android.externalstorage.documents/tree/primary%3AOmni%2FDownload"
+        val uri = "content://com.android.externalstorage.documents/tree/primary%3AOmni%2FOmniDownload"
         assertEquals(
-            "Omni/Download",
+            "Omni/OmniDownload",
             OmniPaths.displayPath(uri, OmniPaths.DOWNLOAD_DISPLAY_PATH),
         )
     }
@@ -110,8 +110,8 @@ class OmniPathsTest {
     @Test
     fun `stripStorageRoot removes prefix`() {
         assertEquals(
-            "/Omni/Download",
-            OmniPaths.stripStorageRoot("/storage/emulated/0/Omni/Download"),
+            "/Omni/OmniDownload",
+            OmniPaths.stripStorageRoot("/storage/emulated/0/Omni/OmniDownload"),
         )
         assertEquals("/Omni", OmniPaths.stripStorageRoot("/Omni"))
         assertEquals("/", OmniPaths.stripStorageRoot("/storage/emulated/0"))
@@ -129,8 +129,8 @@ class OmniPathsTest {
 
     @Test
     fun `ellipsizeMiddle no-op when short enough`() {
-        assertEquals("/Omni/Download", OmniPaths.ellipsizeMiddle("/Omni/Download", 40))
-        assertEquals("/Omni/Download", OmniPaths.ellipsizeMiddle("/Omni/Download", 0))
+        assertEquals("/Omni/OmniDownload", OmniPaths.ellipsizeMiddle("/Omni/OmniDownload", 40))
+        assertEquals("/Omni/OmniDownload", OmniPaths.ellipsizeMiddle("/Omni/OmniDownload", 0))
     }
 
     @Test
