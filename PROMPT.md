@@ -14,6 +14,7 @@
 | v2.3 | 2026-12-13 | 横屏 `displayCutout` inset；悬浮控件粘滞触发（修复 `overscrollOffset` 恒为 0 的真根因）；小窗渐进模糊恢复（上轮为误判）；关于页重构为 OS3 Foreground Blur 并合并开源许可；设备型号与代号识别；下载页 Tab 改弹簧切页；下载路径改 `Omni/OmniDownload`。220 个单测全绿 |
 | v2.4 | 2026-12-13 | 修复 `.bin` 扩展名（`extensionFor` 兜底语义重写 + Content-Type 落盘前校正）；实现系统下载器；关于页 logo 随滚动上移 + 真 App 图标；通知权限首次启动申请与开关联动；底栏改名「媒体」+ 换图标（wght=330）；悬浮控件下滑回落；下载页 Tab 与底栏共用 `TabPagerState`。234 个单测全绿 |
 | v2.5 | 2026-12-13 | 优化 APK 体积 19.59 → 19.04 MB（移除未使用的 jsoup / WorkManager 依赖、清理失效 proguard 规则、收窄 parser-core 过度保留）。dex 4.93 → 4.38 MB |
+| v2.6 | 2026-12-13 | 宽屏 Rail 改为悬浮覆盖（修复内容被裁切）；关于页精简为只保留开源许可 + 项目链接；**29 → 5 个 Gradle 模块**重构（零功能损失）；Apache-2.0 开源（LICENSE + NOTICE + 公开 CI + README）。234 个单测全绿 |
 
 ### 验收状态（实测，v2.0）
 
@@ -203,53 +204,67 @@ ksp(libs.kotlin.metadata.jvm)   // 覆盖 2.3.21 -> 2.5.0
 
 ## 3. 模块结构
 
+**5 个 Gradle 模块**（v2.6 起；此前是 29 个，过度拆分已合并）。
+**包名与合并前完全一致** —— 只合并 Gradle 模块，源码分包不动。
+
 ```
 Omni/
 ├── app/                       应用壳：MainActivity、NavDisplay 路由、DI 装配
 ├── build-logic/               约定插件（AGP 9 + Kotlin 内置）
-├── core/
+├── core/                      数据层与基础设施（原 core:* 8 个模块）
 │   ├── common/                AppResult / AppError / Formats / MediaNames / Urls / Platform
-│   ├── ui/                    Miuix 主题、Glass 骨架、通用组件
+│   ├── ui/                    Miuix 主题、Glass 骨架、通用组件、effect（OS3 背景）
 │   ├── network/               HttpClients 矩阵、HttpFetcher、CookieJar、平台请求头
 │   ├── datastore/             OmniSettings + SettingsRepository（DataStore）
 │   ├── database/              Room 实体、DAO、迁移
 │   ├── downloader/            下载引擎：Range 策略、续传、MediaStore 落盘、调度、前台服务
 │   ├── converter/             转换引擎：Muxer / MediaCodec / Image 三路径
-│   └── system/                厂商识别、内存压力、后台保活引导、系统适配
-├── parser/
-│   ├── parser-core/           IParser 契约、MediaInfo、ParserRegistry、ParseSupport
-│   ├── parser-douyin/         抖音（含图集 / 实况 / CDN 直链）
-│   ├── parser-kuaishou/       快手（INIT_STATE + APOLLO_STATE 双路）
-│   ├── parser-bilibili/       B 站（DASH + WBI + CDN 镜像改写）
-│   ├── parser-xiaohongshu/    小红书（undefined 清洗 + 图片 URL 归一化）
-│   ├── parser-weibo/          微博（code=100000 才是成功）
-│   ├── parser-netease/        网易云（eapi AES 加密）
-│   ├── parser-toutiao/        今日头条
-│   ├── parser-pipixia/        皮皮虾
-│   ├── parser-pipigaoxiao/    皮皮搞笑
-│   ├── parser-zuiyou/         最右
-│   ├── parser-doubao/         豆包
-│   ├── parser-jimeng/         即梦 AI
-│   ├── parser-youtube/        YouTube（InnerTube 多客户端探针）
-│   ├── parser-x/              X / Twitter（syndication）
-│   └── parser-instagram/      Instagram
-└── feature/
-    ├── feature-home/          首页：粘贴 → 解析 → 内联勾选 → 下载
-    ├── feature-download/      下载任务中心
-    ├── feature-convert/       转格式
-    └── feature-settings/      设置（含 6 个二级页）
+│   ├── system/                设备识别、通知权限、后台保活引导
+│   └── parser/core/           ⚠️ IParser 契约、MediaInfo、TrackVariant、ParseResult
+├── parser/                    15 个平台解析器（原 parser:* 16 个模块）
+│   ├── douyin/                抖音（含图集 / 实况 / CDN 直链）
+│   ├── kuaishou/              快手（INIT_STATE + APOLLO_STATE 双路）
+│   ├── bilibili/              B 站（DASH + WBI + CDN 镜像改写）
+│   ├── xiaohongshu/           小红书（undefined 清洗 + 图片 URL 归一化）
+│   ├── weibo/                 微博（code=100000 才是成功）
+│   ├── netease/               网易云（eapi AES 加密）
+│   ├── toutiao/ pipixia/ pipigaoxiao/ zuiyou/ doubao/ jimeng/
+│   └── youtube/ x/ instagram/
+└── feature/                   4 个一级页面（原 feature:* 4 个模块）
+    ├── home/                  媒体页：粘贴 → 解析 → 内联勾选 → 下载
+    ├── download/              下载任务中心
+    ├── convert/               转格式
+    └── settings/              设置（含 6 个二级页）
 ```
 
 ### 3.1 依赖方向（单向，不得反向）
 
 ```
-app → feature:* → core:* / parser:*
-parser:* → parser-core → core:common / core:network
-core:downloader → core:common / core:network / core:database / core:datastore / parser-core
+:app → :feature → :parser → :core
+:app → :parser / :core
 ```
+
+**⚠️ 为什么 `parser.core` 包物理位于 `:core` 模块**：
+`core:downloader` 的 `DownloadPlanner` / `MediaJob` 以 `MediaInfo` / `TrackVariant`
+作为**输入形态**，而 parser-core 又反向依赖 `core:common` / `core:network`。
+合成两个大模块后这会变成 `:core ⇄ :parser` 循环依赖。
+解法是把 `com.ashcrest.omni.parser.core` 这个**纯数据契约包**下沉到 `:core`
+（它本来就只依赖 core:common / core:network，是层级最低的一层），
+包名与源文件内容一行未改，只是换了 Gradle 模块归属。
 
 **平台模块只做三件事**：识别链接 → 发请求 → 返回 `MediaInfo`。
 不做 IO 调度、不做下载、不缓存 —— 换平台时下载引擎完全不用改。
+
+### 3.2 合并时踩过的两个「静默失效」坑
+
+1. **manifest 相对类名**：`core:downloader` 的 manifest 原本写
+   `.service.DownloadForegroundService`，解析为 `...core.downloader.service.X`。
+   合并后 namespace 变 `com.ashcrest.omni.core`，相对写法会错解析成
+   `...core.service.X` —— 前台下载服务与开机恢复广播会**静默失效且编译不报错**。
+   已全部改全限定名。
+2. **Compose BOM 必须 `api(platform(...))`**：`:core` 用 `api` 把 Compose/Miuix
+   传给下游，而 `libs.androidx.compose.*` 坐标不带版本号。BOM 若留在
+   `implementation` 里，下游会报 `Could not find androidx.compose.material3:material3:`（空版本）。
 
 ---
 
@@ -830,6 +845,19 @@ Rail 放在 content 槽背景 Box 之后（绘制在 pager 之上），且在
 4. 不得在代码中硬编码签名口令、Cookie、密钥。
 5. 不得跳过完整性校验直接声称「已实现工业级」。
 6. 不得在未告知的情况下更改产物落盘路径或命名规则。
+
+### 9.1 README.md 更新规则（**只在新增功能时更新**）
+
+README 面向使用者，只在**功能面发生变化**时才改：
+
+- ✅ **要更新**：新增一个下载平台、新增一种转换目标格式、新增一个功能模块
+  （例如将来加入「批量下载」「订阅」这类新能力）
+- ❌ **不更新**：修 bug、调 UI、改依赖版本、重构代码、优化体积、改构建方式
+
+换句话说：**当前 README 描述的是「下载 + 转换」这两个功能集合。
+只有当第三个功能出现时，才需要动它。**
+
+例外：仓库地址、许可证、项目结构这类**会让 README 内容失真**的元信息变更，随对应变更一起改。
 
 ---
 
