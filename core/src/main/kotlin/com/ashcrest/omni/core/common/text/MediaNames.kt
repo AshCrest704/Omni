@@ -54,27 +54,52 @@ object MediaNames {
     }
 
     /**
-     * 按 UTF-8 字节数截断，**不会劈开代理对**。
+     * 按 UTF-8 字节数截断文件名，**不会劈开代理对**，且**保证保留扩展名**。
      *
-     * 直接 `substring(0, n)` 可能把 emoji 的代理对切成两半，
-     * 落盘时变成乱码方块。这里按 codePoint 遍历累加字节数。
+     * ## 为什么必须保留扩展名（用户反馈的「下载的文件没有后缀」）
+     *
+     * 旧实现是从头往后累加字节，达到上限就停 —— 标题很长时（抖音作品标题
+     * 动辄几十字），`.mp4` / `.jpg` 这些后缀正好落在被截掉的部分里，
+     * 落盘文件名就变成纯标题、没有后缀。
+     *
+     * 系统下载器路径尤其明显：它按文件名决定落盘名，没有后缀就认不出格式；
+     * 自建引擎因为还会用响应 `Content-Type` 二次校正，所以问题被掩盖了。
+     *
+     * 现在改成：**先分离扩展名，截断主体，再把扩展名接回去**。
+     * 扩展名本身通常只有 2~5 字节，从上限里预留出来即可。
+     *
+     * @param maxBytes 总字节数上限（含扩展名）
      */
     fun truncateByUtf8Bytes(text: String, maxBytes: Int): String {
         if (text.toByteArray(Charsets.UTF_8).size <= maxBytes) return text
+
+        // 分离扩展名：只认「最后一个点之后是 1~8 个 ASCII 字母数字」的情况，
+        // 避免把 `标题.第2集` 这种当扩展名。
+        val dot = text.lastIndexOf('.')
+        val rawExt = if (dot > 0 && dot < text.length - 1) text.substring(dot + 1) else ""
+        val ext = rawExt.takeIf { it.length in 1..8 && it.all { ch -> ch.isLetterOrDigit() && ch.code < 128 } }
+        val suffix = if (ext != null) ".$ext" else ""
+        val base = if (ext != null) text.substring(0, dot) else text
+
+        // 给扩展名预留字节，主体可用的上限相应减少
+        val suffixBytes = suffix.toByteArray(Charsets.UTF_8).size
+        val budget = (maxBytes - suffixBytes).coerceAtLeast(0)
+
         var used = 0
-        val sb = StringBuilder(text.length)
+        val sb = StringBuilder(base.length)
         var i = 0
-        while (i < text.length) {
-            val cp = text.codePointAt(i)
+        while (i < base.length) {
+            val cp = base.codePointAt(i)
             val charCount = Character.charCount(cp)
             val bytes = utf8Length(cp)
-            if (used + bytes > maxBytes) break
+            if (used + bytes > budget) break
             sb.appendCodePoint(cp)
             used += bytes
             i += charCount
         }
-        val result = sb.toString().trim()
-        return result.ifBlank { FALLBACK }
+        val truncated = sb.toString().trim().trimEnd('.')
+        // 主体全被截空时用兜底名，但**仍要保留扩展名**
+        return (truncated.ifBlank { FALLBACK }) + suffix
     }
 
     /**

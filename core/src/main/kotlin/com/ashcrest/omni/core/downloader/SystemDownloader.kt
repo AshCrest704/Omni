@@ -143,7 +143,21 @@ class SystemDownloader @Inject constructor(
         val subPath = destinationSubPath(job.relativeDir, fileName)
 
         val request = AndroidDownloadManager.Request(Uri.parse(job.url))
-            .setTitle(job.title.ifBlank { fileName })
+            // **`setTitle` 必须带扩展名**（不能只传 `job.title`）。
+            //
+            // ## 为什么（用户反馈的「系统下载器下载的文件没有后缀」）
+            //
+            // 各 ROM 的 DownloadProvider 对 `subPath` 的处理不一致：
+            // - AOSP：把 subPath 的最后一段当文件名，`setTitle` 只用于通知文案；
+            // - **部分 ROM（含 MIUI / HyperOS）**：把 subPath 整体当**目录**，
+            //   文件名改用 `setTitle`，再按 MIME 补扩展名 ——
+            //   而 `setTitle` 传的是纯标题（无扩展名），MIME 又常是
+            //   `application/octet-stream`（无法反推扩展名），
+            //   最终落盘就是一个没有后缀的文件。
+            //
+            // 所以这里让 `setTitle` 也用 `fileName`（含扩展名）。
+            // 副作用仅是通知栏标题多了个后缀，比丢扩展名可接受得多。
+            .setTitle(fileName)
             .setDescription(descriptionOf(job))
             // MIME 必须显式给：系统会拿它决定「下载」列表里的分类与默认打开方式。
             // 用 MediaStoreWriter.resolveMime 保证与自建引擎同一套判定。

@@ -69,6 +69,37 @@ class MediaNamesTest {
     }
 
     @Test
+    fun `truncation keeps file extension`() {
+        // 回归测试：系统下载器下载的文件没有后缀。
+        // 根因是截断时从前往后累加字节，长标题把末尾的 `.mp4` 一起截掉了。
+        val long = "很长的标题".repeat(100) + ".mp4"
+        val name = MediaNames.truncateByUtf8Bytes(long, 180)
+
+        assertTrue("截断后必须保留扩展名，实际：$name", name.endsWith(".mp4"))
+        assertTrue(name.toByteArray(Charsets.UTF_8).size <= 180)
+    }
+
+    @Test
+    fun `truncation keeps short extension when title is huge`() {
+        val long = "标题".repeat(500) + ".jpg"
+        val name = MediaNames.truncateByUtf8Bytes(long, 60)
+
+        assertTrue("实际：$name", name.endsWith(".jpg"))
+        assertTrue(name.toByteArray(Charsets.UTF_8).size <= 60)
+    }
+
+    @Test
+    fun `truncation treats non extension dot as part of title`() {
+        // `标题.第2集` 里的 `.第2集` 不是扩展名（含非 ASCII 字母），
+        // 不应该被当成后缀保留下来
+        val text = "很长的标题".repeat(100) + ".第2集"
+        val name = MediaNames.truncateByUtf8Bytes(text, 180)
+
+        assertTrue(name.toByteArray(Charsets.UTF_8).size <= 180)
+        assertFalse("非 ASCII 后缀不应被当作扩展名", name.endsWith(".第2集"))
+    }
+
+    @Test
     fun `fileName combines role and index`() {
         assertEquals(
             "标题-原图-1.jpg",
