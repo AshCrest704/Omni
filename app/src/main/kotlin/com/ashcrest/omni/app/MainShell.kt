@@ -154,15 +154,26 @@ private fun Modifier.reserveRailSpace(
             val placeable = measurable.measure(constraints)
             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         } else {
-            // 关键：把子节点的可用宽度放宽 insetPx（等价于 Mishka 的 `constraints.offset(-insetPx)`），
-            // 让它按「左边没有 Rail」的宽度布局，而不是被压窄。
-            // `Constraints.offset()` 是 androidx 内部 API，这里用公开的 `copy()` 表达同一语义。
-            val widened = constraints.copy(
+            // Mishka `sidebarStartInset()` 的等价实现（**注意方向**）：
+            //
+            //   `constraints.offset(horizontal = -insetPx)` 是**收窄**可用宽度
+            //   （offset 会把 horizontal 加到 min/max 上，负数即减小），
+            //   等价于这里的 `maxWidth = W - insetPx`。
+            //
+            //   然后 `layout(placeable.width + insetPx, ...)` 把容器宽度补回 W，
+            //   再 `place(insetPx, 0)` 把内容推到 Rail 右侧 —— 容器仍是全宽，
+            //   所以不会溢出父级、不会被裁切。
+            //
+            // 曾经写反成「加宽测量 + 右移但容器不补」，结果内容右侧溢出 W
+            // 被父级裁掉，表现为用户截图里的「摄像头区域被裁切」。
+            //
+            // `Constraints.offset()` 是 androidx 内部 API，用公开的 `copy()` 表达同一语义。
+            val narrowed = constraints.copy(
                 minWidth = (constraints.minWidth - insetPx).coerceAtLeast(0),
-                maxWidth = (constraints.maxWidth + insetPx),
+                maxWidth = (constraints.maxWidth - insetPx).coerceAtLeast(0),
             )
-            val placeable = measurable.measure(widened)
-            layout(placeable.width, placeable.height) {
+            val placeable = measurable.measure(narrowed)
+            layout(placeable.width + insetPx, placeable.height) {
                 placeable.place(insetPx, 0)
             }
         }

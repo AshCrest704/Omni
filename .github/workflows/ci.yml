@@ -141,22 +141,27 @@ jobs:
         run: ./gradlew assembleRelease --console=plain --stacktrace -PskipApkPublish
 
       # 把产物改成带版本号的可读文件名（与本地发布命名一致）。
+      #
+      # **debug 与 release 分开放**：早期两者都放 `out/` 根下，导致
+      # release 的 glob `out/Omni-*.apk` 把 `Omni-x.y.z(N)-debug.apk` 也匹配进去，
+      # release artifact 里混入两个 APK（体积翻倍）。分目录后从结构上杜绝。
       - name: Rename APK artifacts
         if: always()
         run: |
           set -euo pipefail
           VERSION=$(grep '^versionName=' version.properties | cut -d= -f2)
           CODE=$(grep '^versionCode=' version.properties | cut -d= -f2)
-          mkdir -p out
+          mkdir -p out/debug out/release
           for f in app/build/outputs/apk/debug/*.apk; do
             [ -f "$f" ] || continue
-            cp "$f" "out/Omni-${VERSION}(${CODE})-debug.apk"
+            cp "$f" "out/debug/Omni-${VERSION}(${CODE})-debug.apk"
           done
           for f in app/build/outputs/apk/release/*.apk; do
             [ -f "$f" ] || continue
-            cp "$f" "out/Omni-${VERSION}(${CODE}).apk"
+            cp "$f" "out/release/Omni-${VERSION}(${CODE}).apk"
           done
-          ls -lh out/
+          echo "--- debug ---"; ls -lh out/debug/
+          echo "--- release ---"; ls -lh out/release/
 
       # 打印签名指纹，方便确认 CI 产物用的是哪个密钥。
       - name: Verify APK signatures
@@ -164,7 +169,7 @@ jobs:
         run: |
           set -euo pipefail
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -1)
-          for f in out/*.apk; do
+          for f in out/debug/*.apk out/release/*.apk; do
             [ -f "$f" ] || continue
             echo "=== $f ==="
             "$APKSIGNER" verify --print-certs "$f" 2>&1 | grep -Ei "Signer #1 (CN|certificate DN)|SHA-256" | head -4 || echo "未签名"
@@ -186,7 +191,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Omni-debug-apk
-          path: out/*-debug.apk
+          path: out/debug/*.apk
           if-no-files-found: warn
           retention-days: 30
 
@@ -195,6 +200,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Omni-release-apk
-          path: out/Omni-*.apk
+          path: out/release/*.apk
           if-no-files-found: warn
           retention-days: 30
