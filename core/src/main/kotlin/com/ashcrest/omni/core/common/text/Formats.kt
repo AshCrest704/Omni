@@ -95,6 +95,52 @@ object Formats {
         }
     }
 
+    /**
+     * **时刻**的绝对时间格式，用于「这个文件是什么时候下的」。
+     *
+     * 输出按距今时长选择精度，避免信息冗余：
+     * - 今天：`14:32`
+     * - 昨天：`昨天 14:32`
+     * - 今年内更早：`3月5日 14:32`
+     * - 跨年：`2025/3/5 14:32`
+     *
+     * ## 为什么用 `java.util.Calendar` 而不是 `java.time`
+     *
+     * `java.time` 在 API 26+ 才原生可用。本项目 `minSdk = 36`，
+     * 理论上可以直接用；这里仍用 `Calendar` 是为了与项目现有代码
+     * （`Formats` 之外的历史实现）保持一致，避免混用两套时间 API。
+     *
+     * @param millis UTC 毫秒（`System.currentTimeMillis()` 的语义）
+     */
+    fun timestamp(millis: Long): String {
+        if (millis <= 0) return ""
+        val then = java.util.Calendar.getInstance().apply { timeInMillis = millis }
+        val now = java.util.Calendar.getInstance()
+
+        val hm = "${pad(then.get(java.util.Calendar.HOUR_OF_DAY).toLong())}:" +
+            pad(then.get(java.util.Calendar.MINUTE).toLong())
+
+        // 同一自然日 → 只显示时分
+        val sameDay = then.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) &&
+            then.get(java.util.Calendar.DAY_OF_YEAR) == now.get(java.util.Calendar.DAY_OF_YEAR)
+        if (sameDay) return hm
+
+        // 昨天：用 DAY_OF_YEAR 差判断（跨月安全，但不能跨年，所以先比 YEAR）
+        val yesterday = now.clone() as java.util.Calendar
+        yesterday.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        val isYesterday = then.get(java.util.Calendar.YEAR) == yesterday.get(java.util.Calendar.YEAR) &&
+            then.get(java.util.Calendar.DAY_OF_YEAR) == yesterday.get(java.util.Calendar.DAY_OF_YEAR)
+        if (isYesterday) return "昨天 $hm"
+
+        val month = then.get(java.util.Calendar.MONTH) + 1
+        val day = then.get(java.util.Calendar.DAY_OF_MONTH)
+        return if (then.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR)) {
+            "${month}月${day}日 $hm"
+        } else {
+            "${then.get(java.util.Calendar.YEAR)}/${month}/${day} $hm"
+        }
+    }
+
     private fun pad(value: Long): String = if (value < 10) "0$value" else value.toString()
 
     /**

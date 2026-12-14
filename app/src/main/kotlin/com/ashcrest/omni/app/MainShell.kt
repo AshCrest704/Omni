@@ -437,18 +437,22 @@ private fun MainShellContent(
         modifier = Modifier.fillMaxSize(),
         // 透明容器：背景由 pager 所在的 Box 绘制（同时作为玻璃采样源）
         containerColor = Color.Transparent,
-        // ## 为什么必须显式指定 `contentWindowInsets`
+        // ## 横向缺口统一由 `reserveRailSpace` 处理，Scaffold 只负责上下
         //
-        // `Scaffold` 默认会把 `bottomBar` **已消费的 inset 从内容的 inset 里扣掉**。
-        // iOS 底栏内部有 `windowInsetsPadding(displayCutout ∪ navigationBars)` 来把
-        // 自己挪到挖孔右边，这会把横向 inset 标记为「已消费」——
-        // 于是 Scaffold 给内容的 `innerPadding.start` 变成 0，pager 不再让位，
-        // 页面内容直接压到左侧挖孔下（用户反馈的「iOS 风格下摄像头区域还是有问题」）。
+        // `Scaffold` 默认会把 `bottomBar` 已消费的 inset 从内容 inset 里扣掉。
+        // iOS 底栏内部有 `windowInsetsPadding(displayCutout ∪ navigationBars)`
+        // 把自己挪到挖孔右边 —— 这会污染 Scaffold 对内容侧 inset 的计算。
         //
-        // 这里显式把内容侧 inset 固定为 `systemBars ∪ displayCutout`，
-        // 让 pager 侧的让位**不依赖**底栏是否消费过 inset。
-        // 底栏自己的让位逻辑保持原样（它内部那层 windowInsetsPadding 仍生效）。
-        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+        // 之前试过两种做法，都错：
+        // 1. 不指定 → iOS 风格下内容侧 `innerPadding.start = 0`，pager 不让位，压到挖孔；
+        // 2. 指定成 `systemBars ∪ displayCutout` → `reserveRailSpace` 又让一次，
+        //    **双重让位**导致内容整体左移、左侧露出相邻 pager 页（用户截图的景象）。
+        //
+        // 正确做法：Scaffold 的 contentWindowInsets **只保留纵向**，
+        // 横向缺口完全交给 pager 外层的 `reserveRailSpace` 统一处理一次。
+        contentWindowInsets = WindowInsets.systemBars
+            .union(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Vertical),
         bottomBar = {
             // 用侧边栏时不给底栏：导航改由覆盖在内容之上的 GlassNavigationRail 承担。
             // 反之（含横屏选 iOS 底栏）走底栏分支，样式跟随设置。

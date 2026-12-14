@@ -54,11 +54,10 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.rememberNavigationEventState
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -78,6 +77,7 @@ import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
@@ -85,15 +85,13 @@ import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -296,23 +294,55 @@ fun DownloadScreen(
                     }
                 },
                 actions = {
-                    // 右上角：More 按钮，点击弹出批量操作菜单（全部开始 / 全部暂停）。
+                    // ## 两种状态互换（用户要求）
                     //
-                    // 早期这里是 Delete 图标 + 「清理已结束任务」，但那个操作
-                    // 只在一个地方能用，却占了最显眼的位置。改成 More 菜单后
-                    // 能容纳一组批量操作，语义也更准确。
-                    GlassIconButton(
-                        onClick = { moreMenuOpen = true },
-                        modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-                    ) {
-                        Icon(
-                            imageVector = remember {
-                                MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                    // - **普通态**：`More` 图标 → 弹出批量操作菜单（全部开始 / 全部暂停）
+                    // - **多选态**：`SelectAll` 图标 → 一键全选当前列表
+                    //
+                    // 全选后图标变**蓝色**（主色），作为「已经全选过了」的状态反馈 ——
+                    // 再点一次也可以，但因为已全选所以是无操作（保持幂等）。
+                    if (selectionMode) {
+                        // 判断是否已全选：当前筛选页可见的任务全部在 selectedKeys 里
+                        val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
+                        val allSelected = visibleKeys.isNotEmpty() && visibleKeys.all { selectedKeys[it] == true }
+
+                        GlassIconButton(
+                            onClick = {
+                                if (allSelected) {
+                                    // 已全选时再点：取消全选（常见交互约定）
+                                    selectedKeys.clear()
+                                } else {
+                                    visibleKeys.forEach { selectedKeys[it] = true }
+                                }
                             },
-                            contentDescription = "更多操作",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                        )
+                        ) {
+                            Icon(
+                                imageVector = remember {
+                                    MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                                },
+                                contentDescription = if (allSelected) "取消全选" else "全选",
+                                // 全选后转主色（蓝），未全选时保持常态色
+                                tint = if (allSelected) {
+                                    MiuixTheme.colorScheme.primary
+                                } else {
+                                    MiuixTheme.colorScheme.onSurface
+                                },
+                            )
+                        }
+                    } else {
+                        GlassIconButton(
+                            onClick = { moreMenuOpen = true },
+                            modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
+                        ) {
+                            Icon(
+                                imageVector = remember {
+                                    MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                                },
+                                contentDescription = "更多操作",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                                modifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                            )
+                        }
                     }
                 },
                 bottomContent = {
@@ -577,14 +607,26 @@ fun DownloadScreen(
                             )
                             Spacer(Modifier.height(16.dp))
     
-                            // 「同时删除本地文件」勾选项：Checkbox + 文案，居中排布
+                            // 「同时删除本地文件」勾选项。
+                            //
+                            // ## 只有 Checkbox 自己响应点击（不要整行可点）
+                            //
+                            // 早期把整行包了 `Modifier.clickable`，结果是点这一行任意位置
+                            // 都会触发一处覆盖整行宽度的**压暗 + 按压涟漪**（用户反馈
+                            // 「点击时这个按压动画和压暗」）。
+                            //
+                            // 现在把点击交给 `MiuixCheckbox` 自己的 `onClick`，
+                            // 只有 Checkbox 本体会出现 Miuix 的按压反馈。
+                            // 文案只是标签，不参与交互 —— 这也符合「勾选框 + 说明文字」
+                            // 这种表单控件的常规语义。
+                            //
+                            // 左对齐：`Arrangement.Start`（原来是 Center，
+                            // 与上方居中的标题/说明不一致，用户要求改成左对齐）。
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
+                                horizontalArrangement = Arrangement.Start,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { deleteWithLocalFiles = !deleteWithLocalFiles }
                                     .padding(vertical = 8.dp),
                             ) {
                                 // Miuix 的 `Checkbox` 用 `ToggleableState` + `onClick`，
@@ -758,19 +800,35 @@ private fun TaskCard(
         else -> null
     }
 
+    // ## 为什么用 `Card` 原生的交互参数，而不是外挂 `combinedClickable`
+    //
+    // 早期把 `combinedClickable` 加在 `Card` 的 modifier 上，导致两个问题：
+    // 1. 涟漪层是**矩形**、不吃 `Card` 的圆角，长按时四个角露出发暗的直角；
+    // 2. 按下反馈由外层的 Material indication 提供，与 Miuix 的
+    //    `MiuixIndication` 视觉语言不一致（用户要求「全局统一用 Miuix 效果」）。
+    //
+    // Miuix 的 `Card` 本身提供完整的交互能力：
+    // - `onClick` / `onLongPress` —— 点击与长按
+    // - `showIndication` —— 是否显示涟漪（用 `LocalIndication`，即 Miuix 自己那套，
+    //   且**正确裁剪到圆角内**）
+    // - `holdDownState` —— hold 住时保持按下态（多选态下让卡片保持压暗，
+    //   提示「这张卡被选中了」）
+    // - `pressFeedbackType` —— `Sink`（轻微下沉）/ `Tilt`（按位置倾斜）
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GroupGutter)
-            .padding(bottom = GroupGutter)
-            // 长按进入多选：用 `combinedClickable` 同时处理点击与长按。
-            // 多选态下点击卡片切换勾选；非多选态下点击不做事（卡片本身没有
-            // 主点击动作，操作都在右侧按钮和长按菜单里）。
-            .combinedClickable(
-                onClick = { if (selectionMode) onToggleChecked() },
-                onLongClick = onLongPress,
-            ),
+            .padding(bottom = GroupGutter),
         cornerRadius = CardDefaults.CornerRadius,
+        // 长按有轻微下沉反馈，手感更实
+        pressFeedbackType = PressFeedbackType.Sink,
+        // 涟漪由 Miuix 的 LocalIndication 提供（已裁剪到圆角内）
+        showIndication = true,
+        // 多选态且已勾选时保持按下态：卡片持续压暗，
+        // 与右侧 Checkbox 形成双重确认（用户要求「长按后有压暗阴影」）
+        holdDownState = selectionMode && checked,
+        onClick = { if (selectionMode) onToggleChecked() },
+        onLongPress = onLongPress,
     ) {
         // 用 **content 槽**版本而不是 title/summary 参数版本。
         //
@@ -789,18 +847,39 @@ private fun TaskCard(
             },
             // 右：多选态显示勾选框，否则显示操作胶囊按钮
             //
-            // 两者的**优先级**：多选态下操作按钮会让位给勾选框 ——
-            // 此时用户的目标是「选哪些任务」，逐个操作暂停/继续反而会造成误触。
+            // ## 出现动画用「宽度展开 + 淡入」，而不是缩放
+            //
+            // `scaleIn` 是「从小变大地盖上去」，勾选框会与右侧边缘短暂重叠；
+            // 而这里需要的是**内容避让** —— 勾选框占位、左侧内容自然左移让出空间。
+            // `expandHorizontally(expandFrom = Alignment.End)` 让宽度从右往左展开，
+            // 配合 `fadeIn` 就是 Miuix 列表项增删的观感。
+            //
+            // 用 `folmeSpring` 物理弹簧（与项目其它动效一致），而不是 tween 线性。
+            //
+            // ## 优先级
+            //
+            // 多选态下操作按钮**让位**给勾选框：此时用户的目标是「选哪些任务」，
+            // 逐个操作暂停/继续反而会造成误触。
             endActions = if (selectionMode) {
                 {
                     AnimatedVisibility(
                         visible = selectionMode,
-                        enter = fadeIn() + scaleIn(),
-                        exit = fadeOut() + scaleOut(),
+                        enter = expandHorizontally(
+                            expandFrom = Alignment.End,
+                            animationSpec = folmeSpring(damping = 0.85f, response = 0.3f),
+                        ) + fadeIn(
+                            animationSpec = folmeSpring(damping = 1f, response = 0.24f),
+                        ),
+                        exit = shrinkHorizontally(
+                            shrinkTowards = Alignment.End,
+                            animationSpec = folmeSpring(damping = 1f, response = 0.24f),
+                        ) + fadeOut(
+                            animationSpec = folmeSpring(damping = 1f, response = 0.24f),
+                        ),
                     ) {
                         MiuixCheckbox(
                             state = if (checked) ToggleableState.On else ToggleableState.Off,
-                            // 点击交给外层 `combinedClickable`，这里只做显示，
+                            // 点击交给外层 `Card` 的 `onClick`，这里只做显示，
                             // 避免勾选框与卡片各自消费一次点击
                             onClick = null,
                         )
@@ -855,13 +934,16 @@ private fun TaskCard(
                         if (task.status == DownloadStatus.COMPLETED) {
                             // 已完成：显示「文件总大小 | 下载时间」
                             //
+                            // 「下载时间」是**完成的时刻**（如 `今天 14:32` / `12月13日 09:15`），
+                            // 不是耗时时长 —— 用户想看的是「这个文件什么时候下的」。
+                            //
                             // 为什么不显示「已下载/总大小」：已完成时两者相等，
-                            // 「6.73 MB/6.73 MB」是冗余信息；换成耗时更有用。
+                            // 「6.73 MB/6.73 MB」是冗余信息。
                             append(Formats.bytes(task.total.takeIf { it > 0 } ?: task.downloaded))
-                            val elapsed = task.elapsedMs
-                            if (elapsed > 0) {
+                            val finishedAt = task.entity.finishedAt
+                            if (finishedAt > 0) {
                                 append(" | ")
-                                append(Formats.durationCompact(elapsed))
+                                append(Formats.timestamp(finishedAt))
                             }
                         } else {
                             append(Formats.bytes(task.downloaded))

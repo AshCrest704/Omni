@@ -330,30 +330,22 @@ fun ThemeSettingsScreen(
                     // 四个控件与开关同处一个 Card，视觉上属于同一组。
                     CapturedAnimatedVisibility(
                         visible = settings.useMonet,
-                        // Miuix 的展开动画：`expandVertically` 用
-                        // `MiuixEasing` 的 emphasize 曲线 + 300ms，比 Compose 默认的
-                        // 线性展开更有「弹性铺开」的观感。
-                        // `alignment = Alignment.Top` 让内容从卡片顶部铺开，
-                        // 与下方新增项的视觉流向一致。
-                        // 用 Miuix 的 `folmeSpring` 弹性曲线，而不是 Compose 默认的
-                        // tween 线性展开 —— 展开时有轻微回弹，收起时干脆利落，
-                        // 与 Miuix 其它浮层（Dropdown / Dialog）的动效语言一致。
+                        // 与 Miuix 官方示例（`AppContent.kt`）完全一致的写法：
+                        // `fadeIn() + expandVertically(expandFrom = Top)`。
                         //
-                        // `folmeSpring()` 是 Miuix 的物理弹簧：damping 越大越"硬"，
-                        // stiffness 越大越快。展开用 0.85/380（有弹性但不夸张），
-                        // 收起用 1.0/420（无回弹、收得干净）。
-                        enter = expandVertically(
-                            expandFrom = Alignment.Top,
-                            animationSpec = folmeSpring(damping = 0.85f, response = 0.32f),
-                        ) + fadeIn(
-                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                        ),
-                        exit = shrinkVertically(
-                            shrinkTowards = Alignment.Top,
-                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                        ) + fadeOut(
-                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                        ),
+                        // ## 为什么不再自定义 `folmeSpring`
+                        //
+                        // 之前用 `folmeSpring(damping, response)` 手调物理参数，
+                        // 但展开/收起的时长与 Miuix 其它控件（开关、下拉、弹窗）
+                        // 对不上 —— 观感上是「这个动画比别处快一截」。
+                        //
+                        // 改成**默认规格**后，动画曲线与时长直接复用 Compose/Miuix
+                        // 的内置规格，与全应用其它 `AnimatedVisibility` 一致。
+                        //
+                        // `expandFrom = Top`：内容从卡片顶部向下铺开，
+                        // 与「开关打开 → 下方出现更多选项」的因果方向一致。
+                        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
                     ) {
                         Column {
                             DropdownSettingRow(
@@ -366,25 +358,25 @@ fun ThemeSettingsScreen(
                                 value = PaletteItems[paletteIndex],
                                 state = paletteDropdown,
                             )
-                        DropdownSettingRow(
-                            title = "色彩规范",
-                            value = ColorSpecItems[colorSpecIndex],
-                            state = colorSpecDropdown,
-                        )
-
-                        // 纯黑背景：属于「动态配色」的深度定制，放在 Monet 展开项里。
-                        // 只在深色下有意义（浅色下没有任何可「变黑」的区域），
-                        // 所以按当前**实际**深浅决定是否出现。
-                        if (isDarkNow) {
-                            SwitchPreference(
-                                title = "纯黑背景",
-                                summary = "深色模式下使用纯黑背景",
-                                checked = settings.pureBlack,
-                                onCheckedChange = viewModel::setPureBlack,
+                            DropdownSettingRow(
+                                title = "色彩规范",
+                                value = ColorSpecItems[colorSpecIndex],
+                                state = colorSpecDropdown,
                             )
+
+                            // 纯黑背景：属于「动态配色」的深度定制，放在 Monet 展开项里。
+                            // 只在深色下有意义（浅色下没有任何可「变黑」的区域），
+                            // 所以按当前**实际**深浅决定是否出现。
+                            if (isDarkNow) {
+                                SwitchPreference(
+                                    title = "纯黑背景",
+                                    summary = "深色模式下使用纯黑背景",
+                                    checked = settings.pureBlack,
+                                    onCheckedChange = viewModel::setPureBlack,
+                                )
+                            }
                         }
                     }
-                }
             }
         }
 
