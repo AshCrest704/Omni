@@ -94,6 +94,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import top.yukonga.miuix.kmp.glass.GlassMotion
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -988,22 +990,30 @@ private fun TaskCard(
             // 勾选框从右往左展开占位，操作按钮同步收窄，左侧内容因此**平滑左移**
             // 让出空间，而不是瞬间跳位。
             endActions = {
+                // ## 用「交叉淡入淡出 + SizeTransform(clip = false)」而非 expand/shrink
+                //
+                // 之前用 `expandHorizontally` / `shrinkHorizontally` 做宽度过渡，
+                // 它们会**在水平方向裁剪自己的内容** —— 勾选框在展开过程中被切掉一半，
+                // 再加上 `AnimatedContent` 默认 `contentAlignment = TopStart`，
+                // 右侧对齐的勾选框会在动画中露出半截（用户截图里的问题）。
+                //
+                // 现在改为：
+                // - 内容交叉淡入淡出（Miuix 的 fadeIn / fadeOut 规格）
+                // - 尺寸变化走 `SizeTransform(clip = false)`，**不裁剪内容**，
+                //   宽度变化仍然平滑，左侧内容因此自然左移让位
+                // - `contentAlignment = CenterEnd`：右侧对齐，宽度变化时锚点固定
                 AnimatedContent(
                     targetState = if (selectionMode) TaskAction.CHECKBOX else TaskAction.PRIMARY,
                     transitionSpec = {
-                        // 用 Miuix 的 springOf 规格（damping 0.85 / response 0.3）
-                        // 做宽度与透明度过渡，与全应用其它动效一致。
-                        (fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                            expandHorizontally(
-                                expandFrom = Alignment.End,
-                                animationSpec = GlassMotion.springOf(0.85f, 0.3f),
-                            )) togetherWith
-                            (fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                                shrinkHorizontally(
-                                    shrinkTowards = Alignment.End,
-                                    animationSpec = GlassMotion.springOf(0.85f, 0.3f),
-                                ))
+                        (fadeIn(animationSpec = GlassMotion.fadeIn()) togetherWith
+                            fadeOut(animationSpec = GlassMotion.fadeOut()))
+                            .using(
+                                SizeTransform(clip = false) { _, _ ->
+                                    GlassMotion.springOf(0.85f, 0.3f)
+                                },
+                            )
                     },
+                    contentAlignment = Alignment.CenterEnd,
                     label = "taskEndAction",
                 ) { action ->
                     when (action) {
