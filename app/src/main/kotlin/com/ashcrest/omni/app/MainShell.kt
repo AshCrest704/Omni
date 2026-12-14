@@ -130,37 +130,6 @@ private val BottomBarHorizontalInset = 72.dp
  */
 private val WideIosBottomBarHorizontalInset = 72.dp
 
-/**
- * pager 外层的缺口让位（只处理横屏缺口，**不处理 Rail**）。
- *
- * ## 为什么 Rail 让位不放在这里
- *
- * `GlassNavigationRail` 是**悬浮覆盖层**（Mishka 同款）：内容保持全宽垫在它下面，
- * 让位由各页面内部的 `Modifier.sidebarStartInset()` 完成。
- *
- * 放在 pager 外层有两个问题：
- * 1. morph 动画每帧都改 `progress`，pager 层重新测量会牵动**整个页面树**
- *    （4 个 Tab + 各自的列表），代价远大于「页面内部只挪一次滚动容器」；
- * 2. 页面内部拿不到正确的可视宽度，Rail 底下的区域会被误判为可用空间。
- *
- * ## 宽屏时只让末端
- *
- * Rail 展开后占据起始边 262dp（`Margin` 12 + `ExpandedWidth` 250），
- * 起始边已由 Rail 自己的 `defaultWindowInsetsPadding` 处理
- * （`GlassNavigationRail` 内部会 `systemBars ∪ captionBar ∪ displayCutout` 全向 padding）。
- * 若这里再按 `Horizontal`（两侧都让）让一次，起始边会被叠加推两次 ——
- * 内容被挤窄后溢出裁切，正是「摄像头区域被裁掉」的成因。
- *
- * 顺带的作用是**消费**掉这些 inset：页面内部再调 `horizontalCutoutPadding()`
- * 的缺口部分会拿到 0，不会叠加第二遍。
- */
-private fun Modifier.reserveRailSpace(
-    railState: GlassNavigationRailState?,
-    cutoutInsets: WindowInsets,
-): Modifier {
-    // 宽屏时 cutoutInsets 已在调用处用 `.only(WindowInsetsSides.End)` 收窄过
-    return this.windowInsetsPadding(cutoutInsets)
-}
 
 /**
  * 一级页外壳：4 个 Tab + 悬浮玻璃底栏。
@@ -172,7 +141,7 @@ private fun Modifier.reserveRailSpace(
  * - **宽屏**：改用 [GlassNavigationRail] 侧边栏，**没有 iOS 风格分支** ——
  *   Rail 只有 Glass 一种形态。底栏不再组合。
  *
- * 宽屏下内容按 [GlassNavigationRailState.progress] 收窄并右移（见 [reserveRailSpace]），
+ * 宽屏下 Rail 面板按 [GlassNavigationRailState.progress] 展开/收起，
  * 因此 Rail 展开/收起时页面不会被遮挡，也不会因为逐帧读 progress 而重组。
  *
  * ## 背景采样
@@ -305,25 +274,6 @@ private fun MainShellContent(
 
     val backdrop = rememberLayerBackdrop()
 
-    // 横屏缺口 / 侧边导航栏：pager 外层统一避让一次（见 reserveRailSpace）。
-    // 在这里取而不是在 modifier 里取，是因为 `WindowInsets.displayCutout` 是 @Composable 取值。
-    //
-    // ## 为什么三种情况都要分清楚（踩过的坑）
-    //
-    // **有 Rail 时只让末端**：Rail 展开后本身就站在起始边并占据 262dp，
-    // Rail 内部 `defaultWindowInsetsPadding` 已经把起始边的缺口让掉了。
-    // 若这里再按 `Horizontal`（两侧都让）让一次，起始边会被「Rail 宽度 + 缺口」
-    // 叠加推两次 —— 内容被挤到很窄后溢出裁切（用户反馈的「摄像头区域被裁掉」）。
-    //
-    // **无 Rail 时（窄屏 / iOS 风格底栏）让两侧**：这两个分支没有 Rail 去处理起始边，
-    // 缺口必须由 pager 自己让。此前 iOS 风格在宽屏没走这个分支，
-    // 导致横屏时左侧摄像头区域的内容被裁掉。
-    val cutoutInsets = if (railState != null) {
-        rememberHorizontalCutoutInsets().only(WindowInsetsSides.End)
-    } else {
-        rememberHorizontalCutoutInsets()
-    }
-
     // 手势滑动后同步选中项已由 `rememberTabPagerState` 内部订阅，无需在这里重复 LaunchedEffect。
     //
     // 底栏图标：28.dp + **Regular（wght = 330）**。
@@ -448,19 +398,18 @@ private fun MainShellContent(
         modifier = Modifier.fillMaxSize(),
         // 透明容器：背景由 pager 所在的 Box 绘制（同时作为玻璃采样源）
         containerColor = Color.Transparent,
-        // ## 横向缺口统一由 `reserveRailSpace` 处理，Scaffold 只负责上下
+        // ## 横向缺口交给页面自己的 `Scaffold` 处理（参照 Mishka）
         //
-        // `Scaffold` 默认会把 `bottomBar` 已消费的 inset 从内容 inset 里扣掉。
-        // iOS 底栏内部有 `windowInsetsPadding(displayCutout ∪ navigationBars)`
-        // 把自己挪到挖孔右边 —— 这会污染 Scaffold 对内容侧 inset 的计算。
+        // Mishka 的 pager 是纯 `Modifier.fillMaxSize()`，缺口让位完全在各页面内部：
+        // 页面 `Scaffold.contentWindowInsets` 默认含 `displayCutout`，
+        // 页面再用 `innerPadding.calculateStartPadding` 消费它。
         //
-        // 之前试过两种做法，都错：
-        // 1. 不指定 → iOS 风格下内容侧 `innerPadding.start = 0`，pager 不让位，压到挖孔；
-        // 2. 指定成 `systemBars ∪ displayCutout` → `reserveRailSpace` 又让一次，
-        //    **双重让位**导致内容整体左移、左侧露出相邻 pager 页（用户截图的景象）。
+        // 所以**这一层（MainShellContent 的 Scaffold）不能再让位** ——
+        // 它只负责纵向（顶栏 / 底栏高度），横向交给页面。
         //
-        // 正确做法：Scaffold 的 contentWindowInsets **只保留纵向**，
-        // 横向缺口完全交给 pager 外层的 `reserveRailSpace` 统一处理一次。
+        // 注意：`bottomBar` 里 iOS 底栏会用 `padding` 按值让位横向缺口
+        // （不消费 inset，见 `horizontalCutoutPaddingByValue`），
+        // 所以不会污染这里的计算。
         contentWindowInsets = WindowInsets.systemBars
             .union(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Vertical),
@@ -541,38 +490,32 @@ private fun MainShellContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // ## `clipToBounds` 是必需的（修复「iOS 风格下左侧有遮挡」）
-                //
-                // `reserveRailSpace` 用 `windowInsetsPadding` 让出缺口后，pager 的
-                // 可用宽度比父 Box 小；而 `HorizontalPager` **不裁剪越界内容** ——
-                // 相邻页会按自己的宽度排布并溢出到父容器左侧，
-                // 于是屏幕上出现一条盖在挖孔区域的「前一页」残影
-                // （用户截图里橙框圈出的那块）。
-                //
-                // 默认风格（有 Rail）时 `cutoutInsets` 只让 End 边、pager 起点仍在
-                // 屏幕左缘，溢出量很小所以不明显；iOS 风格让了两侧，溢出就肉眼可见。
-                //
-                // 加 `clipToBounds` 后，所有越界绘制被裁掉 —— 与 Mishka 在
-                // 宽屏外层 `Box` 上加 `clipToBounds()` 的做法一致。
+                // `clipToBounds` 与 Mishka 宽屏外层 Box 的做法一致：
+                // pager 的相邻页会溢出到父容器边界外（`HorizontalPager` 不裁剪），
+                // 裁掉越界绘制可避免屏幕边缘出现邻页残影。
                 .clipToBounds()
                 .layerBackdrop(backdrop)
                 .background(MiuixTheme.colorScheme.surface),
         ) {
             HorizontalPager(
                 state = pagerState,
-                // 缺口让位在**这一层统一做一次并消费掉**，四个一级页内部不要再调
-                // `horizontalCutoutPadding()` 的缺口部分，否则会叠加第二遍。
+                // ## pager **不做任何横向让位**（参照 Mishka 重构）
                 //
-                // **Rail 让位不在这里做**：`GlassNavigationRail` 是悬浮覆盖层
-                // （Mishka 同款），内容保持全宽垫在它下面，让位由各页面内部的
-                // `sidebarStartInset()` 完成 —— 那里能读到 morph 动画的实时 progress，
-                // 而放在这里会让 pager 在 morph 期间逐帧重新布局整个页面树。
+                // Mishka 的 `pagerContent` 两处调用都是纯 `Modifier.fillMaxSize()`，
+                // 缺口让位**完全在各页面内部**完成（页面 `Scaffold` 的
+                // `contentWindowInsets` 默认含 `displayCutout`，页面再用
+                // `innerPadding.calculateStartPadding` 消费它）。
                 //
-                // 顺序：`reserveRailSpace` 必须在 `fillMaxSize` 之前 ——
-                // Modifier 链是 `A(B(content))`，左边的先拿到父级约束。
-                modifier = Modifier
-                    .reserveRailSpace(railState, cutoutInsets)
-                    .fillMaxSize(),
+                // 我们之前在这里用 `reserveRailSpace` 做了第二次让位，导致：
+                // 1. pager 的可用宽度小于父 Box；
+                // 2. `HorizontalPager` **不裁剪越界内容**，相邻页溢出到父容器左侧；
+                // 3. 屏幕上出现一条盖在挖孔区域的残影/UI（用户反复反馈的遮挡）。
+                //
+                // `clipToBounds` 只能把溢出"裁掉"，但 pager 的**内容本身仍然偏窄**
+                // （宽度少了缺口那一截），所以挖孔区域始终是错的。
+                //
+                // 现在改成与 Mishka 完全一致：pager 全宽、不让位，让位交给页面内部。
+                modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.Top,
                 // 固定对等页边界：关闭 pager 自身的横向 overscroll 位移，
                 // 子列表的纵向 overscroll / 下拉刷新不受影响
