@@ -419,13 +419,16 @@ fun IosLiquidGlassNavigationBar(
         }
     }
 
-    // **不要在这里再 `fillMaxWidth()`**：调用方可能通过 `modifier` 传限宽
-    // （宽屏下把胶囊收窄成一颗紧凑的浮起胶囊）。内部再强制 fillMaxWidth
-    // 会把外部的 widthIn(max = …) 覆盖掉，限宽失效。
+    // ## 容器必须全宽（参照 Mishka）
     //
-    // 宽度语义交给调用方：窄屏传 `fillMaxWidth()`，宽屏传
-    // `fillMaxWidth().widthIn(max = …)`。
-    Column(modifier = modifier) {
+    // Mishka 的 `LiquidGlassNavigationBar` 是 `Column(modifier.fillMaxWidth())` ——
+    // 强制全宽。这不是多余：下面的 `horizontalCutoutPaddingByValue()` 做挖孔让位时，
+    // 计算基准是**容器自己的左缘**。容器一旦不是全宽（比如被 `widthIn` 收窄并居中），
+    // 左缘就离开了屏幕左缘，让位量叠加后挖孔区域仍会被玻璃采样区覆盖。
+    //
+    // `modifier` 里的 `padding(horizontal = …)` 不受影响 —— padding 不改容器
+    // 的坐标原点语义，只是内容内缩。宽屏收窄正是靠这个。
+    Column(modifier = modifier.fillMaxWidth()) {
         BoxWithConstraints(
             modifier = Modifier
                 // ## 横向缺口：用「读值 + padding」而不是 `windowInsetsPadding`
@@ -444,8 +447,6 @@ fun IosLiquidGlassNavigationBar(
                 // `padding()` 只是布局偏移，不会在 `WindowInsets` 体系里标记消费，
                 // 所以 Scaffold 的 `innerPadding` 计算不受影响 ——
                 // pager 仍会正常让位一次，底栏自己也站到挖孔右边。
-                //
-                // 底栏内容很矮（胶囊一行），横向 padding 只影响其左右留白，不改视觉。
                 .horizontalCutoutPaddingByValue()
                 .fillMaxWidth()
                 .then(rememberLiquidNavBottomPadding()),

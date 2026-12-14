@@ -109,16 +109,26 @@ private val WideScreenMinWidthDp = 600
 private val BottomBarHorizontalInset = 72.dp
 
 /**
- * 宽屏（横屏 / 平板）时 iOS 悬浮底栏的最大宽度。
+ * 宽屏（横屏 / 平板）时 iOS 悬浮底栏的**水平内缩量**。
  *
- * iOS 风格的导航是**一颗浮起的胶囊**，宽屏下拉满整条会变成「一条栏」，
- * 失去悬浮感。但也不能太短 —— 320dp 时 3 个 Tab 挤得太紧（用户反馈「太短了」）。
+ * ## 为什么是 padding 而不是限制宽度
  *
- * 440dp 在典型横屏（约 900dp 宽）下约占 49%，既有悬浮感、又让每个 Tab 有
- * 足够的触摸宽度（约 146dp/项）。
+ * 底栏容器必须**保持全宽**，因为它的内部有
+ * `windowInsetsPadding(displayCutout ∪ navigationBars, only(Horizontal))`
+ * 来做挖孔让位 —— 那个计算的基准是**容器自己的左缘**。
+ * 一旦用 `widthIn` 把容器收窄并居中，容器左缘就离开了屏幕左缘，
+ * 内部 inset 让位失效，挖孔区域仍被玻璃采样区覆盖
+ * （iOS 风格横屏左侧有一块 UI 的成因）。
+ *
+ * 用 `padding(horizontal = …)` 则不同：容器的坐标原点语义不变，
+ * 内部 inset 让位仍以屏幕左缘为基准，只是内容左右各缩进一段。
+ *
+ * ## 取值
+ *
+ * 72dp 在典型横屏（约 900dp 宽）下让胶囊占屏宽约 84%，
+ * 横向留白够、悬浮感明显，同时每个 Tab 仍有充足的触摸宽度。
  */
-private val WideIosBottomBarMaxWidth = 440.dp
-
+private val WideIosBottomBarHorizontalInset = 72.dp
 
 /**
  * pager 外层的缺口让位（只处理横屏缺口，**不处理 Rail**）。
@@ -493,33 +503,34 @@ private fun MainShellContent(
                             //
                             // iOS 的悬浮导航在宽屏上拉满整条会变成「一条栏」，
                             // 失去悬浮感 → 用 `widthIn(max = 440.dp)` 封顶。
+                            // ## 宽度与缺口让位（参照 Mishka 重构）
                             //
-                            // ## 为什么**不在这里**做缺口让位（踩过的坑）
+                            // Mishka 的 iOS 底栏**不传 modifier**，组件内部
+                            // `Column(modifier.fillMaxWidth())` 自己占满全宽，
+                            // 然后靠内部 `windowInsetsPadding(displayCutout ∪ navigationBars,
+                            // only(Horizontal))` 让出两侧缺口。
                             //
-                            // 曾经在这里加过 `windowInsetsPadding(displayCutout ∪ navigationBars)`，
-                            // 结果是内容侧反而被裁切（用户反馈「iOS 风格下摄像头区域还是有问题，
-                            // 默认风格没有」）。
+                            // 之前这里用了 `widthIn(max = 440.dp)` 限宽 —— 这是个错误：
+                            // 容器一旦变窄且居中，内部那个 `windowInsetsPadding` 的
+                            // 起始边让位就**基于窄容器的左缘**计算，而窄容器本身已经
+                            // 离开屏幕左缘（居中留白），两段留白叠加后
+                            // 挖孔区域仍被底栏的玻璃采样区覆盖 —— 这就是
+                            // 「iOS 风格横屏左侧有一块 UI」的成因。
                             //
-                            // 根因：`Scaffold` 的 `contentWindowInsets` 会**扣除 bottomBar
-                            // 已消费的 inset**。在 bottomBar 里消费了横向缺口后，
-                            // Scaffold 算给内容的 `innerPadding.start` 就变成 0 ——
-                            // pager 不再让位，页面内容直接压到左侧挖孔下。
-                            //
-                            // iOS 底栏内部（`IosLiquidGlassNavigationBar`）本来就有
-                            // `windowInsetsPadding(displayCutout ∪ navigationBars, Horizontal)`，
-                            // 它自己会站到缺口右边。这里只需要**限宽**，不要再碰 inset。
-                            //
-                            // **顺序**：`widthIn` 必须在 `fillMaxWidth` 之前 ——
-                            // fillMaxWidth 会把宽度固定成父级 max，之后 widthIn 失效。
+                            // 正确做法（与 Mishka 一致）：
+                            // 1. **底栏容器始终全宽**（`fillMaxWidth`），让内部 inset 让位
+                            //    以屏幕左缘为基准；
+                            // 2. 宽屏收窄改用**外层水平 padding**，而不是限制容器宽度 ——
+                            //    padding 不改容器的坐标原点语义，inset 让位仍然正确。
                             modifier = Modifier
-                                .then(
-                                    if (isWideScreen) {
-                                        Modifier.widthIn(max = WideIosBottomBarMaxWidth)
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = if (isWideScreen) {
+                                        WideIosBottomBarHorizontalInset
                                     } else {
-                                        Modifier
+                                        0.dp
                                     },
-                                )
-                                .fillMaxWidth(),
+                                ),
                         )
                     }
                 }
