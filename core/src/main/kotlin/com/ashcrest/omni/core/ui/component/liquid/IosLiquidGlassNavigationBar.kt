@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -424,23 +428,25 @@ fun IosLiquidGlassNavigationBar(
     Column(modifier = modifier) {
         BoxWithConstraints(
             modifier = Modifier
-                // ## 不要在这里做横向 inset 让位（踩过的坑）
+                // ## 横向缺口：用「读值 + padding」而不是 `windowInsetsPadding`
                 //
-                // 这个组件是作为 `Scaffold.bottomBar` 使用的。
-                // `Scaffold` 会**扣除 bottomBar 已消费的 inset** 再算给内容 ——
-                // 一旦这里 `windowInsetsPadding(displayCutout ∪ navigationBars, Horizontal)`
-                // 把横向缺口消费掉，Scaffold 给内容的 `innerPadding.start` 就变成 0，
-                // 页面内的滚动容器不再让位，内容压到左侧挖孔下
-                // （用户反馈「iOS 风格下摄像头区域依旧有问题」）。
+                // 这个组件是 `Scaffold.bottomBar`。`Scaffold` 会**扣除 bottomBar
+                // 已消费的 inset** 再算给内容：
+                // - 若这里用 `windowInsetsPadding(...)`，横向缺口被标记为「已消费」，
+                //   Scaffold 给内容的 `innerPadding.start` 变成 0，页面不再让位，
+                //   内容压到左侧挖孔下；
+                // - 若这里**完全不让位**，底栏的布局框从屏幕左缘起算，
+                //   玻璃的 `padding = 40dp` 采样区会延伸到挖孔区域，
+                //   在挖孔处画出一块半透明模糊，把页面内容糊住
+                //   （用户反馈「摄像头区域有一块东西挡住内容」）。
                 //
-                // 而默认风格（`GlassNavigationBar`）根本不碰横向 inset，
-                // 所以它没有这个毛病 —— 这正是两种风格表现不一致的根源。
+                // 解法：**用 `padding()` 消费原始 inset 值，而不是 `windowInsetsPadding()`**。
+                // `padding()` 只是布局偏移，不会在 `WindowInsets` 体系里标记消费，
+                // 所以 Scaffold 的 `innerPadding` 计算不受影响 ——
+                // pager 仍会正常让位一次，底栏自己也站到挖孔右边。
                 //
-                // 正确分工：
-                // - **横向缺口**：由 `MainShell` 的 pager 外层统一让位一次
-                //   （`reserveRailSpace`），与底栏样式无关；
-                // - **底部留白**：仍由 `rememberLiquidNavBottomPadding()` 提供
-                //   （它只取 systemBars 的 bottom 分量，不影响横向）。
+                // 底栏内容很矮（胶囊一行），横向 padding 只影响其左右留白，不改视觉。
+                .horizontalCutoutPaddingByValue()
                 .fillMaxWidth()
                 .then(rememberLiquidNavBottomPadding()),
         ) {
@@ -660,4 +666,37 @@ fun IosLiquidGlassNavigationBar(
             }
         }
     }
+}
+
+/**
+ * 横向缺口让位，但**不使用 `windowInsetsPadding`**（不标记 inset 已消费）。
+ *
+ * ## 为什么需要这个特殊实现
+ *
+ * 本组件是 `Scaffold.bottomBar`。`Scaffold` 会扣除 bottomBar 已消费的 inset
+ * 再计算给内容的 `innerPadding`：
+ *
+ * - `Modifier.windowInsetsPadding(...)` → 把 inset 标记为已消费
+ *   → Scaffold 算给内容的 start 变成 0 → 页面不再让位 → 内容压到挖孔下；
+ * - 完全不让位 → 底栏布局从屏幕左缘起算，玻璃 40dp 采样区伸到挖孔区域
+ *   → 在挖孔处画出一块半透明模糊，糊住页面内容。
+ *
+ * 这个函数用 `padding()` **按值**偏移（读原始 inset 数值，但不走
+ * `WindowInsets` 的消费语义），两个问题同时解决：
+ * 底栏自己站到挖孔右边，而 Scaffold 的 inset 计算不受影响。
+ *
+ * 只在**宽屏 / 横屏**有意义 —— 竖屏时 displayCutout 与 navigationBars
+ * 的横向分量都是 0，等于空操作。
+ */
+@Composable
+private fun Modifier.horizontalCutoutPaddingByValue(): Modifier {
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val insets = WindowInsets.displayCutout.union(WindowInsets.navigationBars)
+    // `asPaddingValues()` 把 4 个方向的分量一次性转成 Dp（内部处理 RTL）
+    val values = insets.asPaddingValues(density)
+    val start = with(density) { values.calculateStartPadding(layoutDirection) }
+    val end = with(density) { values.calculateEndPadding(layoutDirection) }
+    if (start == 0.dp && end == 0.dp) return this
+    return this.padding(start = start, end = end)
 }
