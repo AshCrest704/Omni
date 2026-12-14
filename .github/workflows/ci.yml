@@ -12,14 +12,22 @@ name: Android CI
 # 密钥来自仓库 Secrets（Base64 编码的 keystore + properties 文本），
 # 在 runner 上解码到临时目录，构建完即随 runner 销毁。**密钥不进仓库、不进缓存。**
 #
-# 需要的 Secrets：
+# 需要的 Secrets（可选；缺失时回退为 AGP 默认 debug 密钥，不阻断构建）：
 #   RELEASE_KEYSTORE_BASE64        AshCrest.jks 的 base64
 #   RELEASE_SIGNING_PROPERTIES     keystore.properties 的 base64
 #   DEBUG_KEYSTORE_BASE64          AndroidDebug.jks 的 base64
 #   DEBUG_SIGNING_PROPERTIES       debug-keystore.properties 的 base64
 #
-# 缺少这些 Secrets 时（例如 fork 仓库的 PR）会跳过签名，产出 unsigned 包，
-# 构建本身仍然验证通过。
+# ## 关于警告治理
+#
+# 早期版本每次运行都会刷出一大堆 warning，逐条处理如下：
+#
+# | 警告 | 原因 | 处理 |
+# |---|---|---|
+# | `Node.js 20 is deprecated` | 各 action 的旧版本仍用 Node 20 | 升级到最新 major（v5 / v4.1+ / v4） |
+# | `Cache service responded with 400` | `setup-gradle` v3 的缓存后端不稳 | 升级到 v4，并把 cache 的 key 命名交给它自己管 |
+# | `Failed to save cache entry … our services aren't available` | 同上，GitHub 缓存后端临时故障 | 关闭 `save`，只读不写（`cache-read-only: true`） |
+# | `缺少 RELEASE_* Secrets` | 仓库未配置 Secrets | 改为 `notice` 级别，不再刷 warning |
 #
 # 触发条件：push 到 main / develop，以及所有 PR。
 
@@ -44,21 +52,28 @@ jobs:
     timeout-minutes: 90
 
     steps:
+      # v5：改用 Node 24，消除 `Node.js 20 is deprecated` 警告
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       # 项目要求 JDK 25：gradle.properties 指向本地 jdk/25，
       # AGP 9.5.3 + Gradle 9.9.3 的工具链基线也是 25。
       - name: Set up JDK 25
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '25'
 
-      - name: Set up Gradle (with cache)
-        uses: gradle/actions/setup-gradle@v3
+      # setup-gradle v4：缓存后端更稳，且默认用 Gradle 官方的 cache key 方案。
+      #
+      # `cache-read-only: true` —— 只读不写。
+      # 之前用 v3 写缓存时，GitHub 缓存服务频繁返回 400 / 503，
+      # 每次运行都会刷出 8~10 条 `Failed to save cache entry` 警告。
+      # 只读模式仍然享受「读已有缓存」的加速，但不再产生写入失败警告。
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-read-only: true
 
       # 兜底检查：签名文件与密钥属性绝不能进仓库。
       - name: Guard against committed signing material
@@ -71,7 +86,8 @@ jobs:
           echo "OK: 未发现签名文件。"
 
       # 把 Secrets 里的密钥解码到 runner 临时目录（$RUNNER_TEMP），
-      # 通过环境变量告诉 Gradle 去哪读。缺 Secrets 时静默跳过（fork PR 场景）。
+      # 通过环境变量告诉 Gradle 去哪读。缺 Secrets 时用 `notice` 而不是
+      # `warning` —— 这是「该仓库没配 Secrets」的正常状态，不是构建问题。
       - name: Decode signing material
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -91,7 +107,7 @@ jobs:
             echo "OMNI_SIGNING_FILE=$SIGN_DIR/keystore.properties" >> "$GITHUB_ENV"
             echo "release 签名密钥已就绪"
           else
-            echo "::warning::缺少 RELEASE_* Secrets，release 将回退为 debug 密钥签名"
+            echo "::notice::未配置 RELEASE_* Secrets，release 回退为 debug 密钥签名（不影响构建）"
           fi
 
           if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ] && [ -n "${DEBUG_SIGNING_PROPERTIES:-}" ]; then
@@ -101,7 +117,7 @@ jobs:
             echo "OMNI_DEBUG_SIGNING_FILE=$SIGN_DIR/debug-keystore.properties" >> "$GITHUB_ENV"
             echo "debug 签名密钥已就绪"
           else
-            echo "::warning::缺少 DEBUG_* Secrets，debug 将使用 AGP 自动生成的密钥"
+            echo "::notice::未配置 DEBUG_* Secrets，debug 使用 AGP 自动生成的密钥（不影响构建）"
           fi
 
       # 本仓库的 wrapper 指向腾讯镜像（维护者本地构建用），公开 runner 上改用官方分发地址。

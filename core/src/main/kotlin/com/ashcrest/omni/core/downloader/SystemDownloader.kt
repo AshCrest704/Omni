@@ -8,12 +8,14 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
+import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.media.OmniPaths
 import com.ashcrest.omni.core.common.text.MediaNames
 import com.ashcrest.omni.core.datastore.OmniSettings
 import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
 import com.ashcrest.omni.core.network.PlatformHeaders
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -140,32 +142,40 @@ class SystemDownloader @Inject constructor(
      */
     private fun buildRequest(job: MediaJob): AndroidDownloadManager.Request {
         val fileName = MediaNames.truncateByUtf8Bytes(job.fileName, 180)
-        val subPath = destinationSubPath(job.relativeDir, fileName)
+        // 兜底：极端情况下 fileName 也可能没有后缀（比如平台标题本身就没扩展名
+        // 且 planner 的 fallback 被跳过），这里再补一次。
+        val safeFileName = ensureExtension(fileName, job)
+        val subPath = destinationSubPath(job.relativeDir, safeFileName)
+        val mime = MediaStoreWriter.resolveMime(null, safeFileName)
 
         val request = AndroidDownloadManager.Request(Uri.parse(job.url))
-            // **`setTitle` 必须带扩展名**（不能只传 `job.title`）。
-            //
-            // ## 为什么（用户反馈的「系统下载器下载的文件没有后缀」）
-            //
-            // 各 ROM 的 DownloadProvider 对 `subPath` 的处理不一致：
-            // - AOSP：把 subPath 的最后一段当文件名，`setTitle` 只用于通知文案；
-            // - **部分 ROM（含 MIUI / HyperOS）**：把 subPath 整体当**目录**，
-            //   文件名改用 `setTitle`，再按 MIME 补扩展名 ——
-            //   而 `setTitle` 传的是纯标题（无扩展名），MIME 又常是
-            //   `application/octet-stream`（无法反推扩展名），
-            //   最终落盘就是一个没有后缀的文件。
-            //
-            // 所以这里让 `setTitle` 也用 `fileName`（含扩展名）。
-            // 副作用仅是通知栏标题多了个后缀，比丢扩展名可接受得多。
-            .setTitle(fileName)
+            .setTitle(safeFileName)
             .setDescription(descriptionOf(job))
-            // MIME 必须显式给：系统会拿它决定「下载」列表里的分类与默认打开方式。
-            // 用 MediaStoreWriter.resolveMime 保证与自建引擎同一套判定。
-            .setMimeType(MediaStoreWriter.resolveMime(null, fileName))
+            .setMimeType(mime)
             .setNotificationVisibility(
                 AndroidDownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
             )
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, subPath)
+            // ## 用 `setDestinationUri` 而不是 `setDestinationInExternalPublicDir`
+            //
+            // 用户反馈「系统下载器下载的文件没有任何扩展名」。排查过程：
+            //
+            // 1. 先确认 `fileName` 本身带扩展名（`DownloadPlanner` 用
+            //    `resolveExtension` + `MediaNames.fileName` 拼出来的，是对的）；
+            // 2. 再修 `truncateByUtf8Bytes` 保留后缀（确实是 bug，但不是唯一原因）；
+            // 3. 又让 `setTitle` 带扩展名（部分 ROM 用 title 当文件名）；
+            //
+            // 结果**仍然没后缀** —— 说明 MIUI / HyperOS 的 DownloadProvider
+            // 对 `setDestinationInExternalPublicDir(dirType, subPath)` 的 subPath
+            // 处理是「只取目录部分，文件名完全由 title + MIME 重新生成」，
+            // 而 MIME 常是 `application/octet-stream`，最终就没有后缀。
+            //
+            // `setDestinationUri` 传的是**完整的 file:// URI（含文件名）**，
+            // DownloadProvider 走 `DESTINATION_FILE_URI` 分支时直接用这个 URI 的
+            // 最后一段作为落盘文件名，不再重新拼装 —— 扩展名得以保留。
+            //
+            // 路径限制仍然满足：`/storage/emulated/0/Download/...` 属于
+            // `Environment.STANDARD_DIRECTORIES`，targetSdk ≥ Q 也允许。
+            .setDestinationUri(Uri.fromFile(File(destinationFilePath(subPath))))
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(false)
 
@@ -196,6 +206,47 @@ class SystemDownloader @Inject constructor(
         )
         val inner = withDownloadRoot.removePrefix("Download/").trim('/')
         return if (inner.isEmpty()) fileName else "$inner/$fileName"
+    }
+
+    /**
+     * 把 subPath 拼成绝对路径：`/storage/emulated/0/Download/<subPath>`。
+     *
+     * `Environment.getExternalStoragePublicDirectory(DIRECTORY_DOWNLOADS)`
+     * 返回的正是 `/storage/emulated/0/Download`（不同卷上可能带用户号后缀，
+     * 所以必须用它来拼、不能硬编码字符串）。
+     */
+    private fun destinationFilePath(subPath: String): String {
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        return File(dir, subPath).absolutePath
+    }
+
+    /**
+     * 保证文件名带扩展名。
+     *
+     * ## 为什么需要这层兜底
+     *
+     * 正常情况下 `DownloadPlanner` 已经用 `resolveExtension(url, mime, fallback)`
+     * 拼好了带扩展名的 `fileName`。但有两类边界：
+     * 1. 平台标题里含 `.` 但实际不是扩展名（`标题.第2集`），
+     *    `MediaNames.fileName` 会拼成 `标题.第2集.mp4` —— 这是对的；
+     * 2. 将来若有新的调用方直接构造 `MediaJob` 而忘了加扩展名。
+     *
+     * 这层兜底按 `mediaType` 给出语义正确的默认后缀，避免产出无后缀文件。
+     */
+    private fun ensureExtension(fileName: String, job: MediaJob): String {
+        val ext = fileName.substringAfterLast('.', "")
+        val looksLikeExtension = ext.length in 1..8 && ext.all { it.isLetterOrDigit() && it.code < 128 }
+        if (looksLikeExtension) return fileName
+
+        val fallback = when (job.mediaType) {
+            MediaType.VIDEO -> "mp4"
+            MediaType.AUDIO -> "m4a"
+            MediaType.IMAGE -> "jpg"
+            MediaType.LIVE -> "mp4"
+            // 未知类型用通用容器：mp4 的可播放性最广，比 `bin` 有用得多
+            else -> "mp4"
+        }
+        return "$fileName.$fallback"
     }
 
     /** 通知栏副标题：平台 · 作者（作者为空时只显示平台） */

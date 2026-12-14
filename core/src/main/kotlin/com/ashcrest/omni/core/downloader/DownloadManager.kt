@@ -1,6 +1,8 @@
 package com.ashcrest.omni.core.downloader
 
 import android.content.Context
+import kotlinx.coroutines.withContext
+import android.net.Uri
 import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.common.text.MediaNames
 import com.ashcrest.omni.core.database.ConvertTaskDao
@@ -22,6 +24,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -510,6 +513,122 @@ class DownloadManager @Inject constructor(
 
     /** 清空已完成 */
     suspend fun clearFinished() = dao.clearFinished()
+
+    // ------------------------------------------------------------------ 批量操作
+
+    /**
+     * 全部开始：把所有「已暂停 / 失败 / 已取消」的任务重新排队。
+     *
+     * 与逐个调 [resume] 的区别：这里只改状态、不立刻并发调度 ——
+     * 由 [scheduleNext] 按当前并发策略统一拉起，避免一次性把几十个任务
+     * 全塞进调度器造成瞬时限流。
+     *
+     * @return 实际重启的任务数
+     */
+    suspend fun resumeAll(): Int {
+        val candidates = dao.loadAll().filter {
+            val s = DownloadStatus.fromName(it.status)
+            s == DownloadStatus.PAUSED || s == DownloadStatus.FAILED || s == DownloadStatus.CANCELLED
+        }
+        candidates.forEach { entity ->
+            paused.remove(entity.taskKey)
+            cancelled.remove(entity.taskKey)
+            dao.updateStatus(
+                key = entity.taskKey,
+                status = DownloadStatus.QUEUED.name,
+                error = "",
+                now = System.currentTimeMillis(),
+                finishedAt = 0,
+                outputUri = "",
+            )
+        }
+        scheduleNext()
+        return candidates.size
+    }
+
+    /**
+     * 全部暂停：把所有「排队中 / 下载中」的任务停掉。
+     *
+     * 与逐个调 [pause] 的区别：先批量置状态再取消协程，
+     * 这样 `scheduleNext` 不会在中途又把它们拉起来。
+     *
+     * @return 实际暂停的任务数
+     */
+    suspend fun pauseAll(): Int {
+        val candidates = dao.loadAll().filter {
+            val s = DownloadStatus.fromName(it.status)
+            s == DownloadStatus.RUNNING || s == DownloadStatus.QUEUED
+        }
+        candidates.forEach { entity ->
+            paused.add(entity.taskKey)
+            dao.updateStatus(
+                key = entity.taskKey,
+                status = DownloadStatus.PAUSED.name,
+                error = "",
+                now = System.currentTimeMillis(),
+                finishedAt = 0,
+                outputUri = entity.outputUri,
+            )
+        }
+        // 状态已落地，再取消在跑的协程（顺序不能反，否则会被 scheduleNext 重新拉起）
+        candidates.forEach { entity ->
+            running.remove(entity.taskKey)?.cancel()
+        }
+        return candidates.size
+    }
+
+    /**
+     * 删除任务（可同时删除本地文件）。
+     *
+     * @param taskKeys 要删除的任务主键
+     * @param deleteLocalFiles 是否同时删除已落盘的本地文件
+     * @return 实际删除的任务数
+     */
+    suspend fun delete(taskKeys: Collection<String>, deleteLocalFiles: Boolean): Int {
+        if (taskKeys.isEmpty()) return 0
+        val keys = taskKeys.toSet()
+
+        // 1. 先停掉在跑的任务，避免删了记录文件还在写
+        keys.forEach { key ->
+            cancelled.add(key)
+            paused.remove(key)
+            running.remove(key)?.cancel()
+        }
+
+        // 2. 需要删本地文件的话，先拿到落盘 URI 再删记录
+        if (deleteLocalFiles) {
+            dao.loadAll()
+                .filter { it.taskKey in keys && it.outputUri.isNotBlank() }
+                .forEach { entity -> deleteOutputFile(entity.outputUri) }
+        }
+
+        // 3. 删记录
+        val deleted = dao.deleteByKeys(keys.toList())
+        liveProgress.update { current -> current - keys }
+        return deleted
+    }
+
+    /**
+     * 删除一个已落盘的文件。
+     *
+     * 两类 URI：
+     * - `content://`（MediaStore 写入的）→ `ContentResolver.delete`
+     * - `file://` 或无 scheme 的绝对路径 → `File.delete`
+     *
+     * 失败静默：文件可能已被用户手动删除、或存储卷被卸载，
+     * 这些都不该阻断「删除记录」这个主流程。
+     */
+    private suspend fun deleteOutputFile(uri: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            if (uri.startsWith("content://")) {
+                context.contentResolver.delete(Uri.parse(uri), null, null)
+            } else {
+                val path = if (uri.startsWith("file://")) Uri.parse(uri).path else uri
+                path?.let { File(it).takeIf(File::exists)?.delete() }
+            }
+        }.onFailure { Timber.w(it, "删除本地文件失败：%s", uri) }
+        Unit
+    }
 
     // ------------------------------------------------------------------ 内存压力
 

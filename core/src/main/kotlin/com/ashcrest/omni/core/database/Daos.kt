@@ -30,6 +30,15 @@ interface DownloadTaskDao {
     @Query("SELECT * FROM download_tasks WHERE status = 'FAILED'")
     suspend fun loadFailed(): List<DownloadTaskEntity>
 
+    /**
+     * 一次性取全部任务（非 Flow）。
+     *
+     * 用于「全部开始 / 全部暂停 / 批量删除」这类**一次性快照**场景：
+     * 它们只关心此刻有哪些任务，不需要持续订阅。
+     */
+    @Query("SELECT * FROM download_tasks ORDER BY createdAt DESC")
+    suspend fun loadAll(): List<DownloadTaskEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(task: DownloadTaskEntity)
 
@@ -38,6 +47,14 @@ interface DownloadTaskDao {
 
     @Query("DELETE FROM download_tasks WHERE taskKey = :key")
     suspend fun delete(key: String)
+
+    /**
+     * 批量删除。
+     *
+     * @return 实际删除的行数
+     */
+    @Query("DELETE FROM download_tasks WHERE taskKey IN (:keys)")
+    suspend fun deleteByKeys(keys: List<String>): Int
 
     @Query("DELETE FROM download_tasks WHERE status IN ('COMPLETED','FAILED','CANCELLED')")
     suspend fun clearFinished()

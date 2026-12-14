@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -107,21 +110,30 @@ private val BottomBarHorizontalInset = 72.dp
  * 宽屏（横屏 / 平板）时 iOS 悬浮底栏的最大宽度。
  *
  * iOS 风格的导航是**一颗浮起的胶囊**，宽屏下拉满整条会变成「一条栏」，
- * 失去悬浮感。参考设计稿：横屏时胶囊大约只占屏宽的 1/3。
+ * 失去悬浮感。但也不能太短 —— 320dp 时 3 个 Tab 挤得太紧（用户反馈「太短了」）。
  *
- * 320dp 在典型横屏（约 900dp 宽）下约占 35%，左右留出大片背景。
- *
- * ## 为什么用 `widthIn` 而不是 `padding`
- *
- * iOS 版内部已按 `preferredHorizontalPadding` 自适应留白，
- * 外层再加 padding 会双重收窄、胶囊过窄。`widthIn` 只是「封顶」。
- *
- * ## 为什么就不会撞到摄像头了
- *
- * 限宽后胶囊在父容器里**居中**，两侧各有约 (屏宽 - 320dp)/2 的空白，
- * 远超横屏摄像头的宽度（通常 30~44dp），所以不会压在挖孔下。
+ * 440dp 在典型横屏（约 900dp 宽）下约占 49%，既有悬浮感、又让每个 Tab 有
+ * 足够的触摸宽度（约 146dp/项）。
  */
-private val WideIosBottomBarMaxWidth = 320.dp
+private val WideIosBottomBarMaxWidth = 440.dp
+
+/**
+ * 宽屏 iOS 底栏要避让的横向系统区（挖孔 ∪ 侧边导航栏）。
+ *
+ * 单独抽成函数是因为 `WindowInsets.displayCutout` / `navigationBars`
+ * 是 **@Composable getter**，必须在组合上下文里取值 —— 不能写进 `remember { }`。
+ *
+ * 与 `rememberHorizontalCutoutInsets()` 的区别：这里**不**经由 pager 消费，
+ * 只作用于 iOS 底栏这一条 modifier 链，所以不会影响页面内容的让位逻辑。
+ */
+@Composable
+private fun iosBarHorizontalInsets(): WindowInsets {
+    val cutout = WindowInsets.displayCutout
+    val navBars = WindowInsets.navigationBars
+    return remember(cutout, navBars) {
+        cutout.union(navBars).only(WindowInsetsSides.Horizontal)
+    }
+}
 
 /**
  * pager 外层的缺口让位（只处理横屏缺口，**不处理 Rail**）。
@@ -476,23 +488,34 @@ private fun MainShellContent(
                             isBlurActive = blurEnabled,
                             isDark = isDark,
                             showLabels = true,
-                            // 宽屏（横屏 / 平板）时把胶囊收窄成一颗紧凑的浮起胶囊：
-                            // iOS 的悬浮导航在宽屏上如果拉满整条会变成「一条栏」，
-                            // 失去悬浮感。参考设计稿：横屏时约只占屏宽 1/3。
+                            // ## 宽屏宽度与挖孔避让
                             //
-                            // 用 `widthIn(max = …)` 而不是 `padding`：iOS 版内部已按
-                            // `preferredHorizontalPadding` 自适应留白，外层再加 padding
-                            // 会双重收窄、胶囊过窄。限宽只是「封顶」。
+                            // 需要同时满足两件事：
+                            // 1. **不能拉满整条**：iOS 的悬浮导航在宽屏上拉满会变成「一条栏」，
+                            //    失去悬浮感 → 用 `widthIn(max = 440.dp)` 封顶；
+                            // 2. **不能压到左侧挖孔**：横屏挖孔宽度随机型变化（30~44dp），
+                            //    有些较窄的横屏机型上，居中的 440dp 胶囊仍可能压到挖孔
+                            //    （用户反馈的「摄像头区域被裁切」）。
                             //
-                            // **顺序**：`widthIn` 在 `fillMaxWidth` 之前 ——
-                            // fillMaxWidth 会把宽度固定成父级的 max，之后 widthIn 就失效了。
-                            modifier = if (isWideScreen) {
-                                Modifier
-                                    .widthIn(max = WideIosBottomBarMaxWidth)
-                                    .fillMaxWidth()
-                            } else {
-                                Modifier.fillMaxWidth()
-                            },
+                            // 所以先 `windowInsetsPadding(缺口 ∪ 导航栏，仅横向)` 把
+                            // 两侧安全区让出来，再在剩余空间里居中 + 封顶。
+                            // inset 在这里被消费掉，iOS 组件内部虽然也做了一次
+                            // （`windowInsetsPadding` 幂等：已消费的 inset 读到 0），
+                            // 不会重复让位。
+                            //
+                            // **顺序**：`widthIn` 必须在 `fillMaxWidth` 之前 ——
+                            // fillMaxWidth 会把宽度固定成父级 max，之后 widthIn 失效。
+                            modifier = Modifier
+                                .then(
+                                    if (isWideScreen) {
+                                        Modifier
+                                            .windowInsetsPadding(iosBarHorizontalInsets())
+                                            .widthIn(max = WideIosBottomBarMaxWidth)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .fillMaxWidth(),
                         )
                     }
                 }

@@ -56,6 +56,7 @@ import com.ashcrest.omni.core.ui.theme.MonetAccent
 import com.ashcrest.omni.core.ui.theme.MonetColorSpecOption
 import com.ashcrest.omni.core.ui.theme.parsePaletteStyle
 import com.ashcrest.omni.core.ui.theme.rememberIllustrationColors
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SliderDefaults
@@ -298,47 +299,73 @@ fun ThemeSettingsScreen(
             }
         }
 
-        // ---- 2. 分类：模式（跟随系统 / 纯黑背景 / Monet 及其展开项） ----
+        // ---- 2. 分类：跟随系统 / 纯黑背景 / Monet 及其展开项 ----
+        //
+        // **不设 `SettingsGroup(title = …)` 分组标题**：上方「深浅模式」那一组
+        // 已经把三张卡片的语义讲清楚了，再加一个「模式」小标题属于重复信息
+        // （用户要求删除）。
         item(key = "mode") {
-            SettingsGroup(title = "模式") {
-                SwitchPreference(
-                    title = "跟随系统",
-                    checked = settings.themeMode == ThemeMode.SYSTEM,
-                    onCheckedChange = { follow ->
-                        val next = when {
-                            follow -> ThemeMode.SYSTEM
-                            // 关掉跟随时保持用户当前看到的明暗，避免画面突然翻转
-                            isDarkNow -> ThemeMode.DARK
-                            else -> ThemeMode.LIGHT
-                        }
-                        viewModel.setThemeMode(next)
-                    },
-                )
+            SettingsGroup(title = null) {
+                    SwitchPreference(
+                        title = "跟随系统",
+                        checked = settings.themeMode == ThemeMode.SYSTEM,
+                        onCheckedChange = { follow ->
+                            val next = when {
+                                follow -> ThemeMode.SYSTEM
+                                // 关掉跟随时保持用户当前看到的明暗，避免画面突然翻转
+                                isDarkNow -> ThemeMode.DARK
+                                else -> ThemeMode.LIGHT
+                            }
+                            viewModel.setThemeMode(next)
+                        },
+                    )
 
-                SwitchPreference(
-                    title = "Monet 动态色彩",
-                    checked = settings.useMonet,
-                    onCheckedChange = viewModel::setUseMonet,
-                )
+                    SwitchPreference(
+                        title = "Monet 动态色彩",
+                        checked = settings.useMonet,
+                        onCheckedChange = viewModel::setUseMonet,
+                    )
 
-                // Monet 扩展项：展开/收起走 Miuix 官方写法（Mishka 同款）。
-                // 四个控件与开关同处一个 Card，视觉上属于同一组。
-                CapturedAnimatedVisibility(
-                    visible = settings.useMonet,
-                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
-                ) {
-                    Column {
-                        DropdownSettingRow(
-                            title = "强调色",
-                            value = AccentItems[accentIndex],
-                            state = accentDropdown,
-                        )
-                        DropdownSettingRow(
-                            title = "调色板风格",
-                            value = PaletteItems[paletteIndex],
-                            state = paletteDropdown,
-                        )
+                    // Monet 扩展项：展开/收起走 Miuix 官方写法。
+                    // 四个控件与开关同处一个 Card，视觉上属于同一组。
+                    CapturedAnimatedVisibility(
+                        visible = settings.useMonet,
+                        // Miuix 的展开动画：`expandVertically` 用
+                        // `MiuixEasing` 的 emphasize 曲线 + 300ms，比 Compose 默认的
+                        // 线性展开更有「弹性铺开」的观感。
+                        // `alignment = Alignment.Top` 让内容从卡片顶部铺开，
+                        // 与下方新增项的视觉流向一致。
+                        // 用 Miuix 的 `folmeSpring` 弹性曲线，而不是 Compose 默认的
+                        // tween 线性展开 —— 展开时有轻微回弹，收起时干脆利落，
+                        // 与 Miuix 其它浮层（Dropdown / Dialog）的动效语言一致。
+                        //
+                        // `folmeSpring()` 是 Miuix 的物理弹簧：damping 越大越"硬"，
+                        // stiffness 越大越快。展开用 0.85/380（有弹性但不夸张），
+                        // 收起用 1.0/420（无回弹、收得干净）。
+                        enter = expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = folmeSpring(damping = 0.85f, response = 0.32f),
+                        ) + fadeIn(
+                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
+                        ),
+                        exit = shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
+                        ) + fadeOut(
+                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
+                        ),
+                    ) {
+                        Column {
+                            DropdownSettingRow(
+                                title = "强调色",
+                                value = AccentItems[accentIndex],
+                                state = accentDropdown,
+                            )
+                            DropdownSettingRow(
+                                title = "调色板风格",
+                                value = PaletteItems[paletteIndex],
+                                state = paletteDropdown,
+                            )
                         DropdownSettingRow(
                             title = "色彩规范",
                             value = ColorSpecItems[colorSpecIndex],

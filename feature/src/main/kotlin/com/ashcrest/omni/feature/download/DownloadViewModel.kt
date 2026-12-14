@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -125,5 +127,53 @@ class DownloadViewModel @Inject constructor(
 
     fun clearFinished() {
         viewModelScope.launch { downloadManager.clearFinished() }
+    }
+
+    // ------------------------------------------------------------------ 批量操作
+
+    /**
+     * 全部开始：把所有已停止的任务（暂停 / 失败 / 取消）重新排队。
+     *
+     * @param onDone 回调实际重启数量，供 UI 弹 Toast
+     */
+    fun resumeAll(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val count = downloadManager.resumeAll()
+            withContext(Dispatchers.Main) { onDone(count) }
+        }
+    }
+
+    /**
+     * 全部暂停：把所有排队中 / 下载中的任务停掉。
+     *
+     * @param onDone 回调实际暂停数量，供 UI 弹 Toast
+     */
+    fun pauseAll(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val count = downloadManager.pauseAll()
+            withContext(Dispatchers.Main) { onDone(count) }
+        }
+    }
+
+    /**
+     * 删除任务（可同时删除本地文件）。
+     *
+     * @param taskKeys 要删除的任务主键
+     * @param deleteLocalFiles 是否同时删除已落盘的本地文件
+     * @param onDone 回调实际删除数量
+     */
+    fun deleteTasks(
+        taskKeys: Collection<String>,
+        deleteLocalFiles: Boolean,
+        onDone: (Int) -> Unit = {},
+    ) {
+        if (taskKeys.isEmpty()) {
+            onDone(0)
+            return
+        }
+        viewModelScope.launch {
+            val count = downloadManager.delete(taskKeys, deleteLocalFiles)
+            withContext(Dispatchers.Main) { onDone(count) }
+        }
     }
 }
