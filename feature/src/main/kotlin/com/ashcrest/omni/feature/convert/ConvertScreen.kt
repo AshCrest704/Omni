@@ -8,29 +8,46 @@ import top.yukonga.miuix.kmp.icon.symbol.File
 import com.ashcrest.omni.core.system.picker.VendorGalleryPickContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import android.net.Uri
+import android.widget.VideoView
+import coil3.compose.AsyncImage
+import top.yukonga.miuix.kmp.icon.symbol.Pause
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.text.Formats
@@ -66,6 +83,7 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
@@ -99,7 +117,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 fun ConvertScreen(
     contentPadding: PaddingValues,
     blurEnabled: Boolean,
-    onOpenSettings: () -> Unit,
+    onOpenRecords: () -> Unit,
     viewModel: ConvertViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -197,7 +215,8 @@ fun ConvertScreen(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             GlassTopAppBar(
-                title = "转格式",
+                // 标题从「转格式」改成「转换格式」（用户要求，与页面语义更完整）
+                title = "转换格式",
                 // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
                 // 小窗/分屏保持开启，只有极端小窗口才降级（见 allowProgressiveBlur 注释）。
@@ -216,13 +235,17 @@ fun ConvertScreen(
                 // 避免内容不足一屏（canScrollBackward 恒 false）时按钮没有玻璃底。
                 isContentScrolled = isContentScrolled,
                 actions = {
-                    // 右上角：悬浮圆形玻璃按钮 → 转换设置（不再显示「设置」文字）
-                    GlassIconButton(onClick = onOpenSettings) {
+                    // 右上角：进入「转换记录」二级页。
+                    //
+                    // 原来这里是「转换设置」入口（那个二级页已删除，输出位置移到了
+                    // 设置主页）。记录本来是页面底部的一张卡片，现在独立成二级页 ——
+                    // 逻辑与布局对齐下载页（同样的卡片 UI、同样的 TopLayer 宿主）。
+                    GlassIconButton(onClick = onOpenRecords) {
                         Icon(
                             imageVector = remember {
-                                MiuixIcons.Symbol.Settings.toImageVector(defaultSize = 28.dp)
+                                MiuixIcons.Symbol.ListView.toImageVector(defaultSize = 28.dp)
                             },
-                            contentDescription = "转换设置",
+                            contentDescription = "转换记录",
                             tint = MiuixTheme.colorScheme.onSurface,
                         )
                     }
@@ -254,22 +277,6 @@ fun ConvertScreen(
                     source = state.source,
                     onPick = launchPicker,
                 )
-            }
-
-            // ---- 输出位置（只做展示，实际值来自设置）----
-            item(key = "output") {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = GroupGutter)
-                        .padding(bottom = GroupGutter),
-                    cornerRadius = CardDefaults.CornerRadius,
-                ) {
-                    BasicComponent(
-                        title = "输出位置",
-                        summary = state.outputPathLabel,
-                    )
-                }
             }
 
             // ---- 目标格式 ----
@@ -327,28 +334,13 @@ fun ConvertScreen(
                 CapabilityCard()
             }
 
-            // ---- 任务列表 ----
-            if (state.tasks.isNotEmpty()) {
-                item(key = "tasks_title") {
-                    SmallTitle(text = "转换记录（${state.tasks.size}）")
-                }
-                items(state.tasks, key = { it.taskKey }) { task ->
-                    ConvertTaskCard(
-                        task = task,
-                        onCancel = { viewModel.cancel(task.taskKey) },
-                        onDelete = { viewModel.delete(task.taskKey) },
-                    )
-                }
-                item(key = "clear") {
-                    TextButton(
-                        text = "清理已结束任务",
-                        onClick = viewModel::clearFinished,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = GroupGutter),
-                    )
-                }
-            }
+            // ---- 转换记录已移到独立二级页（`ConvertRecordsScreen`）----
+            //
+            // 原来这里有一张「转换记录（N）」卡片 + 列表 + 清理按钮，
+            // 把转换页撑得很长，而且和「选文件 → 转格式」这个主流程混在一起。
+            //
+            // 现在独立成二级页，逻辑与布局对齐下载页（同样的卡片 UI、
+            // 同样通过右上角按钮进入）。转移入口在顶栏 `actions`。
 
             item(key = "bottom") { PageBottomSpacer() }
         }
@@ -441,6 +433,30 @@ private fun SourceCard(
                         CompactTag(text = Formats.bytes(source.size))
                     }
                 }
+
+                // ---- 媒体预览 ----
+                //
+                // 用户要求：选了图片要看到图片内容、选了视频要能播放。
+                //
+                // 按 `FormatKind` 分流：
+                // - `IMAGE` → Coil 加载原图（`AsyncImage`），固定 16:9 裁切
+                // - `VIDEO` → `VideoView`（Android 原生）+ Miuix 风格的外框，
+                //   带播放/暂停控件
+                // - `AUDIO` / `UNKNOWN` → 不显示预览（音频没有画面，硬塞封面
+                //   反而误导；未知类型更不该猜）
+                //
+                // 「文件」入口选到图片/视频时，`SourceFile.kind` 会按 MIME + 扩展名
+                // 正确判定，所以走的是同一套预览逻辑 —— 不需要额外的分支。
+                if (source.kind == FormatKind.IMAGE || source.kind == FormatKind.VIDEO) {
+                    Spacer(Modifier.height(12.dp))
+                    MediaPreview(
+                        source = source,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(200.dp),
+                    )
+                }
+
                 Spacer(Modifier.height(12.dp))
                 // 已选文件后，三个入口变成「重新选择」的一排
                 Row(
@@ -616,3 +632,129 @@ private fun ConvertTaskCard(
 /** 源类型标签兜底：UNKNOWN 时也要能显示 */
 private val FormatKind.safeLabel: String
     get() = if (this == FormatKind.UNKNOWN) "未知类型" else label
+
+/**
+ * 源文件媒体预览。
+ *
+ * ## 为什么图片和视频用两套实现
+ *
+ * - **图片**：Coil 的 `AsyncImage` 直接解码成 `ImageBitmap`，是 Compose 原生绘制，
+ *   不需要平台视图，缩放/圆角/裁剪全部走 `Modifier`。
+ * - **视频**：Compose 没有内置播放器，必须用平台视图。这里用
+ *   `AndroidView` 包 `VideoView` —— 它是 framework 自带实现，零额外依赖，
+ *   支持 `setVideoURI` + `start/pause` + `seekTo`，足够做「选中后预览」。
+ *
+ * 两者都裁成 16:9 圆角块，视觉上连续。
+ *
+ * ## 为什么不用 ExoPlayer / Media3
+ *
+ * 转换页只需要「确认选对了文件」这一个用途，不需要精确帧控、字幕、码率切换。
+ * 为一个预览引入 Media3（约 1.5MB）不划算，`VideoView` 已经够用。
+ */
+@Composable
+private fun MediaPreview(
+    source: ConvertViewModel.SourceFile,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(MiuixTheme.colorScheme.surfaceContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        when (source.kind) {
+            FormatKind.IMAGE -> {
+                AsyncImage(
+                    model = source.uri,
+                    contentDescription = source.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            FormatKind.VIDEO -> {
+                VideoPreview(uri = source.uri, modifier = Modifier.fillMaxSize())
+            }
+
+            else -> Unit
+        }
+    }
+}
+
+/**
+ * 视频预览：`VideoView` + 播放/暂停覆盖按钮。
+ *
+ * ## 播放器状态为什么要自己维护
+ *
+ * `VideoView` 是平台视图，它的 `isPlaying` 变化不会通知 Compose。
+ * 这里用 `remember { mutableStateOf(false) }` 手动镜像播放状态，
+ * 并在 `setOnPreparedListener` / `setOnCompletionListener` 里同步 ——
+ * 否则按钮图标会与实际状态脱节（点了暂停图标还显示「暂停」）。
+ *
+ * ## 为什么不自动播放
+ *
+ * 自动播放会在用户滚动列表 / 切 Tab 时突然出声，体验很差。
+ * 首次进入只显示首帧 + 播放按钮，由用户主动点。
+ */
+@Composable
+private fun VideoPreview(
+    uri: String,
+    modifier: Modifier = Modifier,
+) {
+    // 持有 VideoView 引用：播放控制需要它，但 `AndroidView` 的 factory
+    // 只在首次组合时调用一次，不能从里面读出来用。
+    var videoView by remember(uri) { mutableStateOf<VideoView?>(null) }
+    var isPlaying by remember(uri) { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = { ctx ->
+                VideoView(ctx).apply {
+                    setVideoURI(Uri.parse(uri))
+                    // 首帧就绪后暂停在起始位置：给出「这是视频」的视觉线索
+                    setOnPreparedListener { mp ->
+                        mp.isLooping = false
+                        seekTo(1)
+                    }
+                    setOnCompletionListener { isPlaying = false }
+                    videoView = this
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            onRelease = { view ->
+                view.stopPlayback()
+                videoView = null
+            },
+        )
+
+        // 播放/暂停覆盖按钮：半透明底 + Miuix 图标，保证在任意画面上可读
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.45f))
+                .clickable {
+                    val player = videoView ?: return@clickable
+                    if (isPlaying) {
+                        player.pause()
+                        isPlaying = false
+                    } else {
+                        player.start()
+                        isPlaying = true
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = remember(isPlaying) {
+                    (if (isPlaying) MiuixIcons.Symbol.Pause else MiuixIcons.Symbol.Play)
+                        .toImageVector(defaultSize = 28.dp)
+                },
+                contentDescription = if (isPlaying) "暂停" else "播放",
+                tint = Color.White,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+}

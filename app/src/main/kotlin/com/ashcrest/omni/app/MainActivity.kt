@@ -29,10 +29,10 @@ import com.ashcrest.omni.core.datastore.ThemeMode
 import com.ashcrest.omni.core.system.NotificationPermission
 import com.ashcrest.omni.core.ui.theme.OmniTheme
 import com.ashcrest.omni.core.ui.theme.OmniThemeMode
+import com.ashcrest.omni.feature.convert.ConvertRecordsScreen
 import com.ashcrest.omni.feature.download.DownloadScreen
 import com.ashcrest.omni.feature.settings.AboutScreen
 import com.ashcrest.omni.feature.settings.BackgroundSettingsScreen
-import com.ashcrest.omni.feature.settings.ConvertSettingsScreen
 import com.ashcrest.omni.feature.settings.DefaultContentScreen
 import com.ashcrest.omni.feature.settings.ThemeSettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
@@ -380,14 +380,22 @@ private fun OmniRoot(
                 onOpenTheme = { backStack.add(Route.ThemeSettings) },
                 onOpenAbout = { backStack.add(Route.About) },
                 onOpenDefaultContent = { backStack.add(Route.DefaultContent) },
-                onOpenConvertSettings = { backStack.add(Route.ConvertSettings) },
                 onOpenBackgroundSettings = { backStack.add(Route.BackgroundSettings) },
                 onOpenDownloads = { backStack.add(Route.Downloads) },
+                onOpenConvertRecords = { backStack.add(Route.ConvertRecords) },
             )
         }
 
         entry<Route.Downloads>(swipeDismiss = secondarySwipe) {
             DownloadScreen(
+                onBack = { backStack.removeLastOrNull() },
+                blurEnabled = blurEnabled,
+            )
+        }
+
+        // 转换记录（二级页）：与下载页同款布局，但没有 TabRow。
+        entry<Route.ConvertRecords>(swipeDismiss = secondarySwipe) {
+            ConvertRecordsScreen(
                 onBack = { backStack.removeLastOrNull() },
                 blurEnabled = blurEnabled,
             )
@@ -409,9 +417,6 @@ private fun OmniRoot(
             DefaultContentScreen(onBack = { backStack.removeLastOrNull() })
         }
 
-        entry<Route.ConvertSettings>(swipeDismiss = secondarySwipe) {
-            ConvertSettingsScreen(onBack = { backStack.removeLastOrNull() })
-        }
 
         entry<Route.BackgroundSettings>(swipeDismiss = secondarySwipe) {
             BackgroundSettingsScreen(onBack = { backStack.removeLastOrNull() })

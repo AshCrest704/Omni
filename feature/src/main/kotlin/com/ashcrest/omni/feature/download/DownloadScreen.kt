@@ -89,11 +89,17 @@ import top.yukonga.miuix.kmp.anim.folmeSpring
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -331,47 +337,72 @@ private fun DownloadScreenContent(
                     //
                     // 全选后图标变**蓝色**（主色），作为「已经全选过了」的状态反馈 ——
                     // 再点一次也可以，但因为已全选所以是无操作（保持幂等）。
-                    if (selectionMode) {
-                        // 判断是否已全选：当前筛选页可见的任务全部在 selectedKeys 里
-                        val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
-                        val allSelected = visibleKeys.isNotEmpty() && visibleKeys.all { selectedKeys[it] == true }
+// ## 两种状态平滑互换（用户要求加过渡动画）
+                    //
+                    // - **普通态**：`More` 图标 → 弹出批量操作菜单（全部开始 / 全部暂停）
+                    // - **多选态**：`SelectAll` 图标 → 一键全选当前列表
+                    //
+                    // 早期用裸 `if/else` 直接切换，图标会「瞬移」替换（用户反馈
+                    // 「很生硬的切换」）。现在用 `AnimatedContent` + Miuix 的
+                    // `GlassMotion.fadeIn/fadeOut` 规格做淡入淡出 + 轻微缩放，
+                    // 与 Miuix 浮层的动效语言一致。
+                    //
+                    // 全选后图标转**主色（蓝）**，作为「已经全选过了」的状态反馈。
+                    AnimatedContent(
+                        targetState = selectionMode,
+                        transitionSpec = {
+                            // 进场：淡入（80ms，Miuix 的 fadeIn 规格）
+                            // 出场：淡出（150ms，比进场慢，避免闪烁）
+                            (fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                                scaleIn(initialScale = 0.85f)) togetherWith
+                                (fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                    scaleOut(targetScale = 0.85f))
+                        },
+                        label = "downloadTopBarAction",
+                    ) { inSelection ->
+                        if (inSelection) {
+                            // 判断是否已全选：当前筛选页可见的任务全部在 selectedKeys 里
+                            val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
+                            val allSelected = visibleKeys.isNotEmpty() &&
+                                visibleKeys.all { selectedKeys[it] == true }
 
-                        GlassIconButton(
-                            onClick = {
-                                if (allSelected) {
-                                    // 已全选时再点：取消全选（常见交互约定）
-                                    selectedKeys.clear()
-                                } else {
-                                    visibleKeys.forEach { selectedKeys[it] = true }
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = remember {
-                                    MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                            GlassIconButton(
+                                onClick = {
+                                    if (allSelected) {
+                                        // 已全选时再点：取消全选（常见交互约定）
+                                        selectedKeys.clear()
+                                    } else {
+                                        visibleKeys.forEach { selectedKeys[it] = true }
+                                    }
                                 },
-                                contentDescription = if (allSelected) "取消全选" else "全选",
-                                // 全选后转主色（蓝），未全选时保持常态色
-                                tint = if (allSelected) {
-                                    MiuixTheme.colorScheme.primary
-                                } else {
-                                    MiuixTheme.colorScheme.onSurface
-                                },
-                            )
-                        }
-                    } else {
-                        GlassIconButton(
-                            onClick = { moreMenuOpen = true },
-                            modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-                        ) {
-                            Icon(
-                                imageVector = remember {
-                                    MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
-                                },
-                                contentDescription = "更多操作",
-                                tint = MiuixTheme.colorScheme.onSurface,
-                                modifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                                    },
+                                    contentDescription = if (allSelected) "取消全选" else "全选",
+                                    // 全选后转主色（蓝），未全选时保持常态色
+                                    tint = if (allSelected) {
+                                        MiuixTheme.colorScheme.primary
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurface
+                                    },
+                                )
+                            }
+                        } else {
+                            GlassIconButton(
+                                onClick = { moreMenuOpen = true },
+                                modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                                    },
+                                    contentDescription = "更多操作",
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                    modifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                                )
+                            }
                         }
                     }
                 },
@@ -945,48 +976,64 @@ private fun TaskCard(
             //
             // 多选态下操作按钮**让位**给勾选框：此时用户的目标是「选哪些任务」，
             // 逐个操作暂停/继续反而会造成误触。
-            endActions = if (selectionMode) {
-                {
-                    AnimatedVisibility(
-                        visible = selectionMode,
-                        enter = expandHorizontally(
-                            expandFrom = Alignment.End,
-                            animationSpec = folmeSpring(damping = 0.85f, response = 0.3f),
-                        ) + fadeIn(
-                            animationSpec = folmeSpring(damping = 1f, response = 0.24f),
-                        ),
-                        exit = shrinkHorizontally(
-                            shrinkTowards = Alignment.End,
-                            animationSpec = folmeSpring(damping = 1f, response = 0.24f),
-                        ) + fadeOut(
-                            animationSpec = folmeSpring(damping = 1f, response = 0.24f),
-                        ),
-                    ) {
-                        MiuixCheckbox(
-                            state = if (checked) ToggleableState.On else ToggleableState.Off,
-                            // 点击交给外层 `Card` 的 `onClick`，这里只做显示，
-                            // 避免勾选框与卡片各自消费一次点击
-                            onClick = null,
-                        )
+// ## 为什么用「常驻容器 + AnimatedContent」而不是条件渲染
+            //
+            // 早期写成 `endActions = if (selectionMode) { … } else if (…) { … }` ——
+            // 整个 lambda 在**组合期**就被替换掉了，`AnimatedVisibility` 连同它的
+            // 动画状态一起被销毁，进场没有起点、出场没有机会播 —— 观感就是
+            // 「勾选框生硬地直接出现/消失」（用户反馈）。
+            //
+            // 现在 `endActions` 恒定存在，内部用 `AnimatedContent` 在
+            // 「勾选框」和「操作按钮」两个状态间做**交叉淡入淡出 + 宽度过渡**：
+            // 勾选框从右往左展开占位，操作按钮同步收窄，左侧内容因此**平滑左移**
+            // 让出空间，而不是瞬间跳位。
+            endActions = {
+                AnimatedContent(
+                    targetState = if (selectionMode) TaskAction.CHECKBOX else TaskAction.PRIMARY,
+                    transitionSpec = {
+                        // 用 Miuix 的 springOf 规格（damping 0.85 / response 0.3）
+                        // 做宽度与透明度过渡，与全应用其它动效一致。
+                        (fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                            expandHorizontally(
+                                expandFrom = Alignment.End,
+                                animationSpec = GlassMotion.springOf(0.85f, 0.3f),
+                            )) togetherWith
+                            (fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                shrinkHorizontally(
+                                    shrinkTowards = Alignment.End,
+                                    animationSpec = GlassMotion.springOf(0.85f, 0.3f),
+                                ))
+                    },
+                    label = "taskEndAction",
+                ) { action ->
+                    when (action) {
+                        TaskAction.CHECKBOX -> {
+                            MiuixCheckbox(
+                                state = if (checked) ToggleableState.On else ToggleableState.Off,
+                                // 点击交给外层 `Card` 的 `onClick`，这里只做显示，
+                                // 避免勾选框与卡片各自消费一次点击
+                                onClick = null,
+                            )
+                        }
+
+                        TaskAction.PRIMARY -> {
+                            if (primaryAction != null) {
+                                TextButton(
+                                    text = primaryAction.first,
+                                    onClick = primaryAction.second,
+                                    minWidth = ActionButtonWidth,
+                                    minHeight = ActionButtonHeight,
+                                    cornerRadius = ActionButtonHeight / 2,
+                                    colors = if (task.canPause) {
+                                        ButtonDefaults.textButtonColors()
+                                    } else {
+                                        ButtonDefaults.textButtonColorsPrimary()
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
-            } else if (primaryAction != null) {
-                {
-                    TextButton(
-                        text = primaryAction.first,
-                        onClick = primaryAction.second,
-                        minWidth = ActionButtonWidth,
-                        minHeight = ActionButtonHeight,
-                        cornerRadius = ActionButtonHeight / 2,
-                        colors = if (task.canPause) {
-                            ButtonDefaults.textButtonColors()
-                        } else {
-                            ButtonDefaults.textButtonColorsPrimary()
-                        },
-                    )
-                }
-            } else {
-                null
             },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {
@@ -1117,39 +1164,34 @@ private fun ToolbarAction(
     } else {
         MiuixTheme.colorScheme.onSurface.copy(alpha = 0.35f)
     }
-    Column(
+    // ## 纯图标按钮（用户要求去掉文字）
+    //
+    // 尺寸对齐 Miuix 的 `GlassFloatingToolbarDemo`：它内部用 `IconButton`
+    // （48×48dp 触摸区 + 24dp 图标）。这里用 48dp 见方的容器承载 26dp 图标，
+    // 视觉重量与官方示例一致。
+    //
+    // ## `clickable` 必须在 `padding` **之后**（踩过的坑）
+    //
+    // 早期写成 `.clip().clickable().padding()` —— `clickable` 作用在 padding
+    // **之外**的 0 尺寸区域，实际只有内容能点，触摸目标极小，
+    // 表现就是「点了没反应」（用户反馈「删除按钮点了没反应」）。
+    //
+    // 正确顺序：先 `size`（固定触摸区）→ 再 `clip`（涟漪裁剪）
+    // → 再 `clickable`（整个 size 区域可点）。
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            // ## 尺寸对齐 Miuix 官方示例的视觉重量
-            //
-            // Miuix 的 `GlassFloatingToolbarDemo` 用 `IconButton`（Miuix 默认
-            // 48×48dp 触摸区，图标 24dp）+ `Row(padding(8.dp), spacedBy(8.dp))`，
-            // 单按钮可见尺寸约 56×56dp。
-            //
-            // 本组件是「图标 + 文字」双行，需要比纯图标略高：
-            // 图标 28dp（与底栏 / 顶栏图标同尺寸，视觉统一）+ 文字 footnote2，
-            // 内边距 14×8dp → 单按钮约 56×58dp。
-            //
-            // 之前收到 22dp 图标 + 12×6dp 内边距（约 48×52dp），
-            // 比示例明显小一圈（用户反馈「又太小了」）。
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = remember(icon) {
-                icon.toImageVector(weight = SymbolWeights.Regular, defaultSize = 28.dp)
+                icon.toImageVector(weight = SymbolWeights.Regular, defaultSize = 26.dp)
             },
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(28.dp),
-        )
-        Text(
-            text = label,
-            fontSize = MiuixTheme.textStyles.footnote2.fontSize,
-            color = tint,
-            maxLines = 1,
+            modifier = Modifier.size(26.dp),
         )
     }
 }
@@ -1192,3 +1234,18 @@ private fun shareTask(context: Context, task: DownloadViewModel.TaskUi) {
  * 拼起来等价于一张完整的圆角大卡。
  */
 private val RowCornerRadius = 16.dp
+
+/**
+ * 任务卡片右侧操作区的两种形态。
+ *
+ * 用枚举而不是布尔：`AnimatedContent` 的 `targetState` 需要**可比较的稳定值**，
+ * 这样状态切换时它才知道该播哪个方向的过渡。用两个布尔（`selectionMode` /
+ * `hasPrimary`）会组合出 4 种状态，语义也更含糊。
+ */
+private enum class TaskAction {
+    /** 多选态：显示勾选框 */
+    CHECKBOX,
+
+    /** 普通态：显示暂停 / 继续 / 重试按钮 */
+    PRIMARY,
+}

@@ -36,9 +36,19 @@ sealed interface Route : NavKey {
     @Serializable
     data object DefaultContent : Route
 
-    /** 转换设置（二级页） */
+    /**
+     * 转换记录（二级页）。
+     *
+     * 原先转换记录是转换页底部的一张卡片 + 列表，把「选文件 → 选格式 → 开始转换」
+     * 这个主流程挤到很上面。现在独立成二级页：逻辑与布局对齐下载页
+     * （同款卡片 UI、同样通过顶栏右上角按钮进入），但**没有 TabRow**
+     * （记录只有一种列表，不需要筛选）。
+     *
+     * 备注：原来的 [ConvertSettings] 二级页已删除 —— 它只剩「输出位置」一项，
+     * 已移到设置主页的「转换格式后保存到」下拉行。
+     */
     @Serializable
-    data object ConvertSettings : Route
+    data object ConvertRecords : Route
 
     /** 后台与权限（二级页） */
     @Serializable

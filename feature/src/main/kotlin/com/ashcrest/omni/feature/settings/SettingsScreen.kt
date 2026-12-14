@@ -49,7 +49,6 @@ fun SettingsScreen(
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDefaultContent: () -> Unit,
-    onOpenConvertSettings: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -72,16 +71,20 @@ fun SettingsScreen(
     val concurrencyDropdown = rememberDropdownState()
     val threadsDropdown = rememberDropdownState()
     val downloadLocationDropdown = rememberDropdownState()
+    // 转换输出位置（从「转换设置」二级页移出来）
+    val convertOutputDropdown = rememberDropdownState()
 
     val downloaderItems = DOWNLOADER_ITEMS
     val concurrencyItems = CONCURRENCY_ITEMS
     val threadsItems = THREAD_ITEMS
     val downloadLocationItems = DOWNLOAD_LOCATION_ITEMS
+    val convertOutputItems = DOWNLOAD_LOCATION_ITEMS
 
     // 存储值 → 下拉下标（-1 / 0 这类语义值不能直接当 index 用）
     val concurrencyIndex = CONCURRENCY_VALUES.indexOf(settings.concurrency).takeIf { it >= 0 } ?: 0
     val threadsIndex = THREAD_VALUES.indexOf(settings.threadsPerFile).takeIf { it >= 0 } ?: 0
     val downloadLocationIndex = if (settings.customDownloadTreeUri.isBlank()) 0 else 1
+    val convertOutputIndex = if (settings.convertOutputTreeUri.isBlank()) 0 else 1
 
     // SAF 目录选择：用户选完后持久化读写权限，否则进程重启后 uri 失效
     val downloadTreePicker = rememberLauncherForActivityResult(
@@ -96,6 +99,22 @@ fun SettingsScreen(
                 )
             }.onFailure { Timber.w(it, "下载目录持久化授权失败") }
             viewModel.setCustomDownloadTreeUri(uri.toString())
+        }
+    }
+
+    // 转换输出目录选择（同上，但写进 convertOutputTreeUri）
+    val convertTreePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }.onFailure { Timber.w(it, "转换目录持久化授权失败") }
+            viewModel.setConvertOutputTreeUri(uri.toString())
         }
     }
 
@@ -168,6 +187,20 @@ fun SettingsScreen(
                     }
                 },
             )
+            // 转换输出位置（与上面的下载位置同一套交互）
+            DropdownPopup(
+                state = convertOutputDropdown,
+                backdrop = backdrop,
+                items = convertOutputItems,
+                selectedIndex = convertOutputIndex,
+                onSelect = { index ->
+                    if (index == 0) {
+                        viewModel.setConvertOutputTreeUri("")
+                    } else {
+                        convertTreePicker.launch(null)
+                    }
+                },
+            )
         },
     ) {
         item(key = "download") {
@@ -204,10 +237,21 @@ fun SettingsScreen(
                     ),
                     state = downloadLocationDropdown,
                 )
-                ArrowPreference(
-                    title = "转换设置",
-                    summary = "输出位置与格式偏好",
-                    onClick = onOpenConvertSettings,
+                // ## 「转换格式后保存到」直接放在设置主页（用户要求）
+                //
+                // 原来是「转换设置」二级页入口，需要点进去才能改输出位置。
+                // 现在把它移出来 —— 输出位置和上面的「下载位置」是同一层级的概念，
+                // 放在一起更好找，也省掉一次跳转。
+                //
+                // 转换设置二级页已删除（它只剩这一项 + 一段说明文字）。
+                DropdownSettingRow(
+                    title = "转换格式后保存到",
+                    value = convertOutputItems[convertOutputIndex],
+                    summary = OmniPaths.displayPath(
+                        treeUri = settings.convertOutputTreeUri,
+                        defaultDisplay = OmniPaths.CONVERT_DISPLAY_PATH,
+                    ),
+                    state = convertOutputDropdown,
                 )
             }
         }

@@ -28,10 +28,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *
  * **已废弃**：新代码请直接用 [SettingsPage]。
  *
- * 保留它只为让尚未迁移的页面（当前是 `ConvertSettingsScreen`，
- * 由另一个任务整体重写）继续编译。它内部已经走玻璃材质 ——
- * `GlassTopAppBar` + `GlassIconButton`，不再显示「返回」文字，
- * 所以调用方无需任何改动就能拿到新的顶栏。
+ * 保留它只为让尚未迁移的页面继续编译。
+ * （原先唯一的使用者 `ConvertSettingsScreen` 已删除 —— 它的「输出位置」
+ * 移到了设置主页的「转换格式后保存到」下拉行。）
  *
  * 所有调用点迁移完成后，删掉这个函数。
  */

@@ -170,7 +170,7 @@ fun MainShell(
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDefaultContent: () -> Unit,
-    onOpenConvertSettings: () -> Unit,
+    onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     /** 打开下载任务中心（`Route.Downloads` 二级页）。 */
     onOpenDownloads: () -> Unit,
@@ -213,7 +213,7 @@ fun MainShell(
             onOpenTheme = onOpenTheme,
             onOpenAbout = onOpenAbout,
             onOpenDefaultContent = onOpenDefaultContent,
-            onOpenConvertSettings = onOpenConvertSettings,
+            onOpenConvertRecords = onOpenConvertRecords,
             onOpenBackgroundSettings = onOpenBackgroundSettings,
             onOpenDownloads = onOpenDownloads,
         )
@@ -232,7 +232,7 @@ private fun MainShellContent(
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDefaultContent: () -> Unit,
-    onOpenConvertSettings: () -> Unit,
+    onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
 ) {
@@ -542,7 +542,7 @@ private fun MainShellContent(
                     Destination.CONVERT -> ConvertScreen(
                         contentPadding = bottomPadding,
                         blurEnabled = blurEnabled,
-                        onOpenSettings = onOpenConvertSettings,
+                        onOpenRecords = onOpenConvertRecords,
                     )
 
                     Destination.SETTINGS -> SettingsScreen(
@@ -551,7 +551,6 @@ private fun MainShellContent(
                         onOpenTheme = onOpenTheme,
                         onOpenAbout = onOpenAbout,
                         onOpenDefaultContent = onOpenDefaultContent,
-                        onOpenConvertSettings = onOpenConvertSettings,
                         onOpenBackgroundSettings = onOpenBackgroundSettings,
                     )
                 }
