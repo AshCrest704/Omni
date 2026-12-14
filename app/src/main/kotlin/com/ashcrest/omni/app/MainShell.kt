@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
@@ -529,6 +530,20 @@ private fun MainShellContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                // ## `clipToBounds` 是必需的（修复「iOS 风格下左侧有遮挡」）
+                //
+                // `reserveRailSpace` 用 `windowInsetsPadding` 让出缺口后，pager 的
+                // 可用宽度比父 Box 小；而 `HorizontalPager` **不裁剪越界内容** ——
+                // 相邻页会按自己的宽度排布并溢出到父容器左侧，
+                // 于是屏幕上出现一条盖在挖孔区域的「前一页」残影
+                // （用户截图里橙框圈出的那块）。
+                //
+                // 默认风格（有 Rail）时 `cutoutInsets` 只让 End 边、pager 起点仍在
+                // 屏幕左缘，溢出量很小所以不明显；iOS 风格让了两侧，溢出就肉眼可见。
+                //
+                // 加 `clipToBounds` 后，所有越界绘制被裁掉 —— 与 Mishka 在
+                // 宽屏外层 `Box` 上加 `clipToBounds()` 的做法一致。
+                .clipToBounds()
                 .layerBackdrop(backdrop)
                 .background(MiuixTheme.colorScheme.surface),
         ) {
