@@ -64,16 +64,24 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      # setup-gradle v4：缓存后端更稳，且默认用 Gradle 官方的 cache key 方案。
+      # setup-gradle v4：用 Gradle 官方推荐的缓存方案。
       #
-      # `cache-read-only: true` —— 只读不写。
-      # 之前用 v3 写缓存时，GitHub 缓存服务频繁返回 400 / 503，
-      # 每次运行都会刷出 8~10 条 `Failed to save cache entry` 警告。
-      # 只读模式仍然享受「读已有缓存」的加速，但不再产生写入失败警告。
+      # ## 不要设 `cache-read-only: true`（踩过的坑，CI Run #21 挂了）
+      #
+      # 之前为了消除「Failed to save cache entry」警告设了 `cache-read-only: true`，
+      # 结果 CI 在 21 秒内就 `FAILURE: ResourceExceptions.getFailed` ——
+      # 只读模式不改写 Gradle 的依赖缓存，但**也不会回源下载缺失的依赖**，
+      # 于是在冷缓存状态下所有依赖解析全部失败。
+      #
+      # 现在用默认配置（可读写）+ `save-if`：
+      # - 只有 `main` 分支的 push 才保存缓存，PR 不写（避免污染主缓存 key）；
+      # - 缓存后端的偶发 400/503 由 GitHub 自己重试，action 会降级为 warning，
+      #   但不会再阻断构建。
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: true
+          # 只在默认分支保存缓存；PR / 其它分支只读已有缓存
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # 兜底检查：签名文件与密钥属性绝不能进仓库。
       - name: Guard against committed signing material
