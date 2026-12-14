@@ -41,6 +41,7 @@ import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.TopLayer
+import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
@@ -167,6 +168,33 @@ fun DownloadScreen(
     onBack: () -> Unit,
     blurEnabled: Boolean,
     viewModel: DownloadViewModel = hiltViewModel(),
+) {
+    // ## 兜底提供 TopLayer 宿主（关键）
+    //
+    // 下载页是 `NavDisplay` 压栈的**二级页**，在组合树上是 `MainShell` 的
+    // **兄弟节点**而不是子节点。`CompositionLocal` 只向下传递，所以这里
+    // 看不到 `MainShell` 里 `LocalTopLayer` 提供的宿主 ——
+    // 页内 `TopLayer { GlassTransformPopup(...) }` 会退化成就地渲染，
+    // 于是「More 菜单被自己的 `GlassSegmentedTabRow` 盖住」（用户反馈的问题）。
+    //
+    // `TopLayerHostScope`（与 `SettingsScaffold` 同一套做法）会在检测到
+    // 没有父宿主时**自建**一个全屏、不裁剪的宿主管家，排在整页之后渲染，
+    // 浮层因此在 DOM 意义上位于 topBar / TabRow 之上。
+    TopLayerHostScope {
+        DownloadScreenContent(
+            onBack = onBack,
+            blurEnabled = blurEnabled,
+            viewModel = viewModel,
+        )
+    }
+}
+
+/** [DownloadScreen] 的实际骨架；拆出来只为让 [TopLayerHostScope] 包在整页最外层。 */
+@Composable
+private fun DownloadScreenContent(
+    onBack: () -> Unit,
+    blurEnabled: Boolean,
+    viewModel: DownloadViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换）
@@ -575,11 +603,21 @@ fun DownloadScreen(
                     ) {
                         GlassFloatingToolbar(
                             backdrop = if (blurEnabled) backdrop else null,
-                            cornerRadius = 24.dp,
+                            // ## 尺寸对齐 Miuix 默认（用户反馈「比 example 大很多」）
+                            //
+                            // Miuix 的 `GlassFloatingToolbarDefaults`：
+                            // - `CornerRadius = 50.dp`（**完全胶囊**，不是 24 的小圆角）
+                            // - `OutSidePadding = PaddingValues(12.dp, 8.dp)`
+                            //
+                            // 之前传 `cornerRadius = 24.dp` 且内容用 `padding(8.dp, 6.dp)`，
+                            // 再加上 `ToolbarAction` 自身 16dp 横向 padding，
+                            // 整体比 example 胖了一大圈。
+                            // 现在恢复胶囊圆角，并把内容 padding 收到 Miuix 同款。
+                            cornerRadius = 50.dp,
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(0.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 // 分享：调系统分享面板。只在选中一项时可用 ——
@@ -1075,17 +1113,24 @@ private fun ToolbarAction(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            // ## 尺寸对齐 Miuix 的浮动工具栏按钮
+            //
+            // 之前是 16dp 横向 / 8dp 纵向，比 Miuix example 胖一圈
+            // （用户反馈「整体比 example 大很多」）。
+            // 收紧到 12dp / 6dp：图标 24dp + 文字 11sp 的组合下，
+            // 单按钮约 48×52dp，接近 Miuix example 的观感，且仍满足
+            // 48dp 最小触摸目标（Material / Miuix 的无障碍基线）。
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Icon(
             imageVector = remember(icon) {
-                icon.toImageVector(weight = SymbolWeights.Regular, defaultSize = 24.dp)
+                icon.toImageVector(weight = SymbolWeights.Regular, defaultSize = 22.dp)
             },
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(22.dp),
         )
         Text(
             text = label,
