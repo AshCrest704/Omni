@@ -603,21 +603,29 @@ private fun DownloadScreenContent(
                     ) {
                         GlassFloatingToolbar(
                             backdrop = if (blurEnabled) backdrop else null,
-                            // ## 尺寸对齐 Miuix 默认（用户反馈「比 example 大很多」）
+                            // ## 尺寸严格对齐 Miuix 官方示例
                             //
-                            // Miuix 的 `GlassFloatingToolbarDefaults`：
-                            // - `CornerRadius = 50.dp`（**完全胶囊**，不是 24 的小圆角）
-                            // - `OutSidePadding = PaddingValues(12.dp, 8.dp)`
+                            // `GlassFloatingToolbarDemo.kt` 的写法：
+                            // ```kotlin
+                            // GlassFloatingToolbar(cornerRadius = 20.dp) {
+                            //     Row(Modifier.padding(8.dp),
+                            //         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            //         IconButton(...) { Icon(...) }
+                            //     }
+                            // }
+                            // ```
                             //
-                            // 之前传 `cornerRadius = 24.dp` 且内容用 `padding(8.dp, 6.dp)`，
-                            // 再加上 `ToolbarAction` 自身 16dp 横向 padding，
-                            // 整体比 example 胖了一大圈。
-                            // 现在恢复胶囊圆角，并把内容 padding 收到 Miuix 同款。
-                            cornerRadius = 50.dp,
+                            // 三个关键数值：
+                            // - `cornerRadius = 20.dp`（**不是** `GlassFloatingToolbarDefaults.CornerRadius`
+                            //   的 50dp —— 那个值只适合「无文字的纯图标条」，
+                            //   带文字时会显得两端过圆）
+                            // - 内容 `padding(8.dp)`
+                            // - 项间距 `spacedBy(8.dp)`
+                            cornerRadius = 20.dp,
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                modifier = Modifier.padding(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 // 分享：调系统分享面板。只在选中一项时可用 ——
@@ -1113,24 +1121,29 @@ private fun ToolbarAction(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            // ## 尺寸对齐 Miuix 的浮动工具栏按钮
+            // ## 尺寸对齐 Miuix 官方示例的视觉重量
             //
-            // 之前是 16dp 横向 / 8dp 纵向，比 Miuix example 胖一圈
-            // （用户反馈「整体比 example 大很多」）。
-            // 收紧到 12dp / 6dp：图标 24dp + 文字 11sp 的组合下，
-            // 单按钮约 48×52dp，接近 Miuix example 的观感，且仍满足
-            // 48dp 最小触摸目标（Material / Miuix 的无障碍基线）。
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            // Miuix 的 `GlassFloatingToolbarDemo` 用 `IconButton`（Miuix 默认
+            // 48×48dp 触摸区，图标 24dp）+ `Row(padding(8.dp), spacedBy(8.dp))`，
+            // 单按钮可见尺寸约 56×56dp。
+            //
+            // 本组件是「图标 + 文字」双行，需要比纯图标略高：
+            // 图标 28dp（与底栏 / 顶栏图标同尺寸，视觉统一）+ 文字 footnote2，
+            // 内边距 14×8dp → 单按钮约 56×58dp。
+            //
+            // 之前收到 22dp 图标 + 12×6dp 内边距（约 48×52dp），
+            // 比示例明显小一圈（用户反馈「又太小了」）。
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Icon(
             imageVector = remember(icon) {
-                icon.toImageVector(weight = SymbolWeights.Regular, defaultSize = 22.dp)
+                icon.toImageVector(weight = SymbolWeights.Regular, defaultSize = 28.dp)
             },
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(28.dp),
         )
         Text(
             text = label,

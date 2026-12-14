@@ -451,9 +451,25 @@ fun IosLiquidGlassNavigationBar(
                 .fillMaxWidth()
                 .then(rememberLiquidNavBottomPadding()),
         ) {
-            val horizontalPadding = preferredHorizontalPadding.coerceAtMost(
-                ((maxWidth - 48.dp * tabsCount - 8.dp) / 2).coerceAtLeast(0.dp),
-            )
+            // ## 侧边留白（决定胶囊总长度）
+            //
+            // 原实现只取 `preferredHorizontalPadding`（44dp）作为**固定**留白，
+            // 结果在宽屏下 44dp 相对于整屏太窄，胶囊几乎拉满整条
+            // （用户反馈「横屏太长了」）。
+            //
+            // 现在参照 KernelSU 的做法 —— 它的 `FloatingBottomBar` 用
+            // `modifier.width(IntrinsicSize.Min)`，让胶囊宽度由**内容固有宽度**决定，
+            // 而不是撑满父级。
+            //
+            // 这里的等价实现：留白随可用宽度**按比例增长**，
+            // 保证胶囊宽度不超过 `IosBarMaxContentWidth`（与 KernelSU 观感对齐）。
+            // 窄屏时仍退回 `preferredHorizontalPadding`（占屏比本来就合适）。
+            val maxContentWidth = IosBarMaxContentWidth.coerceAtMost(maxWidth)
+            val proportionalPadding = ((maxWidth - maxContentWidth) / 2).coerceAtLeast(0.dp)
+            val horizontalPadding = maxOf(preferredHorizontalPadding, proportionalPadding)
+                .coerceAtMost(
+                    ((maxWidth - 48.dp * tabsCount - 8.dp) / 2).coerceAtLeast(0.dp),
+                )
             Row(Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
@@ -701,3 +717,19 @@ private fun Modifier.horizontalCutoutPaddingByValue(): Modifier {
     if (start == 0.dp && end == 0.dp) return this
     return this.padding(start = start, end = end)
 }
+
+/**
+ * 胶囊内容的**最大宽度**（参照 KernelSU 的 `FloatingBottomBar`）。
+ *
+ * ## 为什么需要这个上限
+ *
+ * KernelSU 的浮动底栏用 `modifier.width(IntrinsicSize.Min)`，宽度由内容固有宽度
+ * 决定，不会随屏幕变宽而无限拉长。本组件是 `fillMaxWidth` 布局，
+ * 需要用一个「内容上限」模拟同样效果：
+ * 可用宽度超过 [IosBarMaxContentWidth] 时，两侧留白按比例增长，
+ * 胶囊保持在这个宽度附近。
+ *
+ * 320dp 在典型横屏（约 900dp 宽）下让胶囊只占约 36%，
+ * 与 KernelSU 的观感一致；3 个 Tab 时每项仍有 100dp+ 的触摸宽度。
+ */
+private val IosBarMaxContentWidth = 320.dp
