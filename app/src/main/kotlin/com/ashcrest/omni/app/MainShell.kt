@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -117,23 +118,6 @@ private val BottomBarHorizontalInset = 72.dp
  */
 private val WideIosBottomBarMaxWidth = 440.dp
 
-/**
- * 宽屏 iOS 底栏要避让的横向系统区（挖孔 ∪ 侧边导航栏）。
- *
- * 单独抽成函数是因为 `WindowInsets.displayCutout` / `navigationBars`
- * 是 **@Composable getter**，必须在组合上下文里取值 —— 不能写进 `remember { }`。
- *
- * 与 `rememberHorizontalCutoutInsets()` 的区别：这里**不**经由 pager 消费，
- * 只作用于 iOS 底栏这一条 modifier 链，所以不会影响页面内容的让位逻辑。
- */
-@Composable
-private fun iosBarHorizontalInsets(): WindowInsets {
-    val cutout = WindowInsets.displayCutout
-    val navBars = WindowInsets.navigationBars
-    return remember(cutout, navBars) {
-        cutout.union(navBars).only(WindowInsetsSides.Horizontal)
-    }
-}
 
 /**
  * pager 外层的缺口让位（只处理横屏缺口，**不处理 Rail**）。
@@ -453,6 +437,18 @@ private fun MainShellContent(
         modifier = Modifier.fillMaxSize(),
         // 透明容器：背景由 pager 所在的 Box 绘制（同时作为玻璃采样源）
         containerColor = Color.Transparent,
+        // ## 为什么必须显式指定 `contentWindowInsets`
+        //
+        // `Scaffold` 默认会把 `bottomBar` **已消费的 inset 从内容的 inset 里扣掉**。
+        // iOS 底栏内部有 `windowInsetsPadding(displayCutout ∪ navigationBars)` 来把
+        // 自己挪到挖孔右边，这会把横向 inset 标记为「已消费」——
+        // 于是 Scaffold 给内容的 `innerPadding.start` 变成 0，pager 不再让位，
+        // 页面内容直接压到左侧挖孔下（用户反馈的「iOS 风格下摄像头区域还是有问题」）。
+        //
+        // 这里显式把内容侧 inset 固定为 `systemBars ∪ displayCutout`，
+        // 让 pager 侧的让位**不依赖**底栏是否消费过 inset。
+        // 底栏自己的让位逻辑保持原样（它内部那层 windowInsetsPadding 仍生效）。
+        contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
         bottomBar = {
             // 用侧边栏时不给底栏：导航改由覆盖在内容之上的 GlassNavigationRail 承担。
             // 反之（含横屏选 iOS 底栏）走底栏分支，样式跟随设置。
@@ -488,29 +484,32 @@ private fun MainShellContent(
                             isBlurActive = blurEnabled,
                             isDark = isDark,
                             showLabels = true,
-                            // ## 宽屏宽度与挖孔避让
+                            // ## 宽屏宽度
                             //
-                            // 需要同时满足两件事：
-                            // 1. **不能拉满整条**：iOS 的悬浮导航在宽屏上拉满会变成「一条栏」，
-                            //    失去悬浮感 → 用 `widthIn(max = 440.dp)` 封顶；
-                            // 2. **不能压到左侧挖孔**：横屏挖孔宽度随机型变化（30~44dp），
-                            //    有些较窄的横屏机型上，居中的 440dp 胶囊仍可能压到挖孔
-                            //    （用户反馈的「摄像头区域被裁切」）。
+                            // iOS 的悬浮导航在宽屏上拉满整条会变成「一条栏」，
+                            // 失去悬浮感 → 用 `widthIn(max = 440.dp)` 封顶。
                             //
-                            // 所以先 `windowInsetsPadding(缺口 ∪ 导航栏，仅横向)` 把
-                            // 两侧安全区让出来，再在剩余空间里居中 + 封顶。
-                            // inset 在这里被消费掉，iOS 组件内部虽然也做了一次
-                            // （`windowInsetsPadding` 幂等：已消费的 inset 读到 0），
-                            // 不会重复让位。
+                            // ## 为什么**不在这里**做缺口让位（踩过的坑）
+                            //
+                            // 曾经在这里加过 `windowInsetsPadding(displayCutout ∪ navigationBars)`，
+                            // 结果是内容侧反而被裁切（用户反馈「iOS 风格下摄像头区域还是有问题，
+                            // 默认风格没有」）。
+                            //
+                            // 根因：`Scaffold` 的 `contentWindowInsets` 会**扣除 bottomBar
+                            // 已消费的 inset**。在 bottomBar 里消费了横向缺口后，
+                            // Scaffold 算给内容的 `innerPadding.start` 就变成 0 ——
+                            // pager 不再让位，页面内容直接压到左侧挖孔下。
+                            //
+                            // iOS 底栏内部（`IosLiquidGlassNavigationBar`）本来就有
+                            // `windowInsetsPadding(displayCutout ∪ navigationBars, Horizontal)`，
+                            // 它自己会站到缺口右边。这里只需要**限宽**，不要再碰 inset。
                             //
                             // **顺序**：`widthIn` 必须在 `fillMaxWidth` 之前 ——
                             // fillMaxWidth 会把宽度固定成父级 max，之后 widthIn 失效。
                             modifier = Modifier
                                 .then(
                                     if (isWideScreen) {
-                                        Modifier
-                                            .windowInsetsPadding(iosBarHorizontalInsets())
-                                            .widthIn(max = WideIosBottomBarMaxWidth)
+                                        Modifier.widthIn(max = WideIosBottomBarMaxWidth)
                                     } else {
                                         Modifier
                                     },
