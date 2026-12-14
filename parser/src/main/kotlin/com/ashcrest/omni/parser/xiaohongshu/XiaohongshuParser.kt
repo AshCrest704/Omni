@@ -3,7 +3,6 @@ package com.ashcrest.omni.parser.xiaohongshu
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.result.AppError
-import com.ashcrest.omni.core.common.url.Urls
 import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.parser.core.BaseParser
 import com.ashcrest.omni.parser.core.MediaInfo

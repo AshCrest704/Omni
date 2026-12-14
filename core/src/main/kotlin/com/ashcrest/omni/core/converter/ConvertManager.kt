@@ -56,8 +56,6 @@ class ConvertManager @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
-    private val queueMutex = Mutex()
-
     fun observeAll() = dao.observeAll()
 
     /**
@@ -80,14 +78,6 @@ class ConvertManager @Inject constructor(
     /** 探测源文件信息（用于 UI 展示时长/分辨率/编码） */
     suspend fun probe(sourceUri: String): FfmpegRunner.MediaProbe? =
         ffmpegRunner.probeMedia(sourceUri)
-
-    /** FFmpeg 是否可用（首次调用会加载 JNI 库） */
-    suspend fun isFfmpegAvailable(): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            com.arthenica.ffmpegkit.FFmpegKitConfig.getFFmpegVersion()
-            true
-        }.onFailure { Timber.w(it, "FFmpeg 不可用") }.getOrDefault(false)
-    }
 
     /**
      * 提交转换任务。
@@ -200,6 +190,4 @@ class ConvertManager @Inject constructor(
     /** 清空已结束 */
     suspend fun clearFinished() = dao.clearFinished()
 
-    /** 当前设置 */
-    suspend fun currentSettings() = settingsRepository.settings.first()
 }

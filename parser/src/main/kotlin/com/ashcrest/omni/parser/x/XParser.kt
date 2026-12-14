@@ -10,7 +10,6 @@ import com.ashcrest.omni.parser.core.ParseResult
 import com.ashcrest.omni.parser.core.ParseSupport
 import com.ashcrest.omni.parser.core.ParseSupport.arr
 import com.ashcrest.omni.parser.core.ParseSupport.at
-import com.ashcrest.omni.parser.core.ParseSupport.int
 import com.ashcrest.omni.parser.core.ParseSupport.long
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str

@@ -98,33 +98,6 @@ abstract class BaseParser(
         return if (fps > 0) "$res · $fps fps" else res
     }
 
-    /** 构造一个最小可用的视频 [MediaInfo] */
-    protected fun videoInfo(
-        workId: String,
-        title: String,
-        url: String,
-        variants: List<TrackVariant> = emptyList(),
-        author: String = "",
-        cover: String = "",
-        durationMs: Long = 0,
-        type: MediaType = MediaType.VIDEO,
-    ): MediaInfo = MediaInfo(
-        platform = platform,
-        type = type,
-        workId = workId,
-        title = title,
-        author = author,
-        cover = cover,
-        url = url,
-        durationMs = durationMs,
-        quality = variants.firstOrNull()?.label.orEmpty(),
-        variants = variants.ifEmpty {
-            listOf(TrackVariant(id = "$workId-default", label = "默认画质", detail = "", url = url))
-        },
-        referer = referer,
-        userAgent = userAgent,
-    )
-
     /** 构造一个图集 [MediaInfo] */
     protected fun albumInfo(
         workId: String,
@@ -151,8 +124,4 @@ abstract class BaseParser(
 
     /** 统一转 https 并补协议 */
     protected fun https(url: String): String = Urls.withScheme(url)
-
-    /** 判断 host 是否属于本平台 */
-    protected fun hostIs(url: String, vararg domains: String): Boolean =
-        Urls.hostMatchesAny(Urls.host(url), domains.toList())
 }

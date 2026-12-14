@@ -4,7 +4,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ashcrest.omni.core.common.media.ConvertPaths
 import com.ashcrest.omni.core.converter.ConvertManager
 import com.ashcrest.omni.core.converter.ConvertRequest
 import com.ashcrest.omni.core.converter.FormatKind
@@ -63,16 +62,22 @@ class ConvertViewModel @Inject constructor(
                 ?: FormatKind.fromExtension(extension)
     }
 
-    /** 页面状态 */
+    /**
+     * 页面状态。
+     *
+     * ## 只保留 UI 真正读取的字段
+     *
+     * 早先这里还有 `message` / `keepSource` / `outputPathLabel` 三个字段，
+     * 随功能调整已全部失效：
+     * - `message`：UI 从不渲染（没有 Snackbar 宿主），写进去等于黑洞
+     * - `outputPathLabel`：输出位置卡片已删除，改由设置页展示
+     * - `keepSource`：`ConvertManager` 从不读 `convertKeepSource`，设置是断线的
+     */
     data class UiState(
         val source: SourceFile? = null,
         val availableTargets: List<TargetFormat> = emptyList(),
         val selectedTarget: TargetFormat? = null,
         val tasks: List<ConvertTaskEntity> = emptyList(),
-        val message: String? = null,
-        val keepSource: Boolean = true,
-        /** 输出位置展示文案（省略 /storage/emulated/0/ 前缀） */
-        val outputPathLabel: String = DEFAULT_OUTPUT_LABEL,
     )
 
     private val _local = MutableStateFlow(UiState())
@@ -80,13 +85,8 @@ class ConvertViewModel @Inject constructor(
     val state: StateFlow<UiState> = combine(
         _local,
         convertManager.observeAll(),
-        settingsRepository.settings,
-    ) { local, tasks, settings ->
-        local.copy(
-            tasks = tasks,
-            keepSource = settings.convertKeepSource,
-            outputPathLabel = outputLabel(settings.convertOutputTreeUri),
-        )
+    ) { local, tasks ->
+        local.copy(tasks = tasks)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
 
     /**
@@ -131,10 +131,6 @@ class ConvertViewModel @Inject constructor(
                 source = source,
                 availableTargets = targets,
                 selectedTarget = targets.firstOrNull(),
-                message = when {
-                    targets.isEmpty() -> "该文件类型暂不支持转换"
-                    else -> null
-                },
             )
         }
     }
@@ -193,9 +189,6 @@ class ConvertViewModel @Inject constructor(
                 outputTreeUri = settings.convertOutputTreeUri,
             )
             convertManager.enqueue(request)
-            _local.value = _local.value.copy(
-                message = "已开始转换：${source.name} → ${target.label}",
-            )
         }
     }
 
@@ -209,29 +202,5 @@ class ConvertViewModel @Inject constructor(
 
     fun clearFinished() {
         viewModelScope.launch { convertManager.clearFinished() }
-    }
-
-    fun consumeMessage() {
-        _local.value = _local.value.copy(message = null)
-    }
-
-    companion object {
-        /**
-         * 默认输出位置（UI 展示用，省略 `/storage/emulated/0/` 前缀）。
-         *
-         * 路径常量与 SAF uri 的展示解析统一由 [ConvertPaths] 提供
-         * （全应用唯一事实来源），这里只保留一个语义化别名，
-         * 避免展示层出现第二套路径拼接逻辑。
-         */
-        const val DEFAULT_OUTPUT_LABEL: String = ConvertPaths.DEFAULT_DISPLAY_PATH
-
-        /**
-         * 把 SAF tree uri 或默认路径转成展示文案。
-         *
-         * 默认值由设置模块负责改成 `Omni/格式转换`；这里只做**展示兜底**：
-         * 读不到或为空时统一显示 [DEFAULT_OUTPUT_LABEL]，
-         * 并去掉 `/storage/emulated/0/` 前缀（用户不需要看到内部挂载点）。
-         */
-        fun outputLabel(treeUri: String): String = ConvertPaths.displayPath(treeUri)
     }
 }

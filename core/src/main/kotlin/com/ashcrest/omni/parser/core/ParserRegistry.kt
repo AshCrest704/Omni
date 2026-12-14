@@ -15,13 +15,19 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * 解析器注册表。
  *
- * 按**优先级顺序**排列：更具体的链接规则（如抖音主页、豆包视频）必须
+ * ## 顺序即优先级
+ *
+ * **按注册顺序排列**：更具体的链接规则（如抖音主页、豆包视频）必须
  * 排在更宽泛的规则（如抖音通用）之前，否则会被前者吃掉。
+ * 这个顺序由 `ParserModule` 里的注册先后决定，不引入额外的优先级抽象 ——
+ * 早先有过 `PrioritizedParser` + `sortedBy { it.priority }`，但没有任何解析器
+ * 实现它，所有实例都取默认值 100，`sortedBy` 是稳定排序 ⇒ 恒等于原序。
+ * 既然顺序完全由注册决定，这层抽象只会让读者误以为存在优先级机制。
  */
 class ParserRegistry(
     parsers: List<IParser>,
 ) {
-    private val ordered: List<IParser> = parsers.sortedBy { it.priority }
+    private val ordered: List<IParser> = parsers
 
     /** 全部已注册的平台 */
     val platforms: List<Platform> get() = ordered.map { it.platform }
@@ -55,26 +61,6 @@ class ParserRegistry(
         return parser.parse(normalized)
     }
 }
-
-/**
- * 解析器优先级。
- *
- * 数值越小越先匹配。默认 [DEFAULT]；
- * 需要抢占的解析器（更具体的路径规则）用 [HIGH]。
- */
-interface PrioritizedParser : IParser {
-    val priority: Int get() = DEFAULT
-
-    companion object {
-        const val HIGH = 0
-        const val DEFAULT = 100
-        const val LOW = 200
-    }
-}
-
-/** [IParser] 的默认优先级（未实现 [PrioritizedParser] 时用） */
-val IParser.priority: Int
-    get() = (this as? PrioritizedParser)?.priority ?: PrioritizedParser.DEFAULT
 
 /**
  * 各平台共用的抓取与容错工具。

@@ -833,25 +833,3 @@ private fun QualityDropdownRow(
         },
     )
 }
-
-/** 底部「全部下载」 */
-@Composable
-private fun DownloadAllButton(
-    count: Int,
-    onDownload: () -> Unit,
-) {
-    Button(
-        onClick = onDownload,
-        enabled = count > 0,
-        colors = ButtonDefaults.buttonColorsPrimary(),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GroupGutter)
-            .padding(bottom = GroupGutter),
-    ) {
-        Text(
-            text = if (count > 0) "全部下载（$count 个文件）" else "请先勾选内容",
-            style = MiuixTheme.textStyles.button,
-        )
-    }
-}

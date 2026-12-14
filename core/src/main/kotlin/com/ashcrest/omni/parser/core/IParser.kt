@@ -24,10 +24,7 @@ data class TrackVariant(
     val height: Int = 0,
     val bitrate: Long = 0,
     val mimeType: String? = null,
-) {
-    /** 按序尝试的完整直链列表 */
-    val allUrls: List<String> get() = listOf(url) + backups
-}
+)
 
 /**
  * 一次解析的完整结果。
@@ -66,9 +63,6 @@ data class MediaInfo(
 ) {
     /** 该作品是否含实况内容 */
     val hasLive: Boolean get() = liveVideos.any { it.isNotBlank() }
-
-    /** 该作品是否含图集 */
-    val hasImages: Boolean get() = images.isNotEmpty()
 
     /** 图集里下标 [index] 对应的实况视频（无则 null） */
     fun liveVideoAt(index: Int): String? =

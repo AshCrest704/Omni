@@ -121,19 +121,6 @@ object TransferPolicy {
             ?: response.header("Last-Modified").orEmpty()
 
     /**
-     * 续传前校验实体未变。
-     *
-     * @throws IOException 实体已改变
-     */
-    fun validateResume(existing: Long, expected: String?, actual: String?, code: Int) {
-        if (existing <= 0) return
-        if (code !in setOf(206, 416)) return
-        if (expected.isNullOrBlank() || actual != expected) {
-            throw IOException("媒体实体已改变或无法确认，需从头重新下载")
-        }
-    }
-
-    /**
      * 判断响应体是不是「网页/错误信息」而不是媒体流。
      *
      * ## 这是最重要的一道防线

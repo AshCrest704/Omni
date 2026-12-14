@@ -324,54 +324,6 @@ class HomeViewModel @Inject constructor(
      *
      * 若某个作品一个内容都没勾，跳过它并提示，而不是报错中断整批。
      */
-    fun downloadAll() {
-        val current = _state.value
-        if (current.results.isEmpty()) return
-
-        viewModelScope.launch {
-            val settings = settingsRepository.settings.first()
-            var totalJobs = 0
-            var skipped = 0
-
-            for (item in current.results) {
-                val contents = DownloadPlanner.Contents(
-                    video = item.wantsVideo,
-                    image = item.wantsImage,
-                    live = item.wantsLive,
-                    audio = item.wantsAudio,
-                )
-
-                if (!contents.video && !contents.image && !contents.live && !contents.audio) {
-                    skipped++
-                    continue
-                }
-
-                val jobs = DownloadPlanner.plan(
-                    media = item.media,
-                    contents = contents,
-                    variantId = item.selectedVariantId,
-                    useTitleAsFileName = settings.useTitleAsFileName,
-                    groupByPlatformAuthor = settings.groupByPlatformAuthor,
-                )
-                if (jobs.isEmpty()) {
-                    skipped++
-                    continue
-                }
-
-                downloadManager.enqueue(jobs)
-                totalJobs += jobs.size
-            }
-
-            val message = when {
-                totalJobs == 0 && skipped > 0 -> "请先勾选要下载的内容"
-                totalJobs == 0 -> "没有可下载的内容"
-                skipped > 0 -> "已加入 $totalJobs 个下载任务（$skipped 个作品已跳过）"
-                else -> "已加入 $totalJobs 个下载任务"
-            }
-
-            _state.value = _state.value.copy(toast = message)
-        }
-    }
 
     /** 下载单个作品 */
     fun downloadOne(workId: String) {

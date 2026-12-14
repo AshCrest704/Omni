@@ -188,22 +188,6 @@ class MediaStoreWriter(private val context: Context) {
             ?: throw IOException("无法在所选目录创建文件，请检查该目录的写入权限")
     }
 
-    /**
-     * 检测 SAF 权限是否仍然有效。
-     *
-     * 用户可能在系统设置里撤销授权，此时 URI 还在但写不了。
-     */
-    fun hasTreePermission(treeUri: String): Boolean {
-        if (treeUri.isBlank()) return false
-        return runCatching {
-            val root = DocumentFile.fromTreeUri(context, treeUri.toUri())
-            root != null && root.exists() && root.canWrite()
-        }.getOrDefault(false)
-    }
-
-    /** 默认下载目录的展示路径（省略存储根前缀） */
-    fun defaultDirHint(): String = OmniPaths.DOWNLOAD_DISPLAY_PATH
-
     companion object {
         private const val DEFAULT_BUFFER = 128 * 1024
 

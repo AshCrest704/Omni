@@ -37,10 +37,6 @@ data class HttpResponse(
     fun header(name: String): String? =
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 
-    fun requireSuccess(): HttpResponse {
-        if (!isSuccessful) throw HttpException(code, "HTTP $code")
-        return this
-    }
 }
 
 class HttpException(val code: Int, message: String) : IOException(message)
@@ -191,14 +187,6 @@ class HttpFetcher @Inject constructor(
             current = next
         }
         return current
-    }
-
-    /** 自动跟随重定向，一次请求拿最终 URL */
-    suspend fun effectiveUrl(url: String, userAgent: String = ""): String {
-        val builder = Request.Builder().url(url).get()
-        if (userAgent.isNotBlank()) builder.header("User-Agent", userAgent)
-        val response = execute(clients.page, builder.build())
-        return response.finalUrl.ifBlank { url }
     }
 
     private suspend fun execute(client: OkHttpClient, request: Request): HttpResponse =

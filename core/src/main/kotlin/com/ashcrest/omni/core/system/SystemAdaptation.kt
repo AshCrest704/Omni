@@ -20,35 +20,11 @@ import android.provider.Settings
  */
 object SystemAdaptation {
 
-    /**
-     * 打开系统的「无障碍 / 安全访问」设置页。
-     *
-     * 金标联盟的「安全访问控件」要求应用在访问剪贴板、读取通知、
-     * 使用无障碍服务等敏感能力时，提供明确的用户可见入口。
-     * 这里统一跳系统的无障碍设置。
-     */
-    fun openAccessibilitySettings(context: Context): Boolean = runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-        true
-    }.getOrDefault(false)
-
     /** 打开通知设置（用户拒绝通知权限后的引导） */
     fun openNotificationSettings(context: Context): Boolean = runCatching {
         context.startActivity(
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-        true
-    }.getOrDefault(false)
-
-    /** 打开存储设置（清理空间） */
-    fun openStorageSettings(context: Context): Boolean = runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         true

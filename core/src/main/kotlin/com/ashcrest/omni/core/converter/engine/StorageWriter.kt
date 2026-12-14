@@ -263,6 +263,4 @@ object StorageWriter {
             ?: throw IOException("无法在所选目录创建文件，请检查该目录的写入权限")
     }
 
-    /** 默认转换输出目录的展示路径，用于设置页 */
-    fun defaultOutputHint(): String = ConvertPaths.DEFAULT_DISPLAY_PATH
 }

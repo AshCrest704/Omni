@@ -27,9 +27,6 @@ interface DownloadTaskDao {
     @Query("SELECT * FROM download_tasks WHERE status IN ('QUEUED','RUNNING','PAUSED')")
     suspend fun loadActive(): List<DownloadTaskEntity>
 
-    @Query("SELECT * FROM download_tasks WHERE status = 'FAILED'")
-    suspend fun loadFailed(): List<DownloadTaskEntity>
-
     /**
      * 一次性取全部任务（非 Flow）。
      *
@@ -58,9 +55,6 @@ interface DownloadTaskDao {
 
     @Query("DELETE FROM download_tasks WHERE status IN ('COMPLETED','FAILED','CANCELLED')")
     suspend fun clearFinished()
-
-    @Query("DELETE FROM download_tasks WHERE status = 'COMPLETED'")
-    suspend fun clearCompleted()
 
     /** 常态化持久化：只更新进度字段，避免整行 REPLACE 造成的写放大 */
     @Query(
@@ -109,9 +103,6 @@ interface ParseCacheDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: ParseCacheEntity)
-
-    @Query("DELETE FROM parse_cache WHERE cachedAt < :before")
-    suspend fun purgeOlderThan(before: Long)
 
     @Query("DELETE FROM parse_cache")
     suspend fun clear()

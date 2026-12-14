@@ -133,10 +133,6 @@ class SettingsViewModel @Inject constructor(
 
     /** 通知当前是否真正可用（供 UI 决定 summary 文案） */
     fun canPostNotifications(): Boolean = NotificationPermission.canPostNotifications(context)
-
-    fun setAutoReadClipboard(value: Boolean) =
-        launch { settingsRepository.setAutoReadClipboard(value) }
-
     // ---- 外观 ----
 
     fun setThemeMode(mode: ThemeMode) = launch { settingsRepository.setThemeMode(mode) }
@@ -162,9 +158,6 @@ class SettingsViewModel @Inject constructor(
     fun setEdgeBackGesture(value: Boolean) =
         launch { settingsRepository.setEdgeBackGesture(value) }
 
-    fun setPagerInterceptionMode(value: String) =
-        launch { settingsRepository.setPagerInterceptionMode(value) }
-
     fun setBottomBarStyle(value: String) =
         launch { settingsRepository.setBottomBarStyle(value) }
 
@@ -172,9 +165,6 @@ class SettingsViewModel @Inject constructor(
 
     fun setConvertOutputTreeUri(uri: String) =
         launch { settingsRepository.setConvertOutputTreeUri(uri) }
-
-    fun setConvertKeepSource(value: Boolean) =
-        launch { settingsRepository.setConvertKeepSource(value) }
 
     // ---- 厂商引导 ----
 
@@ -208,9 +198,4 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { block() }
     }
 
-    /** 清晰度偏好的展示项（当前版本用不到，保留给后续扩展） */
-    val qualityOptions: List<QualityPreference> = QualityPreference.entries
-
-    /** 下载器选项 */
-    val downloaderOptions: List<DownloaderKind> = DownloaderKind.entries
 }

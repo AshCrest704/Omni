@@ -72,15 +72,6 @@ internal fun JsonObject.arrayFrom(vararg keys: String): JsonArray {
     return JsonArray(emptyList())
 }
 
-/** 从候选 key 里取第一个存在的节点 */
-internal fun JsonObject.pick(vararg keys: String): JsonElement? {
-    for (key in keys) {
-        val value = this[key]
-        if (value != null && value !is JsonNull) return value
-    }
-    return null
-}
-
 /** 从候选 key 里取第一个非空字符串 */
 internal fun JsonObject.str(vararg keys: String): String {
     for (key in keys) {
@@ -110,10 +101,6 @@ internal fun JsonObject.long(vararg keys: String): Long {
     }
     return 0L
 }
-
-/** 数组里的全部非空字符串 */
-internal fun JsonArray?.stringsOrEmpty(): List<String> =
-    this?.mapNotNull { element -> element.asString().ifBlank { null } } ?: emptyList()
 
 /**
  * 从候选 key 里取第一个「带 url_list 的对象」的首个地址。

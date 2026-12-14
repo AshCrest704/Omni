@@ -1,6 +1,5 @@
 package com.ashcrest.omni.feature.convert
 
-import androidx.activity.result.PickVisualMediaRequest
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Video
@@ -41,7 +40,6 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -53,8 +51,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.TargetFormat
-import com.ashcrest.omni.core.database.ConvertTaskEntity
-import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
@@ -72,19 +68,16 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ListView
-import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -561,71 +554,6 @@ private fun CapabilityCard() {
             summary = "FFmpeg（LGPL-3.0）+ Android 硬件编解码。" +
                 "H.264/H.265 编码走设备硬件路径，速度约为软件编码的 5~20 倍。",
         )
-    }
-}
-
-/** 转换任务卡片 */
-@Composable
-private fun ConvertTaskCard(
-    task: ConvertTaskEntity,
-    onCancel: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val status = DownloadStatus.fromName(task.status)
-    val isActive = status in setOf(DownloadStatus.QUEUED, DownloadStatus.RUNNING)
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GroupGutter)
-            .padding(bottom = GroupGutter),
-        cornerRadius = CardDefaults.CornerRadius,
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = task.sourceName,
-                style = MiuixTheme.textStyles.body1,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CompactTag(text = status.label)
-                CompactTag(text = "→ ${task.targetFormat.uppercase()}")
-            }
-
-            if (isActive) {
-                Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { task.progress / 100f },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${task.progress}%",
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-
-            if (task.errorMessage.isNotBlank() && status == DownloadStatus.FAILED) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = task.errorMessage,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.error,
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isActive) {
-                    TextButton(text = "取消", onClick = onCancel, modifier = Modifier.weight(1f))
-                } else {
-                    TextButton(text = "删除记录", onClick = onDelete, modifier = Modifier.weight(1f))
-                }
-            }
-        }
     }
 }
 

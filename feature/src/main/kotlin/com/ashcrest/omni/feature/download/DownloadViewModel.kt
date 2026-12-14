@@ -39,19 +39,6 @@ class DownloadViewModel @Inject constructor(
 
         val status: DownloadStatus get() = DownloadStatus.fromName(entity.status)
 
-        /**
-         * 下载耗时（毫秒）：从入队到完成。
-         *
-         * 只在任务**已完成**时有意义 —— 未完成时 `finishedAt` 为 0，
-         * 返回 0 让调用方跳过显示。用 `createdAt` 而不是「第一次开始下载」
-         * 是因为实体里没有记录后者；对用户来说「从创建到完成」也够用。
-         */
-        val elapsedMs: Long
-            get() {
-                if (entity.finishedAt <= 0 || entity.createdAt <= 0) return 0
-                return (entity.finishedAt - entity.createdAt).coerceAtLeast(0)
-            }
-
         val isActive: Boolean
             get() = status in setOf(
                 DownloadStatus.QUEUED,
@@ -61,7 +48,6 @@ class DownloadViewModel @Inject constructor(
 
         val canPause: Boolean get() = status == DownloadStatus.RUNNING
         val canResume: Boolean get() = status == DownloadStatus.PAUSED
-        val canCancel: Boolean get() = isActive
         val canRetry: Boolean get() = status == DownloadStatus.FAILED
     }
 
@@ -73,7 +59,7 @@ class DownloadViewModel @Inject constructor(
         /**
          * 按指定筛选条件取任务列表。
          *
-         * 单独暴露方法而不是只留 [filtered]，是因为切 Tab 的过渡动画里
+         * 单独暴露方法而不是只留一个 `filtered` 属性，是因为切 Tab 的过渡动画里
          * 同一帧会同时渲染**旧筛选**与**新筛选**两份内容，
          * 那时 `state.filter` 已经指向新值，拿不到旧列表。
          */
@@ -82,9 +68,6 @@ class DownloadViewModel @Inject constructor(
             Filter.ACTIVE -> tasks.filter { it.isActive }
             Filter.DONE -> tasks.filter { !it.isActive }
         }
-
-        val filtered: List<TaskUi>
-            get() = tasksFor(filter)
 
         val activeCount: Int get() = tasks.count { it.isActive }
         val totalSpeed: Long
@@ -130,16 +113,8 @@ class DownloadViewModel @Inject constructor(
         viewModelScope.launch { downloadManager.resume(taskKey) }
     }
 
-    fun cancel(taskKey: String) {
-        viewModelScope.launch { downloadManager.cancel(taskKey) }
-    }
-
     fun retry(taskKey: String) {
         viewModelScope.launch { downloadManager.retry(taskKey) }
-    }
-
-    fun clearFinished() {
-        viewModelScope.launch { downloadManager.clearFinished() }
     }
 
     // ------------------------------------------------------------------ 批量操作

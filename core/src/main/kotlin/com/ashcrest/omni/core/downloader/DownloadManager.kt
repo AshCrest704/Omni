@@ -721,13 +721,6 @@ class DownloadManager @Inject constructor(
         }
     }
 
-    /** 停止管理器（测试用） */
-    suspend fun shutdown() {
-        persistenceJob?.cancel()
-        running.values.forEach { it.cancel() }
-        running.clear()
-    }
-
     private fun sanitize(key: String): String =
         key.replace(Regex("""[^a-zA-Z0-9_-]"""), "_").take(80)
 

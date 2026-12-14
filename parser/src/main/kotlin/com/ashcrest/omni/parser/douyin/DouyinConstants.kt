@@ -34,7 +34,6 @@ internal object DouyinConstants {
 
     /** 分享页（兜底）：拿 `window._ROUTER_DATA` */
     const val SHARE_PAGE = "https://www.douyin.com/share/%s/%s/"
-    const val SHARE_PAGE_IES = "https://www.iesdouyin.com/share/%s/%s/"
 
     /** 图集老接口，返回 `aweme_details` 数组 */
     const val SLIDES_API =
@@ -159,9 +158,4 @@ internal object DouyinConstants {
      */
     const val CAPTURE_TIMEOUT_MS = 20_000L
 
-    /** 原画端点最多跟 3 跳 302 */
-    const val MAX_PLAY_REDIRECTS = 3
-
-    /** Live Photo 批量提纯的并发上限 */
-    const val LIVE_BATCH_LIMIT = 30
 }

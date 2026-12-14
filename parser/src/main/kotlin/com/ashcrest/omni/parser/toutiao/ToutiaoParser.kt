@@ -8,12 +8,11 @@ import com.ashcrest.omni.parser.core.BaseParser
 import com.ashcrest.omni.parser.core.MediaInfo
 import com.ashcrest.omni.parser.core.ParseResult
 import com.ashcrest.omni.parser.core.ParseSupport
-import com.ashcrest.omni.parser.core.ParseSupport.arr
 import com.ashcrest.omni.parser.core.ParseSupport.at
 import com.ashcrest.omni.parser.core.ParseSupport.int
+import com.ashcrest.omni.parser.core.ParseSupport.long
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
-import com.ashcrest.omni.parser.core.ParseSupport.strings
 import com.ashcrest.omni.parser.core.TrackVariant
 import kotlinx.serialization.json.JsonObject
 import timber.log.Timber
@@ -167,7 +166,12 @@ class ToutiaoParser @Inject constructor(
             val width = obj.int("vwidth", "width")
             val height = obj.int("vheight", "height")
             val definition = obj.str("definition") // 如 720p / 480p
-            val bitrate = obj.at("video_meta").obj()?.at("bitrate").let { 0L }
+            // 码率：SSR 里放在 `video_meta.bitrate`，缺失时退回 0（`sortVariants` 会按
+            // 分辨率兜底排序，不会因此乱序）。
+            //
+            // 注意：这里原本写成 `.let { 0L }` —— 那个 lambda 无条件返回 0，
+            // 左侧取值被直接丢弃，等价于「码率永远是 0」，档位排序里的码率维度完全失效。
+            val bitrate = obj.at("video_meta").obj()?.at("bitrate").long()
 
             out += TrackVariant(
                 id = "tt:$key",

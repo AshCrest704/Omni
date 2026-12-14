@@ -2,16 +2,8 @@ package com.ashcrest.omni.feature.home
 
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.ashcrest.omni.core.common.url.Urls
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext

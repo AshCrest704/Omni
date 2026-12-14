@@ -9,21 +9,6 @@ import com.ashcrest.omni.parser.core.MediaInfo
 import com.ashcrest.omni.parser.core.TrackVariant
 
 /**
- * 一次下载任务的内容勾选。
- *
- * 全部为可空 [Boolean]：`null` 表示「跟随全局设置」，
- * **不能与 `false` 混同** —— 否则任务崩溃恢复后会丢失用户的显式选择。
- */
-data class DownloadSpec(
-    val wantsVideo: Boolean? = null,
-    val wantsImage: Boolean? = null,
-    val wantsLive: Boolean? = null,
-    val wantsAudio: Boolean? = null,
-    /** 指定清晰度档位 ID；null 表示用最高档 */
-    val variantId: String? = null,
-)
-
-/**
  * 一个待落盘的产物。
  *
  * 由 [DownloadPlanner] 从 [MediaInfo] 展开得到，是下载引擎唯一的输入形态。
@@ -51,9 +36,7 @@ data class MediaJob(
     /** 目标相对目录（如 `Download/Omni`） */
     val relativeDir: String = "",
     val mimeType: String = "",
-) {
-    val allUrls: List<String> get() = listOf(url) + backups
-}
+)
 
 /**
  * 把 [MediaInfo] 展开成具体的下载任务。

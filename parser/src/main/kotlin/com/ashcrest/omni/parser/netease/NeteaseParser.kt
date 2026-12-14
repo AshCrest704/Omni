@@ -10,7 +10,6 @@ import com.ashcrest.omni.parser.core.ParseResult
 import com.ashcrest.omni.parser.core.ParseSupport
 import com.ashcrest.omni.parser.core.ParseSupport.arr
 import com.ashcrest.omni.parser.core.ParseSupport.at
-import com.ashcrest.omni.parser.core.ParseSupport.int
 import com.ashcrest.omni.parser.core.ParseSupport.long
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
@@ -236,8 +235,15 @@ class NeteaseParser @Inject constructor(
 
         const val ENCODE_TYPE = "flac"
 
-        /** 音质档位尝试顺序：从高到低 */
-        val LEVELS = listOf("lossless", "exhigh", "standard")
+        /**
+         * 音质档位尝试顺序：从高到低。
+         *
+         * `hires` 原本只出现在 [QUALITY_LABELS] 里、不在本列表内 ——
+         * 也就是说那行标签永远取不到（死数据）。
+         * 这里把它补进尝试顺序：账号无 Hires 权限时该档位会返回空 URL，
+         * 循环自然跳到下一档，不会影响可用性。
+         */
+        val LEVELS = listOf("hires", "lossless", "exhigh", "standard")
 
         val QUALITY_LABELS = mapOf(
             "standard" to "标准音质",

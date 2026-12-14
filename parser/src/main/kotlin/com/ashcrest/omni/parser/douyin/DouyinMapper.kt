@@ -4,7 +4,6 @@ import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.media.QualityLabel
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.parser.core.MediaInfo
-import com.ashcrest.omni.parser.core.ParseSupport
 import com.ashcrest.omni.parser.core.ParseSupport.arr
 import com.ashcrest.omni.parser.core.ParseSupport.at
 import com.ashcrest.omni.parser.core.ParseSupport.int
