@@ -39,6 +39,19 @@ class DownloadViewModel @Inject constructor(
 
         val status: DownloadStatus get() = DownloadStatus.fromName(entity.status)
 
+        /**
+         * 下载耗时（毫秒）：从入队到完成。
+         *
+         * 只在任务**已完成**时有意义 —— 未完成时 `finishedAt` 为 0，
+         * 返回 0 让调用方跳过显示。用 `createdAt` 而不是「第一次开始下载」
+         * 是因为实体里没有记录后者；对用户来说「从创建到完成」也够用。
+         */
+        val elapsedMs: Long
+            get() {
+                if (entity.finishedAt <= 0 || entity.createdAt <= 0) return 0
+                return (entity.finishedAt - entity.createdAt).coerceAtLeast(0)
+            }
+
         val isActive: Boolean
             get() = status in setOf(
                 DownloadStatus.QUEUED,

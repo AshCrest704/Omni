@@ -71,6 +71,30 @@ object Formats {
         return "${roundTo(clamped.toDouble(), 1)}%"
     }
 
+    /**
+     * **耗时**的紧凑写法，用于「下载用了多久」这类场景。
+     *
+     * 与 [duration] 的区别：
+     * - [duration] 是**媒体时长**（视频多长），格式固定为 `mm:ss` / `h:mm:ss`；
+     * - 本函数是**过程耗时**，按量级选单位，读起来更自然：
+     *   `12s`（<1 分钟）/ `3m 20s`（<1 小时）/ `1h 5m`（≥1 小时）。
+     *
+     * 小于 1 秒时返回 `<1s` —— 直接显示 `0s` 会让人以为没下载。
+     */
+    fun durationCompact(millis: Long): String {
+        if (millis <= 0) return "<1s"
+        val totalSeconds = millis / 1000
+        if (totalSeconds < 1) return "<1s"
+        val h = totalSeconds / 3600
+        val m = (totalSeconds % 3600) / 60
+        val s = totalSeconds % 60
+        return when {
+            h > 0 -> if (m > 0) "${h}h ${m}m" else "${h}h"
+            m > 0 -> if (s > 0) "${m}m ${s}s" else "${m}m"
+            else -> "${s}s"
+        }
+    }
+
     private fun pad(value: Long): String = if (value < 10) "0$value" else value.toString()
 
     /**
