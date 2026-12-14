@@ -1,6 +1,6 @@
 package com.ashcrest.omni.feature.settings
 
-import androidx.compose.animation.CapturedAnimatedVisibility
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -326,26 +326,30 @@ fun ThemeSettingsScreen(
                         onCheckedChange = viewModel::setUseMonet,
                     )
 
-                    // Monet 扩展项：展开/收起走 Miuix 官方写法。
-                    // 四个控件与开关同处一个 Card，视觉上属于同一组。
-                    CapturedAnimatedVisibility(
+                    // Monet 扩展项：开关打开后从下方展开。
+                    //
+                    // ## 为什么改用普通 `AnimatedVisibility` + 零参数（参考 KernelSU）
+                    //
+                    // 之前用 `CapturedAnimatedVisibility` 并手调 `folmeSpring` 物理参数，
+                    // 但两个问题叠加导致「跟之前毫无区别」：
+                    // 1. `CapturedAnimatedVisibility` 是 Compose 内部 API，它的捕获语义
+                    //    会让内容在动画期间被预渲染，观感上像是「瞬间出现」；
+                    // 2. 手调的 spring 参数与 `AnimatedVisibility` 的默认宽高动画
+                    //    在时长上互相牵制，最终观感又回到默认那套。
+                    //
+                    // KernelSU（`AppProfileMiuix.kt:383`）用的是最简形式：
+                    // ```kotlin
+                    // AnimatedVisibility(
+                    //     visible = ...,
+                    //     enter = fadeIn() + expandVertically(),
+                    //     exit = fadeOut() + shrinkVertically(),
+                    // )
+                    // ```
+                    // 零参数 = 全部走 Compose 内置规格，高度展开与淡入自然同步。
+                    AnimatedVisibility(
                         visible = settings.useMonet,
-                        // 与 Miuix 官方示例（`AppContent.kt`）完全一致的写法：
-                        // `fadeIn() + expandVertically(expandFrom = Top)`。
-                        //
-                        // ## 为什么不再自定义 `folmeSpring`
-                        //
-                        // 之前用 `folmeSpring(damping, response)` 手调物理参数，
-                        // 但展开/收起的时长与 Miuix 其它控件（开关、下拉、弹窗）
-                        // 对不上 —— 观感上是「这个动画比别处快一截」。
-                        //
-                        // 改成**默认规格**后，动画曲线与时长直接复用 Compose/Miuix
-                        // 的内置规格，与全应用其它 `AnimatedVisibility` 一致。
-                        //
-                        // `expandFrom = Top`：内容从卡片顶部向下铺开，
-                        // 与「开关打开 → 下方出现更多选项」的因果方向一致。
-                        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-                        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
                     ) {
                         Column {
                             DropdownSettingRow(
@@ -365,16 +369,20 @@ fun ThemeSettingsScreen(
                             )
 
                             // 纯黑背景：属于「动态配色」的深度定制，放在 Monet 展开项里。
-                            // 只在深色下有意义（浅色下没有任何可「变黑」的区域），
-                            // 所以按当前**实际**深浅决定是否出现。
-                            if (isDarkNow) {
-                                SwitchPreference(
-                                    title = "纯黑背景",
-                                    summary = "深色模式下使用纯黑背景",
-                                    checked = settings.pureBlack,
-                                    onCheckedChange = viewModel::setPureBlack,
-                                )
-                            }
+                            //
+                            // **不再按深浅条件显隐**（用户要求）：只要开启 Monet
+                            // 就和其它扩展项一起出现。理由：
+                            // 1. 它本身是个开关，用户可以先打开设置，等切到深色时生效；
+                            // 2. 之前「浅色下隐藏」会让同一张卡片在不同主题下**行数变化**，
+                            //    配合开关的展开动画，视觉跳动很大。
+                            //
+                            // summary 里说明「仅深色模式生效」就够表达约束了。
+                            SwitchPreference(
+                                title = "纯黑背景",
+                                summary = "深色模式下使用纯黑背景",
+                                checked = settings.pureBlack,
+                                onCheckedChange = viewModel::setPureBlack,
+                            )
                         }
                     }
             }

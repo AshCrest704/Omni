@@ -424,10 +424,23 @@ fun IosLiquidGlassNavigationBar(
     Column(modifier = modifier) {
         BoxWithConstraints(
             modifier = Modifier
-                .windowInsetsPadding(
-                    WindowInsets.displayCutout.union(WindowInsets.navigationBars)
-                        .only(WindowInsetsSides.Horizontal),
-                )
+                // ## 不要在这里做横向 inset 让位（踩过的坑）
+                //
+                // 这个组件是作为 `Scaffold.bottomBar` 使用的。
+                // `Scaffold` 会**扣除 bottomBar 已消费的 inset** 再算给内容 ——
+                // 一旦这里 `windowInsetsPadding(displayCutout ∪ navigationBars, Horizontal)`
+                // 把横向缺口消费掉，Scaffold 给内容的 `innerPadding.start` 就变成 0，
+                // 页面内的滚动容器不再让位，内容压到左侧挖孔下
+                // （用户反馈「iOS 风格下摄像头区域依旧有问题」）。
+                //
+                // 而默认风格（`GlassNavigationBar`）根本不碰横向 inset，
+                // 所以它没有这个毛病 —— 这正是两种风格表现不一致的根源。
+                //
+                // 正确分工：
+                // - **横向缺口**：由 `MainShell` 的 pager 外层统一让位一次
+                //   （`reserveRailSpace`），与底栏样式无关；
+                // - **底部留白**：仍由 `rememberLiquidNavBottomPadding()` 提供
+                //   （它只取 systemBars 的 bottom 分量，不影响横向）。
                 .fillMaxWidth()
                 .then(rememberLiquidNavBottomPadding()),
         ) {

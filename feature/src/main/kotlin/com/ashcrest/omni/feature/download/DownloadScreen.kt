@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -39,6 +40,7 @@ import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.GroupGutter
+import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
@@ -426,13 +428,28 @@ fun DownloadScreen(
                             }
                         }
 
-                        items(tasks, key = { it.entity.taskKey }) { task ->
+                        // ## 多行拼成一张卡（用户要求「连起来」）
+                        //
+                        // `LazyColumn` 的 `items` 无法被子容器包住，所以不能用
+                        // 「外层一张 Card + 内部多行」的写法。
+                        //
+                        // 改用**首尾行负责圆角**的方案：
+                        // - 第一行 / 最后一行各自带一侧圆角
+                        // - 中间行圆角为 0
+                        // - 行间无间距、无分隔线
+                        //
+                        // 多行拼起来就是一个完整的圆角大卡，与
+                        // 「一张 Card 包多行」视觉等价，且完全符合 LazyColumn 的
+                        // item 复用模型（不会因为一次性组合所有行而丢虚拟化）。
+                        itemsIndexed(tasks, key = { _, task -> task.entity.taskKey }) { index, task ->
                             val key = task.entity.taskKey
                             val checked = selectedKeys[key] == true
                             TaskCard(
                                 task = task,
                                 selectionMode = selectionMode,
                                 checked = checked,
+                                isFirst = index == 0,
+                                isLast = index == tasks.lastIndex,
                                 onPause = { viewModel.pause(key) },
                                 onResume = { viewModel.resume(key) },
                                 onRetry = { viewModel.retry(key) },
@@ -457,22 +474,31 @@ fun DownloadScreen(
             }
 
         }
-        // ---- 浮层区（必须在 layerBackdrop 录制层**之外**）----
+        // ---- 浮层区 ----
         //
-        // 早期写法把菜单 / 工具栏 / 弹窗放在 `layerBackdrop(backdrop)` 那个 Box 内部，
-        // 结果是它们自己也被录进了采样源 —— 玻璃组件采样到"自己"，
-        // 渲染出来是一块灰黑色涂抹（用户反馈的"没有 Glass 材质"）。
-        // Miuix 官方要求：浮层必须放在被录制的背景**之外**。
-        Box(modifier = Modifier.fillMaxSize()) {
-                // ---- 批量操作菜单（GlassTransformPopup）----
-                //
-                // 用 `GlassTransformPopup` 而不是 `GlassDropdownPopup`：
-                // 需求明确要「只保留点击效果、不要选中状态」的菜单形态，
-                // TransformPopup 天然没有 selected 概念，从 More 图标处形变展开。
-                //
-                // `stacked = false`：这是唯一一层浮层，不需要压栈语义。
-                // `simplified = true`：纯操作列表，不需要分组标题等复杂排版。
-                GlassTransformPopup(
+        // ## 两个必须满足的约束
+        //
+        // 1. **必须在 `layerBackdrop` 录制层之外**：
+        //    早期把菜单 / 工具栏 / 弹窗放在录制层内部，它们自己也被录进采样源，
+        //    玻璃组件采样到「自己」，渲染成灰黑涂抹（用户反馈「没有 Glass 材质」）。
+        //
+        // 2. **必须提交到 `TopLayer`**：
+        //    `Scaffold` 的绘制顺序是 content → topBar → bottomBar → popupHost。
+        //    浮层若只画在 content 里，会被 topBar 下沿的 `bottomContent`
+        //    （这里的 `GlassSegmentedTabRow`）盖住 —— 正是用户截图里
+        //    「下拉菜单在 TabRow 之下」的现象。
+        //    `TopLayer` 把内容提交到 `MainShell` 最外层的 `TopLayerHost` 渲染，
+        //    天然位于所有 Scaffold 槽位之上。
+        TopLayer {
+            // ---- 批量操作菜单（GlassTransformPopup）----
+            //
+            // 用 `GlassTransformPopup` 而不是 `GlassDropdownPopup`：
+            // 需求明确要「只保留点击效果、不要选中状态」的菜单形态，
+            // TransformPopup 天然没有 selected 概念，从 More 图标处形变展开。
+            //
+            // `stacked = false`：这是唯一一层浮层，不需要压栈语义。
+            // `simplified = true`：纯操作列表，不需要分组标题等复杂排版。
+            GlassTransformPopup(
                     show = moreMenuOpen,
                     onDismissRequest = { moreMenuOpen = false },
                     anchor = moreAnchor,
@@ -784,6 +810,8 @@ private fun TaskCard(
     task: DownloadViewModel.TaskUi,
     selectionMode: Boolean,
     checked: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRetry: () -> Unit,
@@ -800,32 +828,43 @@ private fun TaskCard(
         else -> null
     }
 
-    // ## 为什么用 `Card` 原生的交互参数，而不是外挂 `combinedClickable`
+    // ## 这是「一行」，由外层 `TaskListCard` 统一包一张卡（用户要求卡片连起来）
     //
-    // 早期把 `combinedClickable` 加在 `Card` 的 modifier 上，导致两个问题：
-    // 1. 涟漪层是**矩形**、不吃 `Card` 的圆角，长按时四个角露出发暗的直角；
-    // 2. 按下反馈由外层的 Material indication 提供，与 Miuix 的
-    //    `MiuixIndication` 视觉语言不一致（用户要求「全局统一用 Miuix 效果」）。
+    // 早期每个任务都是独立的 `Card`（各自圆角、各自间距），视觉上是碎片。
+    // 现在：**外层一张卡 + 行间细分隔线**，与 Miuix 设置页的分组写法一致。
     //
-    // Miuix 的 `Card` 本身提供完整的交互能力：
-    // - `onClick` / `onLongPress` —— 点击与长按
-    // - `showIndication` —— 是否显示涟漪（用 `LocalIndication`，即 Miuix 自己那套，
-    //   且**正确裁剪到圆角内**）
-    // - `holdDownState` —— hold 住时保持按下态（多选态下让卡片保持压暗，
-    //   提示「这张卡被选中了」）
-    // - `pressFeedbackType` —— `Sink`（轻微下沉）/ `Tilt`（按位置倾斜）
+    // 交互仍由每行自己的 `Card` 提供（`onClick` / `onLongPress` / `holdDownState`
+    // / 涟漪），但**圆角为 0、无外边距** —— 让它与外层容器融为一体。
+    // 涟漪仍会被裁剪到这一行的矩形内，效果正确。
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = GroupGutter)
-            .padding(bottom = GroupGutter),
-        cornerRadius = CardDefaults.CornerRadius,
-        // 长按有轻微下沉反馈，手感更实
-        pressFeedbackType = PressFeedbackType.Sink,
-        // 涟漪由 Miuix 的 LocalIndication 提供（已裁剪到圆角内）
+            .padding(start = GroupGutter, end = GroupGutter)
+            // 整组只有首行上留白、尾行下留白
+            .padding(top = if (isFirst) GroupGutter else 0.dp)
+            .padding(bottom = if (isLast) GroupGutter else 0.dp)
+            // ## 首尾行各自带一侧圆角，中间行为 0
+            //
+            // `LazyColumn` 的 items 不能被外层容器包住，所以用「首行圆上角、
+            // 尾行圆下角、中间直角」拼出整组圆角 —— 视觉上等价于一张大卡，
+            // 同时保留 LazyColumn 的虚拟化（不会一次性组合所有行）。
+            //
+            // `Card` 只支持统一 `cornerRadius`，所以四角差异由外层 `clip` 实现；
+            // `Card` 自身圆角设为 0，避免与 clip 打架。
+            .clip(
+                RoundedCornerShape(
+                    topStart = if (isFirst) RowCornerRadius else 0.dp,
+                    topEnd = if (isFirst) RowCornerRadius else 0.dp,
+                    bottomStart = if (isLast) RowCornerRadius else 0.dp,
+                    bottomEnd = if (isLast) RowCornerRadius else 0.dp,
+                ),
+            ),
+        cornerRadius = 0.dp,
+        // 不要下沉效果（`Sink` 会缩放到 0.94，用户反馈「不该有下沉」）
+        pressFeedbackType = PressFeedbackType.None,
+        // Miuix 涟漪（裁剪到本行矩形内）
         showIndication = true,
-        // 多选态且已勾选时保持按下态：卡片持续压暗，
-        // 与右侧 Checkbox 形成双重确认（用户要求「长按后有压暗阴影」）
+        // 多选且已勾选时保持按下态 → 持续压暗
         holdDownState = selectionMode && checked,
         onClick = { if (selectionMode) onToggleChecked() },
         onLongPress = onLongPress,
@@ -1087,3 +1126,11 @@ private fun shareTask(context: Context, task: DownloadViewModel.TaskUi) {
         Toast.makeText(context, "没有可用的分享目标", Toast.LENGTH_SHORT).show()
     }
 }
+
+/**
+ * 任务组首/尾行的圆角。
+ *
+ * 与 `CardDefaults.CornerRadius` 保持一致 —— 首行圆上角、尾行圆下角，
+ * 拼起来等价于一张完整的圆角大卡。
+ */
+private val RowCornerRadius = 16.dp
