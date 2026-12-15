@@ -15,8 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
-import top.yukonga.miuix.kmp.basic.Scaffold
 import androidx.compose.ui.Modifier
 
 /**
@@ -120,27 +118,6 @@ fun TopLayer(content: @Composable BoxScope.() -> Unit) {
  *
  * **必须放在导航外壳（`Scaffold`，含 `bottomBar`）之后**，且宿主自身必须是
  * 全屏、不裁剪的 `Box`（见文件头「坐标契约」）。
- *
- * ## 为什么内部要再套一层 `Scaffold`（关键）
- *
- * `GlassDialog` 这类走 `MiuixPopupHost` 的组件需要两层东西才能显示：
- * 1. **状态容器** `LocalDialogStates` / `LocalPopupStates` —— 由 `Scaffold` 提供；
- * 2. **渲染宿主** `MiuixPopupHost()` —— 也由 `Scaffold` 的 `popupHost` 槽位渲染。
- *
- * 页面自己的 `Scaffold` 已经提供了这两样，但它渲染在 **`TopLayerHost` 之前**
- * （`Scaffold` 的 popupHost 在 bottomBar/floatingToolbar 之后、却仍在页面内部）。
- * 结果就是「对话框被 `GlassFloatingToolbar` 盖住」（用户截图里的层级问题）。
- *
- * 解法：在宿主这里**再开一层只带 popupHost 的 `Scaffold`** ——
- * 它排在所有 `TopLayer` 浮层**之后**，所以对话框永远在最上层。
- *
- * 这层 `Scaffold` 不设 topBar/bottomBar（全部用默认空实现），
- * 也不画背景（`containerColor = Color.Transparent`），
- * 只是借用它的 popup 状态容器与渲染槽位 —— 视觉上不产生任何影响。
- *
- * 注意：内层 `Scaffold` 会读到外层传下来的 `LocalRootDialogStates`
- * （Miuix 的 `Scaffold` 在 `parentRootDialogStates ?: dialogStates` 时复用父容器），
- * 所以页面里 `GlassDialog` 注册的状态与这里渲染的是**同一份**列表。
  */
 @Composable
 fun TopLayerHost(
@@ -151,15 +128,6 @@ fun TopLayerHost(
         // key 绑定 entry.id：浮层的进出场动画 / 滚动位置不会因为兄弟浮层增删而错位
         state.entries.forEach { entry ->
             key(entry.id) { entry.content(this) }
-        }
-
-        // 最后一层：专门承载 `GlassDialog` / `GlassBottomSheet` 的 popup 宿主。
-        // 排在所有 TopLayer 浮层之后 ⇒ 对话框永远盖住悬浮工具栏与菜单。
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = Color.Transparent,
-        ) { _ ->
-            // 内容留空：这层只为了拿 `popupHost`
         }
     }
 }
