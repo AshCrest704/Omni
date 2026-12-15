@@ -1056,12 +1056,26 @@ private fun TaskCard(
 
                         TaskAction.PRIMARY -> {
                             if (primaryAction != null) {
+                                // ## 尺寸取 Miuix `ButtonDefaults` 的精确值
+                                //
+                                // | 项 | 值 | 来源 |
+                                // |---|---|---|
+                                // | `minWidth` | **58.dp** | `ButtonDefaults.MinWidth` |
+                                // | `minHeight` | **40.dp** | `ButtonDefaults.MinHeight` |
+                                // | `cornerRadius` | **16.dp** | `ButtonDefaults.CornerRadius` |
+                                //
+                                // 之前手写的是 72 / 36 / 18 —— 宽度比官方宽 14dp，
+                                // 在「暂停 / 继续 / 重试」这类两字文案下会撑成一个
+                                // 明显偏胖的方块（用户反馈「太丑」）。
+                                //
+                                // 高度从 36 → 40：官方值，也让两字文字在胶囊里有
+                                // 正确的上下呼吸感（36dp 时文字贴边）。
                                 TextButton(
                                     text = primaryAction.first,
                                     onClick = primaryAction.second,
-                                    minWidth = ActionButtonWidth,
-                                    minHeight = ActionButtonHeight,
-                                    cornerRadius = ActionButtonHeight / 2,
+                                    minWidth = ButtonDefaults.MinWidth,
+                                    minHeight = ButtonDefaults.MinHeight,
+                                    cornerRadius = ButtonDefaults.CornerRadius,
                                     colors = if (task.canPause) {
                                         ButtonDefaults.textButtonColors()
                                     } else {
@@ -1174,15 +1188,6 @@ private fun TaskCard(
  * 卡片本身只有两行文字，粗进度条会把视觉重心抢走。
  */
 private val ProgressBarHeight = 6.dp
-
-/**
- * 任务卡片右侧操作按钮的尺寸。
- *
- * 默认 `TextButton` 的最小宽高是给「整行按钮」用的，放在卡片右侧会又高又胖
- * （用户反馈「继续按钮太大了」）。设计稿里这颗胶囊约 72 × 36。
- */
-private val ActionButtonWidth = 72.dp
-private val ActionButtonHeight = 36.dp
 
 /**
  * 浮动工具栏里的一个操作项：图标 + 文字，竖排。
