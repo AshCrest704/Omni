@@ -99,6 +99,8 @@ dependencies {
     api(libs.miuix.material)
     api(libs.coil.compose)
     api(libs.coil.network.okhttp)
+    // 视频帧解码：本地 content:// 视频缩略图需要 VideoFrameDecoder
+    api(libs.coil.video)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     // ---- 测试 ----

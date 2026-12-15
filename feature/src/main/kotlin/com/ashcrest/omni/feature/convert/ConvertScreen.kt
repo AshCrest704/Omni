@@ -25,6 +25,7 @@ import coil3.compose.AsyncImage
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Video
 import top.yukonga.miuix.kmp.icon.symbol.File
+import top.yukonga.miuix.kmp.icon.symbol.ViewWatchOnWrist
 import com.ashcrest.omni.core.system.picker.VendorGalleryPickContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,11 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.VideoView
 import top.yukonga.miuix.kmp.icon.symbol.Pause
-import top.yukonga.miuix.kmp.icon.symbol.Play
-import androidx.compose.foundation.layout.size
+import top.yukonga.miuix.kmp.icon.symbol.Start
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.remember
@@ -50,6 +48,8 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -145,6 +145,20 @@ fun ConvertScreen(
     // 小窗 / 分屏**不再关闭**渐进式模糊：上一轮的多窗口门控是误判，
     // 只剩「窗口高度 < 200dp 的极端小窗」一档兜底降级（见 rememberAllowProgressiveBlur）。
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
+
+    // ---- 转换完成提示（系统 Toast）----
+    //
+    // 追踪「已完成任务数」的变化：只有**增加**时才提示，
+    // 避免首次进入页面（已有历史记录）就误弹一堆。
+    // `remember` 记录上一次的计数，`LaunchedEffect` 在 tasks 变化时比较。
+    val finishedCount = remember(state.tasks) { state.tasks.count { it.status == "COMPLETED" } }
+    val lastFinishedCount = remember { mutableIntStateOf(finishedCount) }
+    LaunchedEffect(finishedCount) {
+        if (finishedCount > lastFinishedCount.intValue) {
+            Toast.makeText(context, "转换完成", Toast.LENGTH_SHORT).show()
+        }
+        lastFinishedCount.intValue = finishedCount
+    }
 
     // ---- 三个独立的选择入口 ----
     //
@@ -248,7 +262,7 @@ fun ConvertScreen(
                     GlassIconButton(onClick = onOpenRecords) {
                         Icon(
                             imageVector = remember {
-                                MiuixIcons.Symbol.File.toImageVector(defaultSize = 28.dp)
+                                MiuixIcons.Symbol.ViewWatchOnWrist.toImageVector(defaultSize = 28.dp)
                             },
                             contentDescription = "转换记录",
                             tint = MiuixTheme.colorScheme.onSurface,
@@ -318,7 +332,13 @@ fun ConvertScreen(
                 // 未选目标时禁用（`enabled` 由 `selectedTarget != null` 决定）。
                 item(key = "start") {
                     Button(
-                        onClick = viewModel::startConvert,
+                        onClick = {
+                            viewModel.startConvert()
+                            // 提交反馈：用系统 Toast（用户要求）。
+                            // 转换是后台任务，页面不会立刻出现结果，没有这句提示
+                            // 用户会以为「点了没反应」。
+                            Toast.makeText(context, "已开始转换", Toast.LENGTH_SHORT).show()
+                        },
                         enabled = state.selectedTarget != null,
                         colors = ButtonDefaults.buttonColorsPrimary(),
                         modifier = Modifier
@@ -468,17 +488,14 @@ private fun SourceCard(
                     }
                 }
             } else {
-                // ---- 已选文件：缩略图 + 信息，对齐下载页的卡片行 ----
+                // ---- 已选文件：缩略图 + 信息 ----
                 //
-                // 用户要求「同下载页的下载记录卡片一样，只在文件名左边显示预览图」。
-                //
-                // 所以不再铺一张 200dp 高的大预览，而是在左槽放 52dp 缩略图：
+                // 左槽 52dp 缩略图：
                 // - `IMAGE` → Coil 加载原图
-                // - `VIDEO` → 也加载一帧缩略图，并叠一个播放角标（示意可播放）
-                // - 其它 → 用该类型的图标占位
+                // - `VIDEO` → 抽一帧 + 播放角标（`Start`，wght 250）
+                // - 其它 → 类型图标占位
                 //
-                // 点击缩略图 → 用系统相册/播放器全屏打开（`ACTION_VIEW`），
-                // 不在应用内自建播放器 —— 用户明确要求「使用系统自带的相册」。
+                // 点击缩略图 → 系统相册/播放器全屏打开（`ACTION_VIEW`）。
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -669,8 +686,14 @@ private fun SourceThumbnail(
             }
 
             FormatKind.VIDEO -> {
-                // 视频：取一帧作为缩略图（Coil 对视频 uri 会自动走 MediaMetadataRetriever），
-                // 再叠一个小的播放角标示意「可播放 / 可点开」。
+                // 视频：取一帧作为缩略图。
+                //
+                // Coil 3 的 `coil-video` 提供 `VideoFrameDecoder`，会对视频 uri
+                // 走 `MediaMetadataRetriever` 抽帧 —— 之前没加这个模块，
+                // `AsyncImage` 拿到视频 uri 只会失败（用户反馈「视频不显示封面」）。
+                //
+                // 播放角标用 `Start` 图标 + `SymbolWeights.Light`（wght = 250）：
+                // 这是「内容类」图标的推荐字重，比 Regular(330) 细、在小尺寸下更清晰。
                 AsyncImage(
                     model = source.uri,
                     contentDescription = source.name,
@@ -686,7 +709,10 @@ private fun SourceThumbnail(
                 ) {
                     Icon(
                         imageVector = remember {
-                            MiuixIcons.Symbol.Play.toImageVector(defaultSize = 14.dp)
+                            MiuixIcons.Symbol.Start.toImageVector(
+                                weight = SymbolWeights.Light,
+                                defaultSize = 14.dp,
+                            )
                         },
                         contentDescription = "播放",
                         tint = Color.White,

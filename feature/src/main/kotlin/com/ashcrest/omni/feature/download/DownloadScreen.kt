@@ -40,6 +40,7 @@ import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.GroupGutter
+import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
@@ -56,6 +57,7 @@ import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import androidx.compose.ui.state.ToggleableState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.NavigationEventInfo
@@ -242,6 +244,12 @@ private fun DownloadScreenContent(
     // `deleteDialogOpen` 决定是否拦截返回事件，顺序不能反。
     var deleteDialogOpen by remember { mutableStateOf(false) }
     var deleteWithLocalFiles by remember { mutableStateOf(false) }
+
+    // 把「浮层是否打开」上报给外壳，让 `NavDisplay` 在浮层期间禁掉横滑返回。
+    //
+    // 三个模态浮层任一打开都要拦：More 菜单、删除确认弹窗、多选工具栏
+    // 都不该让整页跟着横滑（否则菜单悬在原地、页面已经开始返回）。
+    ModalOverlayHost(active = moreMenuOpen || deleteDialogOpen || selectionMode)
 
     // 退出多选：清空选中并收起工具栏
     fun exitSelection() {
@@ -441,6 +449,13 @@ private fun DownloadScreenContent(
                 state = filterPagerState,
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.Top,
+                // 下拉菜单 / 删除确认弹窗打开时禁止横滑切页。
+                //
+                // 之前没有门控：横移返回手势开着时，用户在 More 菜单上横滑
+                // 会直接把 pager 切到别的 Tab，菜单还悬在原地、锚点错位，
+                // 观感就是「菜单开着还能切页」。弹窗同理 —— 模态期间
+                // 底层 pager 不该响应任何手势。
+                userScrollEnabled = !moreMenuOpen && !deleteDialogOpen,
                 // 关闭 pager 自身的横向 overscroll 位移，子列表的纵向 overscroll 不受影响
                 overscrollEffect = null,
                 // 与底栏一样：用户横滑时立即解锁指示器，让 Tab 跟手
@@ -736,50 +751,23 @@ private fun DownloadScreenContent(
                             Text(
                                 text = "确定删除该任务？",
                                 style = MiuixTheme.textStyles.body1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                // 用主文字色而非 `onSurfaceVariantSummary`（次级色太暗淡），
+                                // 这是删除确认的核心问句，必须清晰可读。
+                                color = MiuixTheme.colorScheme.onSurface,
                                 textAlign = TextAlign.Center,
                             )
                             Spacer(Modifier.height(16.dp))
-    
-                            // 「同时删除本地文件」勾选项。
-                            //
-                            // ## 只有 Checkbox 自己响应点击（不要整行可点）
-                            //
-                            // 早期把整行包了 `Modifier.clickable`，结果是点这一行任意位置
-                            // 都会触发一处覆盖整行宽度的**压暗 + 按压涟漪**（用户反馈
-                            // 「点击时这个按压动画和压暗」）。
-                            //
-                            // 现在把点击交给 `MiuixCheckbox` 自己的 `onClick`，
-                            // 只有 Checkbox 本体会出现 Miuix 的按压反馈。
-                            // 文案只是标签，不参与交互 —— 这也符合「勾选框 + 说明文字」
-                            // 这种表单控件的常规语义。
-                            //
-                            // 左对齐：`Arrangement.Start`（原来是 Center，
-                            // 与上方居中的标题/说明不一致，用户要求改成左对齐）。
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Start,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                            ) {
-                                // Miuix 的 `Checkbox` 用 `ToggleableState` + `onClick`，
-                                // 而不是 Material3 的 `checked` + `onCheckedChange`。
-                                // 用 Miuix 版才能与全局设计语言一致（方块形状、动效、触感）。
-                                MiuixCheckbox(
-                                    state = if (deleteWithLocalFiles) {
-                                        ToggleableState.On
-                                    } else {
-                                        ToggleableState.Off
-                                    },
-                                    onClick = { deleteWithLocalFiles = !deleteWithLocalFiles },
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "同时删除本地文件",
-                                    style = MiuixTheme.textStyles.body1,
-                                )
-                            }
+
+                            // 「同时删除本地文件」：用 Miuix 的 `CheckboxPreference`
+                            // —— 官方的「整行可点」勾选行，点击标题或任意位置都会切换，
+                            // 且自带正确的按压反馈与触感（不需要手写 `Modifier.clickable`
+                            // 去踩「涟漪压暗整行」的坑）。
+                            CheckboxPreference(
+                                title = "同时删除本地文件",
+                                checked = deleteWithLocalFiles,
+                                onCheckedChange = { deleteWithLocalFiles = it },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
     
                             Spacer(Modifier.height(20.dp))
     

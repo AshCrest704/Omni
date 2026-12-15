@@ -21,6 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -134,6 +136,8 @@ fun HomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
+    // 系统 Toast 需要 Context（下载入队 / 完成提示）
+    val context = LocalContext.current
     // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换）
     val layoutDirection = LocalLayoutDirection.current
     // 宽屏侧边栏让位宽度。窄屏 / 非 MainShell 场景下 LocalSidebarStartInset
@@ -220,16 +224,13 @@ fun HomeScreen(
                     .overScrollVertical(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
-                    // 顶栏与首个卡片之间留出呼吸空间。
+                    // 顶栏与首个卡片之间留 12.dp —— Miuix 分组卡片的外部间距标准。
                     //
                     // 之前直接贴着 `innerPadding.calculateTopPadding()`，
-                    // 卡片上沿正好压在顶栏的渐进模糊带下缘 —— 用户只要轻微上滑，
-                    // 卡片内容就进入模糊区、看起来「糊了一层」。
-                    //
-                    // 加 16.dp 后：首屏卡片与顶栏有明显间隔；轻微上滑时模糊带
-                    // 先落在空白区，卡片要滚更多才会进入模糊带，观感正常。
-                    // 16.dp 与 Miuix 分组卡片的外部间距规范一致。
-                    top = innerPadding.calculateTopPadding() + 16.dp,
+                    // 卡片上沿正好压在顶栏的渐进模糊带下缘，轻微上滑就会糊到卡片。
+                    // 上一版试过 16.dp，视觉上偏远；按设计系统规范改回 **12.dp**：
+                    // 既让模糊带先落在空白区，又保持紧凑。
+                    top = innerPadding.calculateTopPadding() + 12.dp,
                     bottom = contentPadding.calculateBottomPadding(),
                     // 横屏缺口 / 侧边导航栏：Miuix `Scaffold` 的 `contentWindowInsets`
                     // 默认就是 `systemBars ∪ displayCutout`，且已 exclude 掉祖先消费过的 inset，
@@ -309,9 +310,14 @@ fun HomeScreen(
         }
     }
 
-    // 一次性提示
+    // 一次性提示：用**系统 Toast** 呈现（用户要求），而不是静默丢弃。
+    //
+    // 之前这里只有 `viewModel.consumeToast()` —— 消息写进 state 后被直接清掉，
+    // 用户永远看不到「已加入 N 个下载任务」这类反馈。
     LaunchedEffect(state.toast) {
-        if (state.toast != null) viewModel.consumeToast()
+        val message = state.toast ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        viewModel.consumeToast()
     }
 }
 

@@ -1,6 +1,10 @@
 package com.ashcrest.omni.app
 
 import android.Manifest
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import com.ashcrest.omni.core.ui.component.LocalModalOverlay
+import com.ashcrest.omni.core.ui.component.ModalOverlayState
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -358,21 +362,31 @@ private fun OmniRoot(
         onBackCompleted = onBack,
     )
 
-    val secondarySwipe = if (edgeBackGesture) {
+    // 模态浮层标志：页面内部打开 More 菜单 / 删除确认弹窗时，横滑返回应当禁用。
+    //
+    // `NavDisplay` 的 `swipeDismiss` 在 `entry<>()` 注册时一次性给定，
+    // 页面内部拿不到也改不了 —— 所以用 `ModalOverlayState` 把状态**上报**到这里，
+    // 由外壳决定这一帧的值。`modalOpen` 是 Compose 状态，
+    // 变化会驱动 NavDisplay 重组、重算 `swipeDismiss`。
+    val modalOverlay = remember { ModalOverlayState() }
+    val modalOpen = modalOverlay.count
+
+    val secondarySwipe = if (edgeBackGesture && modalOpen == 0) {
         NavSwipeDirection.LeftToRight
     } else {
         NavSwipeDirection.None
     }
 
-    NavDisplay(
-        backStack = backStack,
-        onBack = onBack,
-        transition = NavTransitions.MiuixDefault,
-        effects = NavDisplayEffects(
-            enableCornerClip = true,
-            cornerClipRadius = systemCornerRadius,
-        ),
-    ) {
+    CompositionLocalProvider(LocalModalOverlay provides modalOverlay) {
+        NavDisplay(
+            backStack = backStack,
+            onBack = onBack,
+            transition = NavTransitions.MiuixDefault,
+            effects = NavDisplayEffects(
+                enableCornerClip = true,
+                cornerClipRadius = systemCornerRadius,
+            ),
+        ) {
         // 一级页不设 swipeDismiss：横向手势属于 pager
         entry<Route.Main> {
             MainShell(
@@ -421,5 +435,6 @@ private fun OmniRoot(
         entry<Route.BackgroundSettings>(swipeDismiss = secondarySwipe) {
             BackgroundSettingsScreen(onBack = { backStack.removeLastOrNull() })
         }
+    }
     }
 }

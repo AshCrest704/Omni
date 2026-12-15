@@ -23,12 +23,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import top.yukonga.miuix.kmp.icon.symbol.Audio
+import top.yukonga.miuix.kmp.icon.symbol.Video
+import top.yukonga.miuix.kmp.icon.symbol.Image
+import top.yukonga.miuix.kmp.icon.symbol.File
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.converter.FormatKind
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
@@ -63,7 +73,6 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
-import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -183,9 +192,17 @@ private fun ConvertRecordsContent(
                         )
                     }
                 } else {
-                    items(state.tasks, key = { it.taskKey }) { task ->
+                    // ## 多行连成一张卡（复刻下载页的任务组）
+                    //
+                    // 下载页的写法：`LazyColumn` 的 item 无法被外层容器包住，
+                    // 所以用「首行圆上角、尾行圆下角、中间直角、行间无间距」拼出整组 ——
+                    // 视觉上等价于一张大卡，同时保留 LazyColumn 的虚拟化。
+                    // 这里用同一套方案。
+                    itemsIndexed(state.tasks, key = { _, t -> t.taskKey }) { index, task ->
                         ConvertRecordCard(
                             task = task,
+                            isFirst = index == 0,
+                            isLast = index == state.tasks.lastIndex,
                             onCancel = { viewModel.cancel(task.taskKey) },
                             onDelete = { viewModel.delete(task.taskKey) },
                         )
@@ -254,6 +271,8 @@ private fun EmptyRecords(modifier: Modifier = Modifier) {
 @Composable
 private fun ConvertRecordCard(
     task: ConvertTaskEntity,
+    isFirst: Boolean,
+    isLast: Boolean,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -271,30 +290,50 @@ private fun ConvertRecordCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GroupGutter)
-            // 顶部留白：卡片不能贴住顶栏。
-            //
-            // 下载页的 `TaskCard` 把这段留白做在行内（首行 `padding(top = GroupGutter)`），
-            // 这里是一张一张独立的卡，所以每张都要带 —— 否则第一张会紧贴顶栏下沿，
-            // 滚动时还会把顶栏的渐进式模糊误触发起来。
-            .padding(top = GroupGutter)
-            .padding(bottom = GroupGutter),
-        cornerRadius = CardDefaults.CornerRadius,
+            // 整组只有首行上留白、尾行下留白 —— 多行拼起来像一张大卡
+            .padding(top = if (isFirst) GroupGutter else 0.dp)
+            .padding(bottom = if (isLast) GroupGutter else 0.dp)
+            // 首行圆上角、尾行圆下角、中间直角（与下载页同一套拼接方案）
+            .clip(
+                RoundedCornerShape(
+                    topStart = if (isFirst) RecordCornerRadius else 0.dp,
+                    topEnd = if (isFirst) RecordCornerRadius else 0.dp,
+                    bottomStart = if (isLast) RecordCornerRadius else 0.dp,
+                    bottomEnd = if (isLast) RecordCornerRadius else 0.dp,
+                ),
+            ),
+        cornerRadius = 0.dp,
     ) {
         BasicComponent(
-            // 左：目标格式方块（与下载页的封面缩略图同尺寸同圆角）
+            // 左：类型彩色方块 + 图标（复刻下载页的封面槽位）
+            //
+            // 图 1 的观感是「紫色视频块 / 红色音频块」，靠**类型色 + 类型图标**
+            // 让用户一眼分辨产物是什么。这里按 `TargetFormat.kind` 取色与图标。
             startAction = {
+                val kind = TargetFormat.fromKey(task.targetFormat)?.kind ?: FormatKind.UNKNOWN
+                val (tint, icon) = when (kind) {
+                    FormatKind.VIDEO -> RecordVideoColor to MiuixIcons.Symbol.Video
+                    FormatKind.AUDIO -> RecordAudioColor to MiuixIcons.Symbol.Audio
+                    FormatKind.IMAGE -> RecordImageColor to MiuixIcons.Symbol.Image
+                    else -> RecordDocColor to MiuixIcons.Symbol.File
+                }
                 Box(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MiuixTheme.colorScheme.surfaceContainer),
+                        .background(tint),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = task.targetFormat.uppercase(),
-                        fontSize = MiuixTheme.textStyles.footnote2.fontSize,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 1,
+                    Icon(
+                        imageVector = remember(icon) {
+                            icon.toImageVector(
+                                weight = SymbolWeights.Light,
+                                defaultSize = 26.dp,
+                            )
+                        },
+                        contentDescription = kind.label,
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
                     )
                 }
             },
@@ -378,3 +417,20 @@ private fun ConvertRecordCard(
         }
     }
 }
+
+
+// ---------------------------------------------------------------- 类型色
+
+/**
+ * 转换记录左侧方块的类型色。
+ *
+ * 用固定色而非主题色：它们是**内容类型**的语义标识，不该随主题/Monet 变化
+ * （否则同一份记录在切换主题后换了颜色，识别价值就没了）。
+ */
+private val RecordVideoColor = Color(0xFF7C6BF0)
+private val RecordAudioColor = Color(0xFFE84A4A)
+private val RecordImageColor = Color(0xFF2FA8A0)
+private val RecordDocColor = Color(0xFF6B7280)
+
+/** 记录组首/尾行的圆角（与 `CardDefaults.CornerRadius` 一致）。 */
+private val RecordCornerRadius = 16.dp
