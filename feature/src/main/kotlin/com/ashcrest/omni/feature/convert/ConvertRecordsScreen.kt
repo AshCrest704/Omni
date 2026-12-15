@@ -304,14 +304,12 @@ private fun ConvertRecordCard(
                     TextButton(
                         text = primaryAction.first,
                         onClick = primaryAction.second,
-                        minWidth = 72.dp,
-                        minHeight = 36.dp,
-                        cornerRadius = 18.dp,
-                        colors = if (isActive) {
-                            ButtonDefaults.textButtonColors()
-                        } else {
-                            ButtonDefaults.textButtonColorsPrimary()
-                        },
+                        // 与下载页完全一致：取 `ButtonDefaults` 的标准值，
+                        // 统一用次要色（浅底 + 同色系文字）
+                        minWidth = ButtonDefaults.MinWidth,
+                        minHeight = ButtonDefaults.MinHeight,
+                        cornerRadius = ButtonDefaults.CornerRadius,
+                        colors = ButtonDefaults.textButtonColors(),
                     )
                 }
             } else {

@@ -1076,11 +1076,17 @@ private fun TaskCard(
                                     minWidth = ButtonDefaults.MinWidth,
                                     minHeight = ButtonDefaults.MinHeight,
                                     cornerRadius = ButtonDefaults.CornerRadius,
-                                    colors = if (task.canPause) {
-                                        ButtonDefaults.textButtonColors()
-                                    } else {
-                                        ButtonDefaults.textButtonColorsPrimary()
-                                    },
+                                    // ## 统一用次要色（浅底 + 同色系文字）
+                                    //
+                                    // 早先「继续 / 重试」用 `textButtonColorsPrimary()`（主色实心蓝），
+                                    // 「暂停」用 `textButtonColors()`。用户要求统一成后者 ——
+                                    // 卡片右侧这颗胶囊是**行内次级操作**，实心主色过于抢眼，
+                                    // 一排卡片下来整列都是蓝块。
+                                    //
+                                    // `textButtonColors()` 的配色来自
+                                    // `secondaryVariant` / `onSecondaryVariant`，
+                                    // 属于「浅底 + 同色系深字」的柔和风格。
+                                    colors = ButtonDefaults.textButtonColors(),
                                 )
                             }
                         }
