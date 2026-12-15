@@ -266,6 +266,12 @@ private fun ConvertRecordCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GroupGutter)
+            // 顶部留白：卡片不能贴住顶栏。
+            //
+            // 下载页的 `TaskCard` 把这段留白做在行内（首行 `padding(top = GroupGutter)`），
+            // 这里是一张一张独立的卡，所以每张都要带 —— 否则第一张会紧贴顶栏下沿，
+            // 滚动时还会把顶栏的渐进式模糊误触发起来。
+            .padding(top = GroupGutter)
             .padding(bottom = GroupGutter),
         cornerRadius = CardDefaults.CornerRadius,
     ) {

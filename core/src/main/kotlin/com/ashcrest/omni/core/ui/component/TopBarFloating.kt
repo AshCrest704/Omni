@@ -127,8 +127,23 @@ fun rememberIsContentScrolled(scrollBehavior: ScrollBehavior): Boolean {
                 previous = signal
 
                 when {
-                    // 1. 还在向上过滚 / 内容确实滚过 → 浮起，并撤销待执行的回落
-                    signal.overScrollUp || signal.contentScrolled -> {
+                    // 1. 内容确实滚过 → 浮起，并撤销待执行的回落
+                    //
+                    // ## 为什么不能只看 `overScrollUp`（用户反馈的误触发）
+                    //
+                    // 短列表（转换记录只有一两张卡）时内容不足一屏，`contentOffset`
+                    // 恒为 0（没有可滚动余量）。用户手指在列表上滑一下就会产生
+                    // overscroll，但**内容根本没被滚动** —— 顶栏却浮起并叠加
+                    // 渐进式模糊，观感就是「卡片和顶部太近，把模糊顶上来了」。
+                    //
+                    // 所以这里的判据只保留 `contentScrolled`：
+                    // - **短列表**：`contentOffset` 永远是 0 → 条件不成立 → 不误触；
+                    // - **长列表**：用户上滑时 `contentOffset` 会立刻变负 → 正常浮起，
+                    //   时序上比 overscroll 更早，不会漏触发。
+                    //
+                    // 换句话说 `overScrollUp` 在「内容已滚到底继续拉」时才需要，
+                    // 而那种场景 `contentScrolled` 早已为 true，无需单独判断。
+                    signal.contentScrolled -> {
                         cancelHold()
                         floating.value = true
                     }
