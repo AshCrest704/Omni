@@ -310,6 +310,28 @@ fun ConvertScreen(
                         )
                     }
                 }
+
+                // 「开始转换」主按钮。
+                //
+                // 曾经在把 `TargetCard` 换成下拉行时被误删（只留了选择、没有动作），
+                // 页面因此变成「选了格式但无法提交」。这里恢复，并保持原有语义：
+                // 未选目标时禁用（`enabled` 由 `selectedTarget != null` 决定）。
+                item(key = "start") {
+                    Button(
+                        onClick = viewModel::startConvert,
+                        enabled = state.selectedTarget != null,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = GroupGutter)
+                            .padding(bottom = GroupGutter),
+                    ) {
+                        Text(
+                            text = "开始转换",
+                            style = MiuixTheme.textStyles.button,
+                        )
+                    }
+                }
             } else if (state.source != null) {
                 // 选了文件但一个目标都没有：如实告知，并针对文档类型给出具体原因
                 //
