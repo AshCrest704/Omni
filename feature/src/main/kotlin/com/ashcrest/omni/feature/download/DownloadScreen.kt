@@ -691,8 +691,23 @@ private fun DownloadScreenContent(
                         }
                     }
                 }
-    
-                // ---- 删除确认弹窗（GlassDialog）----
+        }
+
+        // ---- 删除确认弹窗（GlassDialog）----
+        //
+        // ## 为什么**不能**放在上面的 `TopLayer` 里（这是「删除点了没反应」的根因）
+        //
+        // `TopLayer` 会把内容提交给 `TopLayerHost` 渲染，那是一个裸 `Box` ——
+        // **没有 `Scaffold`**。而 `GlassDialog` 默认 `renderInRootScaffold = true`，
+        // 它依赖 `MiuixPopupHost`（由 `Scaffold` 提供宿主）。
+        //
+        // 放进 `TopLayer` 后宿主缺失，对话框根本不会显示 ——
+        // 用户看到的就是「点删除→什么都没发生」。
+        //
+        // 正确分工：
+        // - `GlassTransformPopup` / `GlassFloatingToolbar` 是 `BoxScope` 浮层，
+        //   没有 popup 宿主也能画，放在 `TopLayer` 里才能盖住 TabRow；
+        // - `GlassDialog` 走 `MiuixPopupHost`，必须留在 `Scaffold` 的内容作用域内。
                 GlassDialog(
                     show = deleteDialogOpen,
                     onDismissRequest = { deleteDialogOpen = false },
@@ -791,7 +806,6 @@ private fun DownloadScreenContent(
                         }
                     },
                 )
-        }
     }
 }
 
@@ -1176,9 +1190,15 @@ private fun ToolbarAction(
     }
     // ## 纯图标按钮（用户要求去掉文字）
     //
-    // 尺寸对齐 Miuix 的 `GlassFloatingToolbarDemo`：它内部用 `IconButton`
-    // （48×48dp 触摸区 + 24dp 图标）。这里用 48dp 见方的容器承载 26dp 图标，
-    // 视觉重量与官方示例一致。
+    // 尺寸取 **Miuix `IconButtonDefaults` 的精确值**（不是目测估计）：
+    // - `MinWidth = MinHeight = 40.dp`（触摸区 / 可见区）
+    // - `CornerRadius = 40.dp`（即圆形）
+    // - 图标 24dp
+    //
+    // 之前用 48dp + 26dp 图标，实际比官方大了一圈 ——
+    // 用户反复反馈「GlassFloatingToolbar 长宽高还是跟 miuix 不一样」的根源就在这里。
+    // Miuix 的 `GlassFloatingToolbarDemo` 直接放 `IconButton`，
+    // 所以工具栏内部按钮的视觉尺寸就是 40dp。
     //
     // ## `clickable` 必须在 `padding` **之后**（踩过的坑）
     //
@@ -1190,18 +1210,18 @@ private fun ToolbarAction(
     // → 再 `clickable`（整个 size 区域可点）。
     Box(
         modifier = Modifier
-            .size(48.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = remember(icon) {
-                icon.toImageVector(weight = SymbolWeights.Regular, defaultSize = 26.dp)
+                icon.toImageVector(weight = SymbolWeights.Regular, defaultSize = 24.dp)
             },
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(26.dp),
+            modifier = Modifier.size(24.dp),
         )
     }
 }
@@ -1215,20 +1235,37 @@ private fun ToolbarAction(
  */
 private fun shareTask(context: Context, task: DownloadViewModel.TaskUi) {
     val entity = task.entity
-    val intent = when {
-        entity.outputUri.isNotBlank() -> {
-            val uri = Uri.parse(entity.outputUri)
-            Intent(Intent.ACTION_SEND).apply {
-                type = MediaStoreWriter.resolveMime(null, entity.fileName)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        }
 
-        else -> Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, entity.url)
+    // ## 本地文件已不存在时用系统 Toast 提示（用户要求）
+    //
+    // 记录还在数据库里，但用户可能在文件管理器里删掉了落盘文件，
+    // 或者存储卡被卸载。此时如果照常拉起分享面板，
+    // 接收方会拿到一个**打不开的 uri** —— 表现为「分享成功」但对方报错。
+    //
+    // 所以先校验存在性，缺失就直接 Toast 并返回，不发 intent。
+    if (entity.outputUri.isNotBlank()) {
+        val uri = Uri.parse(entity.outputUri)
+        if (!localFileExists(context, uri)) {
+            Toast.makeText(context, "该资源不存在", Toast.LENGTH_SHORT).show()
+            return
         }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = MediaStoreWriter.resolveMime(null, entity.fileName)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "分享"))
+        }.onFailure {
+            Toast.makeText(context, "没有可用的分享目标", Toast.LENGTH_SHORT).show()
+        }
+        return
+    }
+
+    // 还没落盘：退化为分享源链接（纯文本），这是有效的分享内容
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, entity.url)
     }
     runCatching {
         context.startActivity(Intent.createChooser(intent, "分享"))
@@ -1236,6 +1273,26 @@ private fun shareTask(context: Context, task: DownloadViewModel.TaskUi) {
         Toast.makeText(context, "没有可用的分享目标", Toast.LENGTH_SHORT).show()
     }
 }
+
+/**
+ * 判断一个 uri 指向的本地文件是否仍存在。
+ *
+ * 两类 uri 各用各的判定方式：
+ * - `content://`（MediaStore）→ 用 `openAssetFileDescriptor` 探测，能打开即存在；
+ *   不要用 `query` 判 null，部分 ROM 对已删除条目仍返回游标。
+ * - `file://` / 绝对路径 → 直接 `File.exists()`。
+ *
+ * 任何异常都当作「不存在」—— 权限失效（SAF 授权被撤销）时
+ * 分享同样会失败，提前拦住体验更好。
+ */
+private fun localFileExists(context: Context, uri: Uri): Boolean = runCatching {
+    if (uri.scheme == "content") {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+    } else {
+        val path = uri.path ?: return@runCatching false
+        java.io.File(path).exists()
+    }
+}.getOrDefault(false)
 
 /**
  * 任务组首/尾行的圆角。

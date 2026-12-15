@@ -1,11 +1,15 @@
 package com.ashcrest.omni.feature.convert
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.background
@@ -14,9 +18,7 @@ import com.ashcrest.omni.core.database.ConvertTaskEntity
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -78,7 +80,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  *
  * ## 布局与下载页一致
  *
- * - 顶栏：返回 + 标题，`actions` 里放「清理已结束」
+ * - 顶栏：返回 + 标题（无额外操作：清理动作已在每张卡片右侧）
  * - 内容：`LazyColumn` + 同款卡片 UI（封面位置放格式图标、单行省略标题、
  *   大小/时间那一行、进度条、右侧操作按钮）
  * - **没有 TabRow**（记录只有一种列表，不需要筛选）
@@ -164,10 +166,15 @@ private fun ConvertRecordsContent(
                 ),
             ) {
                 if (state.tasks.isEmpty()) {
+                    // ## 空状态撑满可视区（用户要求「文案放在整个页面的中间」）
+                    //
+                    // 用 `fillParentMaxHeight()` 而不是固定比例：`LazyColumn` 的 item
+                    // 拿不到父高度，只有这个扩展能按**滚动容器**可视高度算，
+                    // 这样不论横竖屏、不论有没有底部导航，文案都在正中。
                     item(key = "empty") {
                         EmptyRecords(
                             modifier = Modifier
-                                .fillMaxHeight(0.6f)
+                                .fillParentMaxHeight()
                                 .fillMaxWidth(),
                         )
                     }
@@ -179,17 +186,8 @@ private fun ConvertRecordsContent(
                             onDelete = { viewModel.delete(task.taskKey) },
                         )
                     }
-
-                    item(key = "clear") {
-                        TextButton(
-                            text = "清理已结束任务",
-                            onClick = viewModel::clearFinished,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = GroupGutter)
-                                .padding(top = GroupGutter),
-                        )
-                    }
+                    // 「清理已结束任务」按钮已删除（用户要求）：
+                    // 单条记录右侧已有「清理」，再放一个批量按钮属于重复入口。
                 }
 
                 item(key = "bottom") { PageBottomSpacer() }
@@ -230,21 +228,24 @@ private fun EmptyRecords(modifier: Modifier = Modifier) {
 /**
  * 一条转换记录卡片。
  *
- * ## UI 对齐下载页的 `TaskCard`
+ * ## 严格复刻下载页的 `TaskCard`（用户要求）
  *
+ * 布局逐项对齐：
  * | 位置 | 下载页 | 这里 |
  * |---|---|---|
- * | 左 | 视频封面缩略图 | 目标格式的圆角方块（无封面可用） |
- * | 中上 | 文件名（单行中间省略） | 源文件名（同款省略策略） |
- * | 中下 | 已下载/总大小 · 速度 | 源大小 · 完成时间 |
- * | 中下 | 进度条（进行中） | 同款进度条 |
- * | 右 | 暂停/继续/重试胶囊 | 取消/清理胶囊 |
+ * | 左 | 视频封面 52dp 圆角 | 目标格式方块 52dp 圆角（同尺寸/同圆角） |
+ * | 中上 | 文件名单行中间省略 | 源文件名（同款 `body1` + `MiddleEllipsis`） |
+ * | 中下 | 已下载/总大小 · 时间 | 源大小 · 完成时刻（`Formats.timestamp`） |
+ * | 中下 | 进度条 6dp | 同款 6dp 进度条（仅进行中） |
+ * | 右 | 暂停/继续/恢复 胶囊 | 取消/清理 胶囊（同尺寸同配色） |
  *
- * 之所以不复用 `TaskCard`：它的入参是 `DownloadViewModel.TaskUi`
- * （含 `MediaJob` 语义、封面 URL、速度流），与转换任务的数据形状完全不同；
- * 硬合并会让两边都充满 `if (是下载还是转换)` 分支。
+ * ## 为什么抄而不是共用
+ *
+ * `TaskCard` 的入参是 `DownloadViewModel.TaskUi`（含 `entity` + 实时速度），
+ * 这里只有 `ConvertTaskEntity`。硬合并会让两边都充满 `if (是下载还是转换)`，
+ * 且下载页那一行还带多选交互（`AnimatedContent` / `holdDownState` / 首尾圆角拼接），
+ * 转换记录页不需要。**保持两份独立的 UI，让各自的复杂度都最低。**
  */
-
 @Composable
 private fun ConvertRecordCard(
     task: ConvertTaskEntity,
@@ -269,7 +270,7 @@ private fun ConvertRecordCard(
         cornerRadius = CardDefaults.CornerRadius,
     ) {
         BasicComponent(
-            // 左：目标格式的方块（下载页那里是封面缩略图）
+            // 左：目标格式方块（与下载页的封面缩略图同尺寸同圆角）
             startAction = {
                 Box(
                     modifier = Modifier
@@ -279,7 +280,6 @@ private fun ConvertRecordCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        // 目标格式本身就是最有辨识度的信息（mp4 / mp3 / jpg）
                         text = task.targetFormat.uppercase(),
                         fontSize = MiuixTheme.textStyles.footnote2.fontSize,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -287,6 +287,7 @@ private fun ConvertRecordCard(
                     )
                 }
             },
+            // 右：与下载页同款的胶囊按钮
             endActions = if (primaryAction != null) {
                 {
                     TextButton(
@@ -307,40 +308,43 @@ private fun ConvertRecordCard(
             },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            // 文件名：单行 + 中间省略（与下载页同款策略）
+            // 文件名：单行 + 中间省略（与下载页完全一致）
             Text(
                 text = task.sourceName,
                 fontSize = MiuixTheme.textStyles.body1.fontSize,
+                fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis,
             )
             Spacer(Modifier.height(3.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = buildString {
-                        if (task.sourceSize > 0) {
-                            append(Formats.bytes(task.sourceSize))
-                        }
-                        if (isFinished && task.finishedAt > 0) {
+
+            // 大小 · 时间 / 进度（与下载页同款 `buildString` + ` | ` 分隔）
+            Text(
+                text = buildString {
+                    if (task.sourceSize > 0) append(Formats.bytes(task.sourceSize))
+                    when {
+                        isFinished && task.finishedAt > 0 -> {
                             if (isNotEmpty()) append(" | ")
                             append(Formats.timestamp(task.finishedAt))
-                        } else if (isActive) {
+                        }
+                        isActive -> {
                             if (isNotEmpty()) append(" | ")
                             append("${task.progress}%")
                         }
-                    },
-                    fontSize = MiuixTheme.textStyles.footnote2.fontSize,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+                        status == DownloadStatus.FAILED -> {
+                            if (isNotEmpty()) append(" | ")
+                            append("失败")
+                        }
+                    }
+                },
+                fontSize = MiuixTheme.textStyles.footnote2.fontSize,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
 
-            // 进度条：只在进行中显示（与下载页一致）
+            // 进度条：只在进行中显示（6dp，与下载页 `ProgressBarHeight` 一致）
             if (isActive) {
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(

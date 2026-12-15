@@ -88,6 +88,8 @@ enum class FormatKind(val label: String) {
     VIDEO("视频"),
     AUDIO("音频"),
     IMAGE("图片"),
+    /** 文档（PDF / Office / 纯文本等）—— 只可能转 PDF 或反向提取 */
+    DOCUMENT("文档"),
     UNKNOWN("未知"),
     ;
 
@@ -99,6 +101,13 @@ enum class FormatKind(val label: String) {
                 m.startsWith("video/") -> VIDEO
                 m.startsWith("audio/") -> AUDIO
                 m.startsWith("image/") -> IMAGE
+                // 文档族：PDF、Word、Excel、PPT、纯文本、RTF
+                m.startsWith("application/pdf") -> DOCUMENT
+                m.startsWith("application/msword") -> DOCUMENT
+                m.startsWith("application/vnd.openxmlformats") -> DOCUMENT
+                m.startsWith("application/vnd.ms-") -> DOCUMENT
+                m.startsWith("application/rtf") -> DOCUMENT
+                m.startsWith("text/") -> DOCUMENT
                 else -> UNKNOWN
             }
         }
@@ -110,6 +119,8 @@ enum class FormatKind(val label: String) {
                 "mp4", "mkv", "ts", "webm", "mov", "avi", "flv", "m4v", "3gp", "wmv", "mpg" -> VIDEO
                 "mp3", "m4a", "aac", "wav", "ogg", "flac", "opus", "amr", "wma", "aiff" -> AUDIO
                 "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "tiff", "avif" -> IMAGE
+                "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+                "txt", "md", "rtf", "csv", "epub" -> DOCUMENT
                 else -> UNKNOWN
             }
         }

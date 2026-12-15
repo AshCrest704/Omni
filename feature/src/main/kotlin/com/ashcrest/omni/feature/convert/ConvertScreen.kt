@@ -1,6 +1,27 @@
 package com.ashcrest.omni.feature.convert
 
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import com.ashcrest.omni.feature.settings.DropdownPopup
+import com.ashcrest.omni.feature.settings.DropdownSettingRow
+import com.ashcrest.omni.feature.settings.rememberDropdownState
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil3.compose.AsyncImage
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Video
 import top.yukonga.miuix.kmp.icon.symbol.File
@@ -8,24 +29,13 @@ import com.ashcrest.omni.core.system.picker.VendorGalleryPickContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import android.net.Uri
 import android.widget.VideoView
-import coil3.compose.AsyncImage
 import top.yukonga.miuix.kmp.icon.symbol.Pause
 import top.yukonga.miuix.kmp.icon.symbol.Play
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
@@ -77,7 +87,6 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -123,6 +132,9 @@ fun ConvertScreen(
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
+
+    // 目标格式下拉的锚点状态（复用设置页那套 DropdownState）
+    val targetDropdown = rememberDropdownState()
 
     // 「滚动后才浮起」：Mishka 同款阈值（`contentOffset < -1f` / `overscrollOffset < -1f`）
     // + **粘滞**语义 —— 向上过滚触发后记住状态，松手回弹不归零。
@@ -236,7 +248,7 @@ fun ConvertScreen(
                     GlassIconButton(onClick = onOpenRecords) {
                         Icon(
                             imageVector = remember {
-                                MiuixIcons.Symbol.ListView.toImageVector(defaultSize = 28.dp)
+                                MiuixIcons.Symbol.File.toImageVector(defaultSize = 28.dp)
                             },
                             contentDescription = "转换记录",
                             tint = MiuixTheme.colorScheme.onSurface,
@@ -246,6 +258,9 @@ fun ConvertScreen(
             )
         },
     ) { innerPadding ->
+        // Box 只为承载下拉浮层（DropdownPopup 是 BoxScope）：
+        // 它内部会自己提交到 TopLayer，所以这里只是个 BoxScope 宿主。
+        Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -272,39 +287,36 @@ fun ConvertScreen(
                 )
             }
 
-            // ---- 目标格式 ----
+            // ---- 目标格式：下拉选择（用户要求改用 GlassDropdownPopup）----
+            //
+            // 原来是 `TargetCard` 里一排 `RadioButtonPreference`，格式一多就占半屏。
+            // 现在收成一行「目标格式 → 当前值」，点开才展开选项 ——
+            // 与设置页的「下载位置」「转换格式后保存到」同一套交互
+            // （`DropdownSettingRow` + `DropdownPopup`）。
             if (state.availableTargets.isNotEmpty()) {
-                item(key = "targets_title") {
-                    SmallTitle(text = "目标格式（${state.availableTargets.size}）")
-                }
-
                 item(key = "targets") {
-                    TargetCard(
-                        targets = state.availableTargets,
-                        selected = state.selectedTarget,
-                        onSelect = viewModel::selectTarget,
-                    )
-                }
-
-                item(key = "start") {
-                    Button(
-                        onClick = viewModel::startConvert,
-                        enabled = state.selectedTarget != null,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = GroupGutter)
                             .padding(bottom = GroupGutter),
+                        cornerRadius = CardDefaults.CornerRadius,
                     ) {
-                        Text(
-                            text = "开始转换",
-                            style = MiuixTheme.textStyles.button,
+                        DropdownSettingRow(
+                            title = "目标格式",
+                            value = state.selectedTarget?.label ?: "未选择",
+                            summary = "共 ${state.availableTargets.size} 种可选",
+                            state = targetDropdown,
                         )
                     }
                 }
             } else if (state.source != null) {
-                // 选了文件但一个目标都没有：如实告知，不给空列表
+                // 选了文件但一个目标都没有：如实告知，并针对文档类型给出具体原因
+                //
+                // 文档（PDF / docx / txt …）不是「识别失败」，而是**引擎不支持**：
+                // 转换走 FFmpeg，它只懂媒体格式。这里说清楚，避免用户以为选错了。
                 item(key = "no_target") {
+                    val kind = state.source?.kind
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -313,9 +325,17 @@ fun ConvertScreen(
                         cornerRadius = CardDefaults.CornerRadius,
                     ) {
                         BasicComponent(
-                            title = "暂无可转换的目标格式",
-                            summary = "该文件类型（${state.source?.kind?.safeLabel}）" +
-                                "当前没有可用的输出格式",
+                            title = if (kind == FormatKind.DOCUMENT) {
+                                "文档格式暂不支持转换"
+                            } else {
+                                "暂无可转换的目标格式"
+                            },
+                            summary = if (kind == FormatKind.DOCUMENT) {
+                                "当前引擎负责音视频与图片转换，文档排版不在能力范围内。" +
+                                    "可以选择图片 / 视频 / 音频文件来转换。"
+                            } else {
+                                "该文件类型（${kind?.safeLabel}）当前没有可用的输出格式"
+                            },
                         )
                     }
                 }
@@ -336,6 +356,19 @@ fun ConvertScreen(
             // 同样通过右上角按钮进入）。转移入口在顶栏 `actions`。
 
             item(key = "bottom") { PageBottomSpacer() }
+        }
+
+            // 目标格式下拉（复用设置页的 DropdownPopup：内建 TopLayer + 触感）
+            DropdownPopup(
+                state = targetDropdown,
+                backdrop = if (blurEnabled) backdrop else null,
+                items = state.availableTargets.map { it.label },
+                selectedIndex = state.availableTargets
+                    .indexOfFirst { it == state.selectedTarget },
+                onSelect = { index ->
+                    state.availableTargets.getOrNull(index)?.let(viewModel::selectTarget)
+                },
+            )
         }
     }
 }
@@ -413,41 +446,42 @@ private fun SourceCard(
                     }
                 }
             } else {
-                Text(
-                    text = source.name,
-                    style = MiuixTheme.textStyles.headline2,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CompactTag(text = source.kind.label)
-                    if (source.size > 0) {
-                        CompactTag(text = Formats.bytes(source.size))
-                    }
-                }
-
-                // ---- 媒体预览 ----
+                // ---- 已选文件：缩略图 + 信息，对齐下载页的卡片行 ----
                 //
-                // 用户要求：选了图片要看到图片内容、选了视频要能播放。
+                // 用户要求「同下载页的下载记录卡片一样，只在文件名左边显示预览图」。
                 //
-                // 按 `FormatKind` 分流：
-                // - `IMAGE` → Coil 加载原图（`AsyncImage`），固定 16:9 裁切
-                // - `VIDEO` → `VideoView`（Android 原生）+ Miuix 风格的外框，
-                //   带播放/暂停控件
-                // - `AUDIO` / `UNKNOWN` → 不显示预览（音频没有画面，硬塞封面
-                //   反而误导；未知类型更不该猜）
+                // 所以不再铺一张 200dp 高的大预览，而是在左槽放 52dp 缩略图：
+                // - `IMAGE` → Coil 加载原图
+                // - `VIDEO` → 也加载一帧缩略图，并叠一个播放角标（示意可播放）
+                // - 其它 → 用该类型的图标占位
                 //
-                // 「文件」入口选到图片/视频时，`SourceFile.kind` 会按 MIME + 扩展名
-                // 正确判定，所以走的是同一套预览逻辑 —— 不需要额外的分支。
-                if (source.kind == FormatKind.IMAGE || source.kind == FormatKind.VIDEO) {
-                    Spacer(Modifier.height(12.dp))
-                    MediaPreview(
+                // 点击缩略图 → 用系统相册/播放器全屏打开（`ACTION_VIEW`），
+                // 不在应用内自建播放器 —— 用户明确要求「使用系统自带的相册」。
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SourceThumbnail(
                         source = source,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(200.dp),
+                        modifier = Modifier.size(52.dp),
                     )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = source.name,
+                            fontSize = MiuixTheme.textStyles.body1.fontSize,
+                            color = MiuixTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CompactTag(text = source.kind.label)
+                            if (source.size > 0) {
+                                CompactTag(text = Formats.bytes(source.size))
+                            }
+                        }
+                    }
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -580,15 +614,26 @@ private val FormatKind.safeLabel: String
  * 为一个预览引入 Media3（约 1.5MB）不划算，`VideoView` 已经够用。
  */
 @Composable
-private fun MediaPreview(
+private fun SourceThumbnail(
     source: ConvertViewModel.SourceFile,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(12.dp)
+    val context = LocalContext.current
+
     Box(
         modifier = modifier
             .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainer),
+            .background(MiuixTheme.colorScheme.surfaceContainer)
+            // 点击 → 交给系统处理（相册看大图 / 播放器播视频）。
+            // 用 `ACTION_VIEW` 而不是自建播放器：用户要求「使用系统自带的相册」。
+            .then(
+                if (source.kind == FormatKind.IMAGE || source.kind == FormatKind.VIDEO) {
+                    Modifier.clickable { openWithSystem(context, source.uri) }
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         when (source.kind) {
@@ -602,87 +647,81 @@ private fun MediaPreview(
             }
 
             FormatKind.VIDEO -> {
-                VideoPreview(uri = source.uri, modifier = Modifier.fillMaxSize())
+                // 视频：取一帧作为缩略图（Coil 对视频 uri 会自动走 MediaMetadataRetriever），
+                // 再叠一个小的播放角标示意「可播放 / 可点开」。
+                AsyncImage(
+                    model = source.uri,
+                    contentDescription = source.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = remember {
+                            MiuixIcons.Symbol.Play.toImageVector(defaultSize = 14.dp)
+                        },
+                        contentDescription = "播放",
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
             }
 
-            else -> Unit
+            else -> {
+                // 音频 / 未知：没有画面可预览，用类型图标占位
+                Icon(
+                    imageVector = remember(source.kind) {
+                        (when (source.kind) {
+                            FormatKind.AUDIO -> MiuixIcons.Symbol.Video
+                            else -> MiuixIcons.Symbol.File
+                        }).toImageVector(defaultSize = 24.dp)
+                    },
+                    contentDescription = source.kind.label,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
     }
 }
 
 /**
- * 视频预览：`VideoView` + 播放/暂停覆盖按钮。
+ * 用系统应用打开一个 uri（图片 → 相册，视频 → 播放器）。
  *
- * ## 播放器状态为什么要自己维护
+ * ## 为什么用 `ACTION_VIEW` 而不是自建预览
  *
- * `VideoView` 是平台视图，它的 `isPlaying` 变化不会通知 Compose。
- * 这里用 `remember { mutableStateOf(false) }` 手动镜像播放状态，
- * 并在 `setOnPreparedListener` / `setOnCompletionListener` 里同步 ——
- * 否则按钮图标会与实际状态脱节（点了暂停图标还显示「暂停」）。
+ * 用户要求「点击预览图后使用系统自带的相册全屏预览」。系统相册/播放器
+ * 天然支持缩放、手势、多图切换，且零维护成本。
  *
- * ## 为什么不自动播放
- *
- * 自动播放会在用户滚动列表 / 切 Tab 时突然出声，体验很差。
- * 首次进入只显示首帧 + 播放按钮，由用户主动点。
+ * 失败（没有对应应用 / uri 打不开）时用 Toast 说明，不静默吞掉。
  */
-@Composable
-private fun VideoPreview(
-    uri: String,
-    modifier: Modifier = Modifier,
-) {
-    // 持有 VideoView 引用：播放控制需要它，但 `AndroidView` 的 factory
-    // 只在首次组合时调用一次，不能从里面读出来用。
-    var videoView by remember(uri) { mutableStateOf<VideoView?>(null) }
-    var isPlaying by remember(uri) { mutableStateOf(false) }
-
-    Box(modifier = modifier) {
-        AndroidView(
-            factory = { ctx ->
-                VideoView(ctx).apply {
-                    setVideoURI(Uri.parse(uri))
-                    // 首帧就绪后暂停在起始位置：给出「这是视频」的视觉线索
-                    setOnPreparedListener { mp ->
-                        mp.isLooping = false
-                        seekTo(1)
-                    }
-                    setOnCompletionListener { isPlaying = false }
-                    videoView = this
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-            onRelease = { view ->
-                view.stopPlayback()
-                videoView = null
-            },
-        )
-
-        // 播放/暂停覆盖按钮：半透明底 + Miuix 图标，保证在任意画面上可读
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f))
-                .clickable {
-                    val player = videoView ?: return@clickable
-                    if (isPlaying) {
-                        player.pause()
-                        isPlaying = false
-                    } else {
-                        player.start()
-                        isPlaying = true
-                    }
+private fun openWithSystem(context: Context, uriString: String) {
+    val uri = Uri.parse(uriString)
+    val mime = context.contentResolver.getType(uri)
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mime ?: "*/*")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching {
+        context.startActivity(intent)
+    }.onFailure {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = remember(isPlaying) {
-                    (if (isPlaying) MiuixIcons.Symbol.Pause else MiuixIcons.Symbol.Play)
-                        .toImageVector(defaultSize = 28.dp)
-                },
-                contentDescription = if (isPlaying) "暂停" else "播放",
-                tint = Color.White,
-                modifier = Modifier.size(28.dp),
             )
+        }.onFailure {
+            Toast.makeText(context, "没有可以打开该文件的应用", Toast.LENGTH_SHORT).show()
         }
     }
 }

@@ -2,6 +2,7 @@ package com.ashcrest.omni.core.converter.engine
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.core.net.toUri
@@ -97,6 +98,21 @@ class ImageConverter @Inject constructor(
      * 否则原尺寸解码（但仍是流式，不会把文件整体读进 byte[]）。
      */
     private fun decodeSampled(uri: Uri, maxDimension: Int): Bitmap? {
+        // ## 全尺寸解码优先（maxDimension <= 0，当前 UI 用的就是这条）
+        //
+        // 早先这里**无条件**先走一遍 `inJustDecodeBounds` 探测尺寸，
+        // 然后重新开流解码。问题在于：部分 ROM 的相册 provider 对
+        // 「同一个 uri 连续打开两次输入流」会返回 null 或空流 ——
+        // 表现就是 JPEG 明明完好，却报「无法解码该图片」。
+        //
+        // 所以当不需要降采样时**只开一次流**，直接解码。
+        if (maxDimension <= 0) {
+            return decodeOnce(uri, sampleSize = 1)
+                // Bitmap 解不出来时再试一路 ImageDecoder（支持 HEIF / AVIF，
+                // 且绕开 BitmapFactory 对部分色彩空间的解析失败）
+                ?: decodeViaImageDecoder(uri)
+        }
+
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, bounds)
@@ -160,4 +176,43 @@ class ImageConverter @Inject constructor(
         val base = request.sourceName.substringBeforeLast('.', request.sourceName)
         return "$base.${request.target.extension}"
     }
+
+    /**
+     * 用 `BitmapFactory` 解码一次（单次开流）。
+     *
+     * @param sampleSize 2 的幂降采样因子；1 表示原尺寸
+     */
+    private fun decodeOnce(uri: Uri, sampleSize: Int): Bitmap? {
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, opts)
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * `ImageDecoder` 兜底解码。
+     *
+     * ## 为什么需要第二条路径
+     *
+     * `BitmapFactory` 对以下情况会返回 null（而不是抛异常，所以无从诊断）：
+     * - HEIF / AVIF 的部分封装变体
+     * - 带非常规色彩空间（如 CMYK JPEG）的图
+     * - 相册 provider 返回的流带了非标准头部
+     *
+     * `ImageDecoder`（API 28+）走的是平台完整的解码栈，覆盖面更广。
+     * 本项目 `minSdk = 36`，可以无条件使用。
+     */
+    private fun decodeViaImageDecoder(uri: Uri): Bitmap? = runCatching {
+        val source = ImageDecoder.createSource(context.contentResolver, uri)
+        ImageDecoder.decodeBitmap(source) { decoder, _, _ ->
+            // 与 BitmapFactory 路径保持一致的可变性与内存配置
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+        }
+    }.getOrNull()
 }

@@ -148,12 +148,26 @@ class ConvertViewModel @Inject constructor(
      * 3. 视频源额外允许「提取音轨」——视频 → 音频目标（mp4 → mp3 等）
      * 4. 排除「源扩展名 == 目标扩展名」的自我转换（jpg → jpg 无意义）
      *
+     * ## 文档源（DOCUMENT）为什么**不**给转换目标
+     *
+     * 引擎是 FFmpeg，它只处理**媒体**格式。把 docx/xlsx/txt 转成 PDF
+     * 需要排版引擎（LibreOffice / iText 之类），FFmpeg 做不到。
+     *
+     * 之前这里放行过 `IMAGE_TO_PDF`，那只是「让选项出现」——
+     * 用户点下去必然失败。**能给的是能真做到的，做不到的就不给**，
+     * 所以文档源返回空列表，由 UI 给出「文档格式暂不支持转换」的说明。
+     *
+     * 图片 → PDF 仍然支持（`IMAGE_TO_PDF` 对 IMAGE 源有效，那是真的能转）。
+     *
      * 于是：mp4 → MP4/MKV/MOV/WebM/TS/GIF/动态WebP + MP3/M4A/AAC/FLAC/WAV/OGG/OPUS；
-     * jpg → JPG/PNG/WebP/PDF；mp3 → MP3/M4A/AAC/FLAC/WAV/OGG/OPUS。
+     * jpg → JPG/PNG/WebP/PDF；mp3 → MP3/M4A/AAC/FLAC/WAV/OGG/OPUS；pdf/docx → 无。
      */
     fun targetsFor(source: SourceFile): List<TargetFormat> {
         val sourceKind = source.kind
-        if (sourceKind == FormatKind.UNKNOWN) return emptyList()
+        // 文档源没有可用的转换目标（见上方说明）
+        if (sourceKind == FormatKind.UNKNOWN || sourceKind == FormatKind.DOCUMENT) {
+            return emptyList()
+        }
 
         val sourceExt = source.extension
         return convertManager.availableTargets(sourceKind)
