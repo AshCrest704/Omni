@@ -166,11 +166,15 @@ private fun ConvertRecordsContent(
                 ),
             ) {
                 if (state.tasks.isEmpty()) {
-                    // ## 空状态撑满可视区（用户要求「文案放在整个页面的中间」）
+                    // ## 空状态：刚好撑满一屏，**不额外追加底部留白**
                     //
-                    // 用 `fillParentMaxHeight()` 而不是固定比例：`LazyColumn` 的 item
-                    // 拿不到父高度，只有这个扩展能按**滚动容器**可视高度算，
-                    // 这样不论横竖屏、不论有没有底部导航，文案都在正中。
+                    // `fillParentMaxHeight()` 已经把 item 撑到滚动容器的可视高度。
+                    // 若再追加 `PageBottomSpacer`（24dp + 底部 inset），
+                    // 总高度就会比容器多出一截 —— 列表因此变成「可滚动」，
+                    // 用户上滑后 `contentOffset` 变负、顶栏浮起，
+                    // 而空内容滑不回去，返回按钮就一直停在浮起态（用户截图里的现象）。
+                    //
+                    // 所以空状态下**提前 return**，只放这一个 item。
                     item(key = "empty") {
                         EmptyRecords(
                             modifier = Modifier
@@ -188,9 +192,10 @@ private fun ConvertRecordsContent(
                     }
                     // 「清理已结束任务」按钮已删除（用户要求）：
                     // 单条记录右侧已有「清理」，再放一个批量按钮属于重复入口。
-                }
 
-                item(key = "bottom") { PageBottomSpacer() }
+                    // 底部留白只在有内容时补（避免把空状态撑出可滚动区）
+                    item(key = "bottom") { PageBottomSpacer() }
+                }
             }
         }
     }

@@ -607,7 +607,22 @@ private fun DownloadScreenContent(
                         },
                     )
                 }
-    
+        }
+
+        // ---- 多选浮动工具栏 ----
+        //
+        // ## 为什么不放在 TopLayer 里
+        //
+        // `TopLayer` 的宿主 `TopLayerHost` 位于 `Scaffold` **之外**、绘制更晚，
+        // 因此提交到那里的浮层会盖住 `Scaffold.popupHost` 里的 `GlassDialog`
+        // （用户截图：删除确认弹窗的按钮被工具栏压住）。
+        //
+        // 这里改为直接画在 `Scaffold` 的 content 里：
+        // Miuix `ScaffoldLayout` 的 place 顺序是
+        // `content -> topBar -> ... -> floatingToolbar -> fab -> popup`，
+        // content 在 popup 之前 ⇒ 对话框自然压在工具栏之上。
+        //
+        // 工具栏在屏幕底部，不会被 topBar 的 `bottomContent`（TabRow）遮挡。
                 // ---- 多选浮动工具栏（GlassFloatingToolbar）----
                 //
                 // 位置：底部居中。用 `AnimatedVisibility` 做进出场 ——
@@ -691,7 +706,6 @@ private fun DownloadScreenContent(
                         }
                     }
                 }
-        }
 
         // ---- 删除确认弹窗（GlassDialog）----
         //
