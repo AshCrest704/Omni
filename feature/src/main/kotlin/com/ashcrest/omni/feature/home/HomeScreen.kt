@@ -172,7 +172,9 @@ fun HomeScreen(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             GlassTopAppBar(
-                title = "Omni",
+                // 标题从「Omni」改为「媒体下载」—— 与底栏 Tab 名称一致，
+                // 让用户一眼知道当前页是做什么的（「Omni」是应用名，不是页面功能）。
+                title = "媒体下载",
                 // 渐进式模糊：顶栏自上而下从「模糊 32dp」渐变到「清晰」，
                 // 内容滚到顶栏下方时才有明显的渐进带。
                 // 前提是 backdrop 非空且运行时支持 shader，否则自动回退渐变 band。
@@ -218,7 +220,16 @@ fun HomeScreen(
                     .overScrollVertical(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding(),
+                    // 顶栏与首个卡片之间留出呼吸空间。
+                    //
+                    // 之前直接贴着 `innerPadding.calculateTopPadding()`，
+                    // 卡片上沿正好压在顶栏的渐进模糊带下缘 —— 用户只要轻微上滑，
+                    // 卡片内容就进入模糊区、看起来「糊了一层」。
+                    //
+                    // 加 16.dp 后：首屏卡片与顶栏有明显间隔；轻微上滑时模糊带
+                    // 先落在空白区，卡片要滚更多才会进入模糊带，观感正常。
+                    // 16.dp 与 Miuix 分组卡片的外部间距规范一致。
+                    top = innerPadding.calculateTopPadding() + 16.dp,
                     bottom = contentPadding.calculateBottomPadding(),
                     // 横屏缺口 / 侧边导航栏：Miuix `Scaffold` 的 `contentWindowInsets`
                     // 默认就是 `systemBars ∪ displayCutout`，且已 exclude 掉祖先消费过的 inset，
