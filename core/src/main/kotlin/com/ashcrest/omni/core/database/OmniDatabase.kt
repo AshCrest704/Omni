@@ -43,8 +43,41 @@ abstract class OmniDatabase : RoomDatabase() {
     abstract fun convertTaskDao(): ConvertTaskDao
 
     companion object {
-        const val DB_VERSION = 1
+        /**
+         * 数据库版本。
+         *
+         * ## 改实体时必须同步做三件事
+         *
+         * 1. 加 1；
+         * 2. 写对应的 `MIGRATION_<旧>_<新>`；
+         * 3. 把迁移注册进 `DatabaseModule.provideDatabase`。
+         *
+         * 漏了第 1 步 → Room 启动时抛
+         * `IllegalStateException: Room cannot verify the data integrity`
+         * （身份哈希不匹配），用户升级后**直接崩溃、打不开应用**。
+         * 这不是「记录丢失」级别的退步，是启动崩溃 —— 必须避免。
+         *
+         * ## 版本历史
+         *
+         * - **1**：初版（下载任务、解析缓存、转换任务）
+         * - **2**：`convert_tasks` 新增 `outputSize`（产物文件大小）
+         */
+        const val DB_VERSION = 2
         const val DB_NAME = "omni.db"
+
+        /**
+         * v1 → v2：`convert_tasks` 增加 `outputSize INTEGER NOT NULL DEFAULT 0`。
+         *
+         * 老记录没有产物大小，默认 0 —— UI 会回落到源文件大小显示，
+         * 不会出现「--」这种残缺文案。
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `convert_tasks` ADD COLUMN `outputSize` INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
     }
 }
 
@@ -63,6 +96,8 @@ object DatabaseModule {
     fun provideDatabase(@ApplicationContext context: Context): OmniDatabase =
         Room.databaseBuilder(context, OmniDatabase::class.java, OmniDatabase.DB_NAME)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            // 迁移必须逐个注册：Room 会自己串起 v1→v2→v3 的路径。
+            .addMigrations(OmniDatabase.MIGRATION_1_2)
             .build()
 
     @Provides
