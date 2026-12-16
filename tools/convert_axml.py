@@ -37,6 +37,13 @@ ATTR_IDS = {
 }
 
 # 资源名映射：这些在代码里按语义引用，改成有意义的 ic_file_* 名字
+# 枚举型属性的取值表：AAPT 把枚举编译成整数，写回 XML 时必须还原成字面量。
+ENUM_ATTRS = {
+    "fillType": {0: "nonZero", 1: "evenOdd"},
+    "strokeLineCap": {0: "butt", 1: "round", 2: "square"},
+    "strokeLineJoin": {0: "miter", 1: "round", 2: "bevel"},
+}
+
 SPECIAL = {
     "picture": "ic_file_picture",
     "video": "ic_file_video",
@@ -89,6 +96,29 @@ def axml_to_text(path):
     pos = 8 + sp_size
     parts = []
 
+    # 两遍扫描：先收集本文件里出现过的实色，供无法解析的颜色引用兜底。
+    # 素材库个别图标（如 Xmind）混用了「直接色值」和「主题色引用」，
+    # 引用在独立 drawable 里没有对应资源，只能用同文件的实色顶上。
+    file_colors = []
+    scan = pos
+    while scan + 8 <= len(buf):
+        ctype, hsize, size = struct.unpack_from("<HHI", buf, scan)
+        if size <= 0:
+            break
+        if ctype == 0x0102:
+            astart, asize, acount = struct.unpack_from("<HHH", buf, scan + 24)
+            abase = scan + hsize + astart
+            for i in range(acount):
+                ap = abase + i * asize
+                name_idx = struct.unpack_from("<I", buf, ap + 4)[0]
+                dt = buf[ap + 15]
+                dd = struct.unpack_from("<I", buf, ap + 16)[0]
+                anm = strings[name_idx] if name_idx < len(strings) else ""
+                if anm == "fillColor" and dt in (0x1C, 0x1D, 0x1E, 0x1F):
+                    file_colors.append("#%08x" % dd if dt in (0x1D, 0x1F) else "#%06x" % (dd & 0xFFFFFF))
+        scan += size
+    fallback_color = file_colors[0] if file_colors else "#FF000000"
+
     while pos + 8 <= len(buf):
         ctype, hsize, size = struct.unpack_from("<HHI", buf, pos)
         if size <= 0:
@@ -120,9 +150,19 @@ def axml_to_text(path):
                 elif dtype == 0x03 and data < len(strings):      # TYPE_STRING
                     value = strings[data]
                 elif dtype == 0x01:                               # TYPE_REFERENCE
-                    value = "@0x%08x" % data
+                    # 颜色/资源引用：素材库里个别图标（如 Xmind）用主题色引用。
+                    # 直接写成 @0x... 会被 AAPT 拒绝（无法解析的资源 id）。
+                    # 这里用「同文件已出现的实色」兜底，至少保证图标能渲染。
+                    value = fallback_color if aname == "fillColor" else None
                 elif dtype == 0x04:                               # TYPE_FLOAT
-                    value = ("%.6g" % struct.unpack_from("<f", buf, ap + 16)[0])
+                    # 必须保留小数点：vector 的 viewportWidth/viewportHeight
+                    # 在 AAPT 编译后是 float，若输出成 "40"（整数形态），
+                    # 运行时 VectorGraphic 解析会报
+                    # "tag requires viewportWidth > 0" 并崩溃。
+                    f = struct.unpack_from("<f", buf, ap + 16)[0]
+                    value = ("%g" % f)
+                    if "." not in value and "e" not in value and "E" not in value:
+                        value += ".0"
                 elif dtype == 0x10:                               # TYPE_INT_DEC
                     value = str(data)
                 elif dtype == 0x11:                               # TYPE_INT_HEX
@@ -139,19 +179,42 @@ def axml_to_text(path):
                     value = "#%08x" % data
                 elif dtype == 0x05:                               # TYPE_DIMENSION
                     # 复用值：低 24 位是数值×256（radix 256），高 8 位是单位。
-                    # 转成 dp 时除以 256 —— 但 vector 的 width/height 本就可省略
-                    # （缺省用 viewport），所以这里直接跳过，避免输出错误尺寸。
-                    value = None
+                    #
+                    # **必须输出带单位的 dp**：vector 若缺 width/height，
+                    # Compose 会拿 viewport 当 px 尺寸，与 Modifier.size(26.dp)
+                    # 的比例冲突，绘制时报
+                    # "Width and height must be greater than or equal to zero"。
+                    _unit = (data >> 24) & 0xFF
+                    _raw = (data & 0xFFFFFF) / 256.0
+                    value = ("%gdp" % _raw) if _unit != 0x02 else ("%gsp" % _raw)
+                # 枚举型属性：AAPT 编译成整数，但写回 XML 必须用枚举字面量，
+                # 否则报 `'N' is incompatible with attribute X (attr) enum [...]`。
+                if value is not None and aname in ENUM_ATTRS:
+                    try:
+                        value = ENUM_ATTRS[aname].get(int(value), value)
+                    except (ValueError, TypeError):
+                        pass
 
                 if value is not None:
                     esc = (value.replace("&", "&amp;").replace("<", "&lt;")
                                 .replace(">", "&gt;").replace('"', "&quot;"))
-                    attrs.append('%s="%s"' % (aname, esc))
+                    attrs.append('android:%s="%s"' % (aname, esc))
 
             if attrs:
-                parts.append("<%s %s>" % (tag, " ".join(attrs)))
+                if tag == "vector":
+                    parts.append(
+                        '<vector xmlns:android="http://schemas.android.com/apk/res/android" %s>'
+                        % " ".join(attrs)
+                    )
+                else:
+                    parts.append("<%s %s>" % (tag, " ".join(attrs)))
             else:
-                parts.append("<%s>" % tag)
+                if tag == "vector":
+                    parts.append(
+                        '<vector xmlns:android="http://schemas.android.com/apk/res/android">'
+                    )
+                else:
+                    parts.append("<%s>" % tag)
 
         elif ctype == 0x0103:  # END_ELEMENT
             name_idx = struct.unpack_from("<I", buf, pos + 20)[0]
