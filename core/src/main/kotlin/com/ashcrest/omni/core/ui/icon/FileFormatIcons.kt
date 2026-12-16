@@ -8,34 +8,25 @@ import com.ashcrest.omni.core.R
  *
  * ## 来源
  *
- * 这些 drawable 由 `tools/convert_axml.py` 从素材库的 AXML（AAPT2 编译产物）
- * 还原而来，共 119 个格式。资源名统一为 `ic_file_<ext>`。
+ * 由 `tools/convert_axml.py` 从素材库（Omni_grid，手机版图形）
+ * 的 AXML 还原而来，共 119 个格式。资源名统一为 `ic_file_<ext>`。
  *
- * ## 为什么不直接用 Miuix 的 Symbol
+ * ## 图标选取顺序
  *
- * Miuix 的 `MiuixIcons.Symbol` 只有大类图标（`File` / `Video` / `Image` / `Audio`），
- * 用户看不出「这是 MP3 还是 FLAC」。这套按格式区分的图标能直接表达文件类型，
- * 与 HyperOS 文件管理器的观感一致。
+ * 1. [table]：源/目标扩展名的专属图标
+ * 2. [aliases]：缩写或同格式多扩展名（`.md`、`.docx` 等）
+ * 3. 大类兜底（picture / video / music）
+ * 4. [unknown]
  *
- * ## 兜底策略
- *
- * | 情况 | 图标 |
- * |---|---|
- * | 图片加载失败 | `ic_file_picture` |
- * | 视频加载失败 | `ic_file_video` |
- * | 音频（无封面） | `ic_file_music` |
- * | 未知扩展名 | `ic_file_unknown` |
+ * 显示时**不要加 tint**：图标自带彩色方块底 + 格式字样，
+ * 染色会丢掉全部标识。
  */
 object FileFormatIcons {
 
-    /**
-     * 扩展名 -> 图标资源。
-     *
-     * key 是**小写、不含点**的扩展名，与 `ConvertTaskEntity.targetFormat`
-     * / `SourceFile.extension` 的取值一致。
-     */
+    /** 扩展名 -> 图标资源。key 为小写、不含点的扩展名。 */
     private val table: Map<String, Int> = mapOf(
         "3dm" to R.drawable.ic_file_3dm,
+        "3ds" to R.drawable.ic_file_3ds,
         "3gpp" to R.drawable.ic_file_3gpp,
         "3mf" to R.drawable.ic_file_3mf,
         "7z" to R.drawable.ic_file_7z,
@@ -46,6 +37,7 @@ object FileFormatIcons {
         "amf" to R.drawable.ic_file_amf,
         "amr" to R.drawable.ic_file_amr,
         "ape" to R.drawable.ic_file_ape,
+        "apk" to R.drawable.ic_file_apk,
         "arw" to R.drawable.ic_file_arw,
         "awb" to R.drawable.ic_file_awb,
         "azw3" to R.drawable.ic_file_azw3,
@@ -59,27 +51,27 @@ object FileFormatIcons {
         "contacts" to R.drawable.ic_file_contacts,
         "cr2" to R.drawable.ic_file_cr2,
         "csv" to R.drawable.ic_file_csv,
-        "cy" to R.drawable.ic_file_cy,
         "dae" to R.drawable.ic_file_dae,
         "dat" to R.drawable.ic_file_dat,
         "db" to R.drawable.ic_file_db,
         "dcm" to R.drawable.ic_file_dcm,
         "dff" to R.drawable.ic_file_dff,
         "doc" to R.drawable.ic_file_doc,
-        "docx" to R.drawable.ic_file_docx,
         "dps" to R.drawable.ic_file_dps,
         "dpt" to R.drawable.ic_file_dpt,
         "drawio" to R.drawable.ic_file_drawio,
         "dsf" to R.drawable.ic_file_dsf,
+        "dwf" to R.drawable.ic_file_dwf,
         "dwg" to R.drawable.ic_file_dwg,
         "dxf" to R.drawable.ic_file_dxf,
         "eps" to R.drawable.ic_file_eps,
         "epub" to R.drawable.ic_file_epub,
+        "et" to R.drawable.ic_file_et,
         "ett" to R.drawable.ic_file_ett,
         "exe" to R.drawable.ic_file_exe,
         "fbx" to R.drawable.ic_file_fbx,
         "fcstd" to R.drawable.ic_file_fcstd,
-        "flac" to R.drawable.ic_file_flac,
+        "flce" to R.drawable.ic_file_flce,
         "fods" to R.drawable.ic_file_fods,
         "fodt" to R.drawable.ic_file_fodt,
         "glb" to R.drawable.ic_file_glb,
@@ -96,11 +88,11 @@ object FileFormatIcons {
         "log" to R.drawable.ic_file_log,
         "m4a" to R.drawable.ic_file_m4a,
         "markdown" to R.drawable.ic_file_markdown,
+        "mid" to R.drawable.ic_file_mid,
         "mka" to R.drawable.ic_file_mka,
         "mobi" to R.drawable.ic_file_mobi,
         "mp2" to R.drawable.ic_file_mp2,
         "mp3" to R.drawable.ic_file_mp3,
-        "mp4" to R.drawable.ic_file_mp4,
         "mpga" to R.drawable.ic_file_mpga,
         "music" to R.drawable.ic_file_music,
         "nef" to R.drawable.ic_file_nef,
@@ -117,19 +109,16 @@ object FileFormatIcons {
         "otp" to R.drawable.ic_file_otp,
         "ots" to R.drawable.ic_file_ots,
         "ott" to R.drawable.ic_file_ott,
-        "package" to R.drawable.ic_file_package,
         "pages" to R.drawable.ic_file_pages,
         "pdf" to R.drawable.ic_file_pdf,
         "picture" to R.drawable.ic_file_picture,
-        "pl" to R.drawable.ic_file_pl,
         "ply" to R.drawable.ic_file_ply,
         "pps" to R.drawable.ic_file_pps,
         "pptx" to R.drawable.ic_file_pptx,
         "psd" to R.drawable.ic_file_psd,
-        "pw" to R.drawable.ic_file_pw,
         "py" to R.drawable.ic_file_py,
-        "r1" to R.drawable.ic_file_r1,
         "sh" to R.drawable.ic_file_sh,
+        "six" to R.drawable.ic_file_six,
         "step" to R.drawable.ic_file_step,
         "stl" to R.drawable.ic_file_stl,
         "svg" to R.drawable.ic_file_svg,
@@ -154,6 +143,49 @@ object FileFormatIcons {
         "xls" to R.drawable.ic_file_xls,
         "xmind" to R.drawable.ic_file_xmind,
         "xml" to R.drawable.ic_file_xml,
+        "zip" to R.drawable.ic_file_zip,
+    )
+
+    /** 扩展名别名：素材按格式名命名，扩展名常是缩写。 */
+    private val aliases: Map<String, Int> = mapOf(
+        "md" to R.drawable.ic_file_markdown,
+        "markdown" to R.drawable.ic_file_markdown,
+        "docx" to R.drawable.ic_file_doc,
+        "xls" to R.drawable.ic_file_xls,
+        "xlsx" to R.drawable.ic_file_xls,
+        "et" to R.drawable.ic_file_et,
+        "ppt" to R.drawable.ic_file_pptx,
+        "pptx" to R.drawable.ic_file_pptx,
+        "dps" to R.drawable.ic_file_dps,
+        "wps" to R.drawable.ic_file_wps,
+        "azw3" to R.drawable.ic_file_azw3,
+        "apk" to R.drawable.ic_file_apk,
+        "zip" to R.drawable.ic_file_zip,
+        "gz" to R.drawable.ic_file_gz,
+        "tar" to R.drawable.ic_file_tar,
+        "tgz" to R.drawable.ic_file_tgz,
+        "vcf" to R.drawable.ic_file_contacts,
+        "contacts" to R.drawable.ic_file_contacts,
+        "mid" to R.drawable.ic_file_mid,
+        "htm" to R.drawable.ic_file_html,
+        "jpeg" to R.drawable.ic_file_picture,
+        "jpg" to R.drawable.ic_file_picture,
+        "png" to R.drawable.ic_file_picture,
+        "bmp" to R.drawable.ic_file_picture,
+        "3gp" to R.drawable.ic_file_3gpp,
+        "heic" to R.drawable.ic_file_heif,
+        "heifs" to R.drawable.ic_file_heif,
+        "mpga" to R.drawable.ic_file_mp3,
+        "mp2" to R.drawable.ic_file_mp2,
+        "aiff" to R.drawable.ic_file_aiff,
+        "tiff" to R.drawable.ic_file_tiff,
+        "tif" to R.drawable.ic_file_tif,
+        "log" to R.drawable.ic_file_log,
+        "txt" to R.drawable.ic_file_txt,
+        "bat" to R.drawable.ic_file_bat,
+        "cfg" to R.drawable.ic_file_cfg,
+        "dat" to R.drawable.ic_file_dat,
+        "csv" to R.drawable.ic_file_csv,
     )
 
     /** 按扩展名取图标；未知扩展名回落到 [unknown]。 */
@@ -163,36 +195,11 @@ object FileFormatIcons {
         return table[key] ?: aliases[key] ?: unknown
     }
 
-    /** 扩展名是否有**专属**图标（区别于 [unknown] 兜底）。 */
+    /** 扩展名是否有专属图标（区别于 [unknown] 兜底）。 */
     fun has(extension: String?): Boolean {
         val key = extension?.lowercase()?.removePrefix(".") ?: return false
         return table.containsKey(key) || aliases.containsKey(key)
     }
-
-    /**
-     * 扩展名别名：素材库图标按「格式名」命名（`Markdown.xml`），
-     * 而实际扩展名常是缩写（`.md`）、或同一格式有多个扩展名（`jpeg`/`jpg`）。
-     * 这里把常见别名映射到已有图标，查不到专属图标的扩展名先过这张表。
-     */
-    private val aliases: Map<String, Int> = mapOf(
-        "md" to R.drawable.ic_file_markdown,
-        "markdown" to R.drawable.ic_file_markdown,
-        "htm" to R.drawable.ic_file_html,
-        "jpeg" to R.drawable.ic_file_picture,  // 素材库无 JPG 专属图标，图片类统一 Picture
-        "tif" to R.drawable.ic_file_tiff,
-        "3gp" to R.drawable.ic_file_3gpp,
-        "heic" to R.drawable.ic_file_heif,
-        "heifs" to R.drawable.ic_file_heif,
-        "mka" to R.drawable.ic_file_mka,
-        "mpga" to R.drawable.ic_file_mp3,
-        "mp2" to R.drawable.ic_file_mp2,
-        "log" to R.drawable.ic_file_log,
-        "txt" to R.drawable.ic_file_txt,
-        "bat" to R.drawable.ic_file_bat,
-        "cfg" to R.drawable.ic_file_cfg,
-        "dat" to R.drawable.ic_file_dat,
-        "csv" to R.drawable.ic_file_csv,
-    )
 
     /** 按 MIME 大类取兜底图标。 */
     @DrawableRes
@@ -203,11 +210,11 @@ object FileFormatIcons {
         else -> unknown
     }
 
-    /** 图片占位（缩略图加载失败 / 无缩略图时使用）。 */
+    /** 图片占位（缩略图加载失败 / 无专属图标）。 */
     @DrawableRes
     val picture: Int = R.drawable.ic_file_picture
 
-    /** 视频占位（缩略图抽帧失败时使用）。 */
+    /** 视频占位（抽帧失败）。 */
     @DrawableRes
     val video: Int = R.drawable.ic_file_video
 

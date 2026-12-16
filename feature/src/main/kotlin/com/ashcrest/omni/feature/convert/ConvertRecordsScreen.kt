@@ -47,6 +47,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
+import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
@@ -61,10 +62,11 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassMotion
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import com.ashcrest.omni.core.ui.component.TopLayer
+
 import androidx.compose.foundation.clickable
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
@@ -95,7 +97,7 @@ import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
-import com.ashcrest.omni.core.ui.component.TopLayerHostScope
+
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
@@ -135,7 +137,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * - 内容：`LazyColumn` + 同款卡片 UI（封面位置放格式图标、单行省略标题、
  *   大小/时间那一行、进度条、右侧操作按钮）
  * - **没有 TabRow**（记录只有一种列表，不需要筛选）
- * - 外层包 `TopLayerHostScope`：与下载页同样处理 —— 它是 `NavDisplay`
+
  *   压栈的二级页，在组合树上是 `MainShell` 的兄弟节点，拿不到父宿主，
  *   必须自建一个才能保证浮层（如 Toast 式操作 / 后续的对话框）渲染正确
  */
@@ -271,29 +273,39 @@ private fun ConvertRecordsContent(
                         },
                         label = "recordTopBarAction",
                     ) { inSelection ->
-                        if (inSelection) {
-                            val allSelected = state.tasks.isNotEmpty() &&
-                                state.tasks.all { selectedKeys[it.taskKey] == true }
-                            GlassIconButton(
-                                onClick = {
-                                    if (allSelected) {
-                                        selectedKeys.clear()
-                                    } else {
-                                        state.tasks.forEach { selectedKeys[it.taskKey] = true }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = remember {
-                                        MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                        // 固定尺寸容器：普通态没有按钮（内容为空），
+                        // AnimatedContent 从 0 尺寸跳到按钮尺寸时会被
+                        // 顶栏的固定高度槽裁切 —— 包一层
+                        // `GlassTopAppBarDefaults.ButtonSize` 的 Box，
+                        // 让切换前后尺寸恒定，缩放动画在其中进行。
+                        Box(
+                            modifier = Modifier.size(GlassTopAppBarDefaults.ButtonSize),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (inSelection) {
+                                val allSelected = state.tasks.isNotEmpty() &&
+                                    state.tasks.all { selectedKeys[it.taskKey] == true }
+                                GlassIconButton(
+                                    onClick = {
+                                        if (allSelected) {
+                                            selectedKeys.clear()
+                                        } else {
+                                            state.tasks.forEach { selectedKeys[it.taskKey] = true }
+                                        }
                                     },
-                                    contentDescription = if (allSelected) "取消全选" else "全选",
-                                    tint = if (allSelected) {
-                                        MiuixTheme.colorScheme.primary
-                                    } else {
-                                        MiuixTheme.colorScheme.onSurface
-                                    },
-                                )
+                                ) {
+                                    Icon(
+                                        imageVector = remember {
+                                            MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                                        },
+                                        contentDescription = if (allSelected) "取消全选" else "全选",
+                                        tint = if (allSelected) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -388,51 +400,49 @@ private fun ConvertRecordsContent(
             // `AnimatedVisibility`：底部滑入 + 淡入（folme spring 0.85/0.32），
             // 滑出 + 淡出（folme spring 1/0.26）。
             //
-            // `TopLayer` **常驻挂载**（空内容无副作用）：若用条件卸载，
-            // `selectionMode` 翻 false 的瞬间 TopLayer 就没了，退出动画
+
+
             // 根本来不及播 —— 只能让内层 `AnimatedVisibility` 独自负责进出。
-            TopLayer {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = 32.dp),
-                    contentAlignment = Alignment.BottomCenter,
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 32.dp),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                AnimatedVisibility(
+                    visible = selectionMode && selectedKeys.isNotEmpty(),
+                    enter = slideInVertically(
+                        initialOffsetY = { it },
+                        animationSpec = folmeSpring(damping = 0.85f, response = 0.32f),
+                    ) + fadeIn(
+                        animationSpec = folmeSpring(damping = 1f, response = 0.26f),
+                    ),
+                    exit = slideOutVertically(
+                        targetOffsetY = { it },
+                        animationSpec = folmeSpring(damping = 1f, response = 0.26f),
+                    ) + fadeOut(
+                        animationSpec = folmeSpring(damping = 1f, response = 0.26f),
+                    ),
                 ) {
-                    AnimatedVisibility(
-                        visible = selectionMode && selectedKeys.isNotEmpty(),
-                        enter = slideInVertically(
-                            initialOffsetY = { it },
-                            animationSpec = folmeSpring(damping = 0.85f, response = 0.32f),
-                        ) + fadeIn(
-                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                        ),
-                        exit = slideOutVertically(
-                            targetOffsetY = { it },
-                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                        ) + fadeOut(
-                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                        ),
+                    GlassFloatingToolbar(
+                        backdrop = if (blurEnabled) backdrop else null,
+                        cornerRadius = 20.dp,
                     ) {
-                        GlassFloatingToolbar(
-                            backdrop = if (blurEnabled) backdrop else null,
-                            cornerRadius = 20.dp,
+                        Row(
+                            modifier = Modifier.padding(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ToolbarIcon(
-                                    icon = MiuixIcons.Symbol.Share,
-                                    label = "分享",
-                                    onClick = { shareSelected() },
-                                )
-                                ToolbarIcon(
-                                    icon = MiuixIcons.Symbol.Delete,
-                                    label = "删除",
-                                    onClick = { deleteDialogOpen = true },
-                                )
-                            }
+                            ToolbarIcon(
+                                icon = MiuixIcons.Symbol.Share,
+                                label = "分享",
+                                onClick = { shareSelected() },
+                            )
+                            ToolbarIcon(
+                                icon = MiuixIcons.Symbol.Delete,
+                                label = "删除",
+                                onClick = { deleteDialogOpen = true },
+                            )
                         }
                     }
                 }
