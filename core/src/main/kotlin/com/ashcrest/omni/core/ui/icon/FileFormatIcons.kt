@@ -9,7 +9,7 @@ import com.ashcrest.omni.core.R
  * ## 来源
  *
  * 这些 drawable 由 `tools/convert_axml.py` 从素材库的 AXML（AAPT2 编译产物）
- * 还原而来，共 110 个格式。资源名统一为 `ic_file_<ext>`。
+ * 还原而来，共 119 个格式。资源名统一为 `ic_file_<ext>`。
  *
  * ## 为什么不直接用 Miuix 的 Symbol
  *
@@ -65,6 +65,8 @@ object FileFormatIcons {
         "db" to R.drawable.ic_file_db,
         "dcm" to R.drawable.ic_file_dcm,
         "dff" to R.drawable.ic_file_dff,
+        "doc" to R.drawable.ic_file_doc,
+        "docx" to R.drawable.ic_file_docx,
         "dps" to R.drawable.ic_file_dps,
         "dpt" to R.drawable.ic_file_dpt,
         "drawio" to R.drawable.ic_file_drawio,
@@ -90,6 +92,7 @@ object FileFormatIcons {
         "imy" to R.drawable.ic_file_imy,
         "jar" to R.drawable.ic_file_jar,
         "js" to R.drawable.ic_file_js,
+        "key" to R.drawable.ic_file_key,
         "log" to R.drawable.ic_file_log,
         "m4a" to R.drawable.ic_file_m4a,
         "markdown" to R.drawable.ic_file_markdown,
@@ -97,9 +100,11 @@ object FileFormatIcons {
         "mobi" to R.drawable.ic_file_mobi,
         "mp2" to R.drawable.ic_file_mp2,
         "mp3" to R.drawable.ic_file_mp3,
+        "mp4" to R.drawable.ic_file_mp4,
         "mpga" to R.drawable.ic_file_mpga,
         "music" to R.drawable.ic_file_music,
         "nef" to R.drawable.ic_file_nef,
+        "numbers" to R.drawable.ic_file_numbers,
         "obj" to R.drawable.ic_file_obj,
         "odp" to R.drawable.ic_file_odp,
         "ods" to R.drawable.ic_file_ods,
@@ -113,6 +118,7 @@ object FileFormatIcons {
         "ots" to R.drawable.ic_file_ots,
         "ott" to R.drawable.ic_file_ott,
         "package" to R.drawable.ic_file_package,
+        "pages" to R.drawable.ic_file_pages,
         "pdf" to R.drawable.ic_file_pdf,
         "picture" to R.drawable.ic_file_picture,
         "pl" to R.drawable.ic_file_pl,
@@ -134,6 +140,7 @@ object FileFormatIcons {
         "theme" to R.drawable.ic_file_theme,
         "tif" to R.drawable.ic_file_tif,
         "tiff" to R.drawable.ic_file_tiff,
+        "txt" to R.drawable.ic_file_txt,
         "unknown" to R.drawable.ic_file_unknown,
         "video" to R.drawable.ic_file_video,
         "vsd" to R.drawable.ic_file_vsd,
@@ -144,6 +151,8 @@ object FileFormatIcons {
         "wps" to R.drawable.ic_file_wps,
         "wpt" to R.drawable.ic_file_wpt,
         "wrl" to R.drawable.ic_file_wrl,
+        "xls" to R.drawable.ic_file_xls,
+        "xmind" to R.drawable.ic_file_xmind,
         "xml" to R.drawable.ic_file_xml,
     )
 
