@@ -30,6 +30,7 @@ import com.ashcrest.omni.core.system.picker.VendorGalleryPickContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.viewinterop.AndroidView
@@ -150,16 +151,28 @@ fun ConvertScreen(
 
     // ---- 转换完成提示（系统 Toast）----
     //
-    // 追踪「已完成任务数」的变化：只有**增加**时才提示，
-    // 避免首次进入页面（已有历史记录）就误弹一堆。
-    // `remember` 记录上一次的计数，`LaunchedEffect` 在 tasks 变化时比较。
-    val finishedCount = remember(state.tasks) { state.tasks.count { it.status == "COMPLETED" } }
-    val lastFinishedCount = remember { mutableIntStateOf(finishedCount) }
-    LaunchedEffect(finishedCount) {
-        if (finishedCount > lastFinishedCount.intValue) {
+    // ## 为什么不能比较「完成数量」
+    //
+    // `state.tasks` 首次组合时是空列表（DAO Flow 异步加载），
+    // 随后加载出历史记录 —— 数量从 0 变 N，会被误判成「有任务完成」，
+    // 首次切到本页就弹「转换完成」（用户反馈）。
+    //
+    // 改为**按任务 key 追踪状态**：
+    // - 首次看到某 key → 只记录它的状态，不提示；
+    // - 已见过的 key 从「非完成」变成「完成」→ 说明它是在本页停留期间完成的 → 提示。
+    val seenStatus = remember { mutableStateMapOf<String, String>() }
+    LaunchedEffect(state.tasks) {
+        var newlyCompleted = 0
+        for (task in state.tasks) {
+            val prev = seenStatus[task.taskKey]
+            if (prev != null && prev != "COMPLETED" && task.status == "COMPLETED") {
+                newlyCompleted++
+            }
+            seenStatus[task.taskKey] = task.status
+        }
+        if (newlyCompleted > 0) {
             Toast.makeText(context, "转换完成", Toast.LENGTH_SHORT).show()
         }
-        lastFinishedCount.intValue = finishedCount
     }
 
     // ---- 三个独立的选择入口 ----

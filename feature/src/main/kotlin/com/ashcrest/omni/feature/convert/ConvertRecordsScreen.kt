@@ -315,25 +315,31 @@ private fun ConvertRecordsContent(
         },
     ) { innerPadding ->
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(backdrop),
+            modifier = Modifier.fillMaxSize(),
         ) {
             val listState = rememberLazyListState()
-            LazyColumn(
-                state = listState,
+            // 内容层：layerBackdrop 只挂在**内容**上（与下载页一致）。
+            // 工具栏与弹窗在外层 —— 若它们也在录制树里，玻璃采样会把
+            // 自身录进去、拿不到背后的列表内容，材质就失效了。
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .scrollEndHaptic()
-                    .overScrollVertical(scrollBehavior)
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding(),
-                    bottom = innerPadding.calculateBottomPadding(),
-                    start = innerPadding.calculateStartPadding(layoutDirection) + sidebarStartInset,
-                    end = innerPadding.calculateEndPadding(layoutDirection),
-                ),
+                    .layerBackdrop(backdrop),
             ) {
+                    LazyColumn(
+                        state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scrollEndHaptic()
+                        .overScrollVertical(scrollBehavior)
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = innerPadding.calculateBottomPadding(),
+                        start = innerPadding.calculateStartPadding(layoutDirection) + sidebarStartInset,
+                        end = innerPadding.calculateEndPadding(layoutDirection),
+                    ),
+                ) {
                 if (state.tasks.isEmpty()) {
                     // ## 空状态：刚好撑满一屏，**不额外追加底部留白**
                     //
@@ -386,6 +392,7 @@ private fun ConvertRecordsContent(
                     // 底部留白只在有内容时补（避免把空状态撑出可滚动区）
                     item(key = "bottom") { PageBottomSpacer() }
                 }
+            }
             }
             // ---- 多选浮动工具栏：左「分享」、右「删除」（用户要求）----
             //
