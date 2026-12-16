@@ -476,7 +476,6 @@ private fun ConvertRecordCard(
             // 视频再叠一个播放角标（`Start`，wght 250），
             // 与转换页源文件缩略图保持同一套视觉语言。
             startAction = {
-                val targetKind = TargetFormat.fromKey(task.targetFormat)?.kind ?: FormatKind.UNKNOWN
                 val sourceKind = remember(task.sourceUri, task.sourceMime) {
                     sourceKindOf(task.sourceMime, task.sourceName)
                 }
@@ -484,15 +483,24 @@ private fun ConvertRecordCard(
                 val sourceExt = remember(task.sourceName) {
                     task.sourceName.substringAfterLast('.', "").lowercase()
                 }
-                // 缩略图加载失败时回落到的格式图标：
-                // 图片 → Picture、视频 → Video、其它 → 按扩展名查表
-                val fallbackIcon = remember(sourceExt, sourceKind, targetKind) {
+                // 格式图标选择：**源扩展名的专属图标优先**（用户要求 ——
+                // `.pdf` 用素材库 `PDF.xml` 而不是大类图片图标）。
+                //
+                // 素材库图标是**完整彩色设计**：自带圆角方块底 + 格式字样，
+                // 所以这里绝不能加 `tint`（会把字样染成纯白轮廓），
+                // 也不要自己再铺一层彩色背景 —— 直接原样铺满 52dp 即可。
+                //
+                // 退级顺序：
+                // 1. 源扩展名有专属图标（119 格式表）
+                // 2. 没有专属图标 → 按源大类给 picture / video / music
+                // 3. 都没有 → unknown
+                val fallbackIcon = remember(sourceExt, sourceKind) {
                     when {
+                        FileFormatIcons.has(sourceExt) -> FileFormatIcons.forExtension(sourceExt)
                         sourceKind == FormatKind.IMAGE -> FileFormatIcons.picture
                         sourceKind == FormatKind.VIDEO -> FileFormatIcons.video
-                        else -> FileFormatIcons.forExtension(
-                            sourceExt.ifBlank { task.targetFormat },
-                        )
+                        sourceKind == FormatKind.AUDIO -> FileFormatIcons.music
+                        else -> FileFormatIcons.unknown
                     }
                 }
 
@@ -501,15 +509,7 @@ private fun ConvertRecordCard(
                 Box(
                     modifier = Modifier
                         .size(52.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            when (targetKind) {
-                                FormatKind.VIDEO -> RecordVideoColor
-                                FormatKind.AUDIO -> RecordAudioColor
-                                FormatKind.IMAGE -> RecordImageColor
-                                else -> RecordDocColor
-                            },
-                        ),
+                        .clip(RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (hasPreview && !previewFailed) {
@@ -545,16 +545,17 @@ private fun ConvertRecordCard(
                             }
                         }
                     } else {
-                        // 无缩略图 / 加载失败 / 非媒体文件：显示按格式区分的图标。
+                        // 无缩略图 / 加载失败 / 非媒体文件：显示素材库原始彩色图标。
                         //
-                        // 用 `painterResource` 而非 `ImageVector`：这些是从素材库
-                        // 还原的 vector drawable，直接交给 Compose 绘制即可，
-                        // 不需要转成 ImageVector（省一次解析）。
+                        // `tint = Unspecified` 是关键：`Icon` 的默认 tint 是
+                        // `LocalContentColor`（黑色），会把素材库的彩色设计
+                        // （灰底 + 白纸 + 格式字样）整个染成黑色实心。
+                        // Unspecified = 原样绘制 vector 自带的 fillColor。
                         Icon(
                             painter = painterResource(fallbackIcon),
                             contentDescription = task.sourceName,
-                            tint = Color.White,
-                            modifier = Modifier.size(26.dp),
+                            tint = Color.Unspecified,
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }

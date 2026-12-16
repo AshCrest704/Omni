@@ -670,13 +670,18 @@ private fun SourceThumbnail(
     // 加载失败标记：key 绑定 uri，换文件时自动重置
     var previewFailed by remember(source.uri) { mutableStateOf(false) }
 
-    // 回退图标：图片→Picture、视频→Video、其它按扩展名
+    // 回退图标：**源扩展名专属图标优先**（`.pdf` → 素材库 `PDF.xml`），
+    // 没有专属图标才按大类退 picture / video / music / unknown。
+    //
+    // 素材库图标是完整彩色设计（自带方块底 + 格式字样），
+    // 显示时不能加 tint，否则字样被染成纯白轮廓、标识全丢。
     val fallbackIcon = remember(source.uri, source.kind, source.extension) {
-        when (source.kind) {
-            FormatKind.IMAGE -> FileFormatIcons.picture
-            FormatKind.VIDEO -> FileFormatIcons.video
-            FormatKind.AUDIO -> FileFormatIcons.music
-            else -> FileFormatIcons.forExtension(source.extension)
+        when {
+            FileFormatIcons.has(source.extension) -> FileFormatIcons.forExtension(source.extension)
+            source.kind == FormatKind.IMAGE -> FileFormatIcons.picture
+            source.kind == FormatKind.VIDEO -> FileFormatIcons.video
+            source.kind == FormatKind.AUDIO -> FileFormatIcons.music
+            else -> FileFormatIcons.unknown
         }
     }
 
@@ -736,13 +741,15 @@ private fun SourceThumbnail(
                 }
             }
 
-            // ---- 回退：格式图标 ----
+            // ---- 回退：素材库原始彩色图标 ----
+            // `tint = Unspecified`：默认 tint 会把彩色图标染成黑色实心，
+            // 只有 Unspecified 才保留 vector 自带的 fillColor。
             else -> {
                 Icon(
                     painter = painterResource(fallbackIcon),
                     contentDescription = source.kind.safeLabel,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.size(30.dp),
+                    tint = Color.Unspecified,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

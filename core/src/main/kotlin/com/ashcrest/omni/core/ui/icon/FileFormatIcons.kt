@@ -160,8 +160,39 @@ object FileFormatIcons {
     @DrawableRes
     fun forExtension(extension: String?): Int {
         val key = extension?.lowercase()?.removePrefix(".")
-        return table[key] ?: unknown
+        return table[key] ?: aliases[key] ?: unknown
     }
+
+    /** 扩展名是否有**专属**图标（区别于 [unknown] 兜底）。 */
+    fun has(extension: String?): Boolean {
+        val key = extension?.lowercase()?.removePrefix(".") ?: return false
+        return table.containsKey(key) || aliases.containsKey(key)
+    }
+
+    /**
+     * 扩展名别名：素材库图标按「格式名」命名（`Markdown.xml`），
+     * 而实际扩展名常是缩写（`.md`）、或同一格式有多个扩展名（`jpeg`/`jpg`）。
+     * 这里把常见别名映射到已有图标，查不到专属图标的扩展名先过这张表。
+     */
+    private val aliases: Map<String, Int> = mapOf(
+        "md" to R.drawable.ic_file_markdown,
+        "markdown" to R.drawable.ic_file_markdown,
+        "htm" to R.drawable.ic_file_html,
+        "jpeg" to R.drawable.ic_file_picture,  // 素材库无 JPG 专属图标，图片类统一 Picture
+        "tif" to R.drawable.ic_file_tiff,
+        "3gp" to R.drawable.ic_file_3gpp,
+        "heic" to R.drawable.ic_file_heif,
+        "heifs" to R.drawable.ic_file_heif,
+        "mka" to R.drawable.ic_file_mka,
+        "mpga" to R.drawable.ic_file_mp3,
+        "mp2" to R.drawable.ic_file_mp2,
+        "log" to R.drawable.ic_file_log,
+        "txt" to R.drawable.ic_file_txt,
+        "bat" to R.drawable.ic_file_bat,
+        "cfg" to R.drawable.ic_file_cfg,
+        "dat" to R.drawable.ic_file_dat,
+        "csv" to R.drawable.ic_file_csv,
+    )
 
     /** 按 MIME 大类取兜底图标。 */
     @DrawableRes
