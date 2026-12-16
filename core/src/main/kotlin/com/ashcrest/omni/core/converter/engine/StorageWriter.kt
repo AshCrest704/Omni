@@ -130,6 +130,54 @@ object StorageWriter {
         }
     }
 
+    /**
+     * 写一个纯文本文件（.txt / .md / .html）。
+     *
+     * 与 [writeFile] 分开是因为**不需要临时文件**：
+     * 文本已经在内存里，直接写流即可。
+     */
+    fun writeText(
+        context: Context,
+        treeUri: String,
+        displayName: String,
+        mimeType: String,
+        text: String,
+    ): Uri {
+        val safeName = MediaNames.truncateByUtf8Bytes(displayName, 200)
+        val bytes = text.toByteArray(Charsets.UTF_8)
+
+        if (treeUri.isNotBlank()) {
+            val written = runCatching {
+                val tree = android.net.Uri.parse(treeUri)
+                val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, tree)
+                    ?: return@runCatching null
+                val file = doc.createFile(mimeType, safeName) ?: return@runCatching null
+                context.contentResolver.openOutputStream(file.uri)?.use { it.write(bytes) }
+                file.uri
+            }.getOrNull()
+            if (written != null) return written
+            Timber.w("自定义目录写入失败，回落到系统默认目录")
+        }
+
+        return insertIntoDownloads(context, safeName, mimeType) { out -> out.write(bytes) }
+    }
+
+    /**
+     * 写一个 PDF 文件。
+     *
+     * `PdfDocument.writeTo` 需要一个 `OutputStream`，
+     * 所以这里把「拿到输出流」这件事交给调用方回调，避免先落临时文件再搬。
+     */
+    fun writePdf(
+        context: Context,
+        treeUri: String,
+        displayName: String,
+        write: (java.io.OutputStream) -> Unit,
+    ): Uri {
+        val safeName = MediaNames.truncateByUtf8Bytes(displayName, 200)
+        return insertIntoDownloads(context, safeName, "application/pdf", write)
+    }
+
     // ------------------------------------------------------------------ MediaStore
 
     /**

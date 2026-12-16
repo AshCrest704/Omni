@@ -34,6 +34,10 @@ import com.ashcrest.omni.core.converter.FormatKind
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.shape.CircleShape
+import top.yukonga.miuix.kmp.icon.symbol.Start
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -305,36 +309,88 @@ private fun ConvertRecordCard(
         cornerRadius = 0.dp,
     ) {
         BasicComponent(
-            // 左：类型彩色方块 + 图标（复刻下载页的封面槽位）
+            // 左：源文件缩略图（图片/视频）或类型彩色图标（其它）
             //
-            // 图 1 的观感是「紫色视频块 / 红色音频块」，靠**类型色 + 类型图标**
-            // 让用户一眼分辨产物是什么。这里按 `TargetFormat.kind` 取色与图标。
+            // ## 为什么优先显示源文件预览
+            //
+            // 用户看记录时最先想确认的是「这是我转的那个文件」——
+            // 图片/视频的封面比一个抽象的「PNG」字样有用得多。
+            // 只有拿不到画面（音频 / 未知 / 解码失败）时才退化成类型图标。
+            //
+            // `AsyncImage` 直接吃 `content://` uri：
+            // - 图片 → 原图（`ContentScale.Crop` 填满 52dp 方块）
+            // - 视频 → 由 `coil-video` 的 `VideoFrameDecoder` 抽一帧
+            //
+            // 视频再叠一个播放角标（`Start`，wght 250），
+            // 与转换页源文件缩略图保持同一套视觉语言。
             startAction = {
-                val kind = TargetFormat.fromKey(task.targetFormat)?.kind ?: FormatKind.UNKNOWN
-                val (tint, icon) = when (kind) {
-                    FormatKind.VIDEO -> RecordVideoColor to MiuixIcons.Symbol.Video
-                    FormatKind.AUDIO -> RecordAudioColor to MiuixIcons.Symbol.Audio
-                    FormatKind.IMAGE -> RecordImageColor to MiuixIcons.Symbol.Image
-                    else -> RecordDocColor to MiuixIcons.Symbol.File
+                val targetKind = TargetFormat.fromKey(task.targetFormat)?.kind ?: FormatKind.UNKNOWN
+                val sourceKind = remember(task.sourceUri, task.sourceMime) {
+                    sourceKindOf(task.sourceMime, task.sourceName)
                 }
+                val hasPreview = sourceKind == FormatKind.IMAGE || sourceKind == FormatKind.VIDEO
+
                 Box(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(tint),
+                        .background(
+                            when (targetKind) {
+                                FormatKind.VIDEO -> RecordVideoColor
+                                FormatKind.AUDIO -> RecordAudioColor
+                                FormatKind.IMAGE -> RecordImageColor
+                                else -> RecordDocColor
+                            },
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = remember(icon) {
-                            icon.toImageVector(
-                                weight = SymbolWeights.Light,
-                                defaultSize = 26.dp,
-                            )
-                        },
-                        contentDescription = kind.label,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp),
-                    )
+                    if (hasPreview) {
+                        AsyncImage(
+                            model = task.sourceUri,
+                            contentDescription = task.sourceName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (sourceKind == FormatKind.VIDEO) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.Start.toImageVector(
+                                            weight = SymbolWeights.Light,
+                                            defaultSize = 12.dp,
+                                        )
+                                    },
+                                    contentDescription = "播放",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        val icon = when (targetKind) {
+                            FormatKind.VIDEO -> MiuixIcons.Symbol.Video
+                            FormatKind.AUDIO -> MiuixIcons.Symbol.Audio
+                            FormatKind.IMAGE -> MiuixIcons.Symbol.Image
+                            else -> MiuixIcons.Symbol.File
+                        }
+                        Icon(
+                            imageVector = remember(icon) {
+                                icon.toImageVector(
+                                    weight = SymbolWeights.Light,
+                                    defaultSize = 26.dp,
+                                )
+                            },
+                            contentDescription = targetKind.label,
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
                 }
             },
             // 右：与下载页同款的胶囊按钮
@@ -434,3 +490,17 @@ private val RecordDocColor = Color(0xFF6B7280)
 
 /** 记录组首/尾行的圆角（与 `CardDefaults.CornerRadius` 一致）。 */
 private val RecordCornerRadius = 16.dp
+
+/**
+ * 从 MIME + 扩展名推断源文件的媒体大类。
+ *
+ * 记录卡片只有 `sourceMime` / `sourceName` 两个字段（`ConvertTaskEntity` 没存 kind），
+ * 所以这里现场推断一次。规则与 `FormatKind.fromMime` / `fromExtension` 一致：
+ * **MIME 优先，扩展名兜底** —— SAF 常返回 `application/octet-stream`，
+ * 只靠 MIME 会把视频判成未知、导致缩略图不显示。
+ */
+private fun sourceKindOf(mime: String?, name: String): FormatKind {
+    val byMime = FormatKind.fromMime(mime)
+    if (byMime != FormatKind.UNKNOWN) return byMime
+    return FormatKind.fromExtension(name.substringAfterLast('.', ""))
+}

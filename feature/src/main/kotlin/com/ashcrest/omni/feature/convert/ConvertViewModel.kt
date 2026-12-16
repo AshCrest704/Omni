@@ -148,28 +148,62 @@ class ConvertViewModel @Inject constructor(
      * 3. 视频源额外允许「提取音轨」——视频 → 音频目标（mp4 → mp3 等）
      * 4. 排除「源扩展名 == 目标扩展名」的自我转换（jpg → jpg 无意义）
      *
-     * ## 文档源（DOCUMENT）为什么**不**给转换目标
+     * ## 文档源（DOCUMENT）现在**支持**转换
      *
-     * 引擎是 FFmpeg，它只处理**媒体**格式。把 docx/xlsx/txt 转成 PDF
-     * 需要排版引擎（LibreOffice / iText 之类），FFmpeg 做不到。
+     * 之前这里返回空列表，理由是「引擎是 FFmpeg，只处理媒体格式」。
+     * 现在补了 `Engine.DOC`（`DocConverter`），用 Android 自带的
+     * `PdfDocument` / `PdfRenderer` 做排版与渲染，能力如下：
      *
-     * 之前这里放行过 `IMAGE_TO_PDF`，那只是「让选项出现」——
-     * 用户点下去必然失败。**能给的是能真做到的，做不到的就不给**，
-     * 所以文档源返回空列表，由 UI 给出「文档格式暂不支持转换」的说明。
+     * | 源 | 可选目标 |
+     * |---|---|
+     * | pdf | PDF 源可转 → PNG / JPG（逐页渲染）、纯文本 |
+     * | txt / md / html | → PDF（`StaticLayout` 排版）、Markdown、HTML |
+     * | doc / docx / xls / ppt 等 | 仅提示不支持（需 LibreOffice 级排版引擎）|
      *
-     * 图片 → PDF 仍然支持（`IMAGE_TO_PDF` 对 IMAGE 源有效，那是真的能转）。
+     * 最后一条是刻意保留的边界：Office 二进制格式解析不是本项目的职责，
+     * 硬做只会得到一堆乱码。UI 会把它们归到「文档格式暂不支持转换」。
      *
      * 于是：mp4 → MP4/MKV/MOV/WebM/TS/GIF/动态WebP + MP3/M4A/AAC/FLAC/WAV/OGG/OPUS；
-     * jpg → JPG/PNG/WebP/PDF；mp3 → MP3/M4A/AAC/FLAC/WAV/OGG/OPUS；pdf/docx → 无。
+     * jpg → JPG/PNG/WebP/PDF；mp3 → MP3/M4A/AAC/FLAC/WAV/OGG/OPUS；
+     * pdf → PNG/JPG/TXT；txt/md/html → PDF/MD/HTML。
      */
     fun targetsFor(source: SourceFile): List<TargetFormat> {
         val sourceKind = source.kind
-        // 文档源没有可用的转换目标（见上方说明）
-        if (sourceKind == FormatKind.UNKNOWN || sourceKind == FormatKind.DOCUMENT) {
-            return emptyList()
-        }
+        if (sourceKind == FormatKind.UNKNOWN) return emptyList()
 
         val sourceExt = source.extension
+
+        // ---- 文档源：按扩展名决定可用的文档目标 ----
+        if (sourceKind == FormatKind.DOCUMENT) {
+            val isPdf = sourceExt == "pdf"
+            // Office 二进制格式（doc/docx/xls/xlsx/ppt/pptx）需要真正的排版引擎，
+            // framework API 做不到 —— 明确不给目标，避免「点了必然失败」。
+            val officeExts = setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf", "epub")
+            if (sourceExt in officeExts) return emptyList()
+
+            val candidates = if (isPdf) {
+                // PDF 源：只能转图片 / 文本（PDF→PDF 无意义）
+                listOf(
+                    TargetFormat.DOC_TO_PNG,
+                    TargetFormat.DOC_TO_JPG,
+                    TargetFormat.DOC_TO_TXT,
+                )
+            } else {
+                // 纯文本类源：→ PDF / Markdown / HTML
+                listOf(
+                    TargetFormat.DOC_TO_PDF,
+                    TargetFormat.DOC_TO_MD,
+                    TargetFormat.DOC_TO_HTML,
+                )
+            }
+            return candidates
+                .filter { convertManager.canConvert(sourceKind, it) }
+                // 排除自我转换：md → md、html → html
+                .filter { it.extension != sourceExt }
+                .distinctBy { it.key }
+        }
+
+        // ---- 媒体源：原有逻辑 ----
         return convertManager.availableTargets(sourceKind)
             .filter { target ->
                 // 大类匹配；视频源额外放行音频目标（提取音轨）

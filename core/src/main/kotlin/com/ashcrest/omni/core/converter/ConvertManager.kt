@@ -6,6 +6,7 @@ import com.ashcrest.omni.core.database.ConvertTaskDao
 import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.converter.engine.AudioTranscoder
+import com.ashcrest.omni.core.converter.engine.DocConverter
 import com.ashcrest.omni.core.converter.engine.FfmpegConverter
 import com.ashcrest.omni.core.converter.engine.FfmpegRunner
 import com.ashcrest.omni.core.converter.engine.ImageConverter
@@ -53,6 +54,7 @@ class ConvertManager @Inject constructor(
     private val audioTranscoder: AudioTranscoder,
     private val ffmpegConverter: FfmpegConverter,
     private val ffmpegRunner: FfmpegRunner,
+    private val docConverter: DocConverter,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
@@ -69,6 +71,7 @@ class ConvertManager @Inject constructor(
             Engine.MUXER -> muxerConverter.supports(sourceKind, target)
             Engine.MEDIACODEC -> audioTranscoder.supports(sourceKind, target)
             Engine.FFMPEG -> ffmpegConverter.supports(sourceKind, target)
+            Engine.DOC -> docConverter.supports(sourceKind, target)
         }
 
     /** 列出某源类型的全部可用目标 */
@@ -122,6 +125,7 @@ class ConvertManager @Inject constructor(
                     Engine.MUXER -> muxerConverter
                     Engine.MEDIACODEC -> audioTranscoder
                     Engine.FFMPEG -> ffmpegConverter
+                    Engine.DOC -> docConverter
                 }
 
                 val result = converter.convert(request) { progress ->

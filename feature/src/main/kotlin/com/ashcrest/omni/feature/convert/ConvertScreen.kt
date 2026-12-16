@@ -449,7 +449,7 @@ private fun SourceCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "支持视频、音频、图片",
+                    text = "支持视频、音频、图片，以及 PDF / 文本 / Markdown",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -621,6 +621,11 @@ private fun CapabilityCard() {
         BasicComponent(
             title = "图片处理",
             summary = "JPG / PNG / WebP 互转，支持缩放与透明通道处理",
+        )
+        BasicComponent(
+            title = "文档转换",
+            summary = "PDF 转 PNG / JPG / 纯文本；文本、Markdown、HTML 互转并可导出 PDF。" +
+                "Office 格式（docx / xlsx / pptx）需要排版引擎，暂不支持。",
         )
         BasicComponent(
             title = "引擎",

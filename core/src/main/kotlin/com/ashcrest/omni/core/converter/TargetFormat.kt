@@ -69,8 +69,29 @@ enum class TargetFormat(
     PNG("png", "PNG 图片", "png", "image/png", FormatKind.IMAGE, Engine.IMAGE),
     WEBP("webp", "WebP 图片", "webp", "image/webp", FormatKind.IMAGE, Engine.IMAGE),
 
-    /** 图片转视频时用（静态图 → 短视频），少见但有用 */
-    IMAGE_TO_PDF("pdf", "PDF 文档", "pdf", "application/pdf", FormatKind.IMAGE, Engine.FFMPEG),
+    /** 图片转 PDF：用 `PdfDocument` 把位图画进 A4/原比例页面 */
+    IMAGE_TO_PDF("pdf", "PDF 文档", "pdf", "application/pdf", FormatKind.IMAGE, Engine.DOC),
+
+    // ---- 文档 ----
+    //
+    // 文档转换走 `Engine.DOC`（Android 自带 `PdfDocument` / `PdfRenderer`），
+    // 不依赖 FFmpeg：那套只懂媒体，排版需要专门的 PDF API。
+
+    /** 纯文本 / Markdown / HTML → PDF：`StaticLayout` 排版后逐页写入 */
+    DOC_TO_PDF("doc_pdf", "PDF 文档", "pdf", "application/pdf", FormatKind.DOCUMENT, Engine.DOC),
+
+    /** PDF → 纯文本：`PdfRenderer` 渲染每页后用文字层提取 */
+    DOC_TO_TXT("doc_txt", "纯文本", "txt", "text/plain", FormatKind.DOCUMENT, Engine.DOC),
+
+    /** PDF → PNG 图片：`PdfRenderer` 逐页渲染 */
+    DOC_TO_PNG("doc_png", "PNG 图片", "png", "image/png", FormatKind.DOCUMENT, Engine.DOC),
+
+    /** PDF → JPG 图片：同上，JPEG 编码 */
+    DOC_TO_JPG("doc_jpg", "JPG 图片", "jpg", "image/jpeg", FormatKind.DOCUMENT, Engine.DOC),
+
+    /** Markdown ↔ HTML ↔ 纯文本互转：纯文本层面，无需 PDF */
+    DOC_TO_MD("doc_md", "Markdown", "md", "text/markdown", FormatKind.DOCUMENT, Engine.DOC),
+    DOC_TO_HTML("doc_html", "HTML", "html", "text/html", FormatKind.DOCUMENT, Engine.DOC),
     ;
 
     companion object {
@@ -140,6 +161,15 @@ enum class Engine(val label: String) {
 
     /** FFmpeg：全格式转码，能力最全 */
     FFMPEG("FFmpeg 转码"),
+
+    /**
+     * 文档转换：Android 自带 `PdfDocument` / `PdfRenderer`。
+     *
+     * 与 `FFMPEG` 分开是因为它**完全不碰媒体**：
+     * 文本排版走 `StaticLayout`，PDF 渲染走 `PdfRenderer`，
+     * 两者都是 framework API，不需要 ffmpeg-kit。
+     */
+    DOC("文档处理"),
 }
 
 /**
