@@ -34,8 +34,6 @@ import com.ashcrest.omni.core.converter.FormatKind
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import coil3.compose.AsyncImage
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.CircleShape
 import top.yukonga.miuix.kmp.icon.symbol.Start
 import androidx.compose.ui.res.painterResource
@@ -64,11 +62,17 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.symbol.Delete
-import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import com.ashcrest.omni.core.ui.component.TopLayer
 import androidx.compose.foundation.clickable
+import android.content.Intent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -171,6 +175,42 @@ private fun ConvertRecordsContent(
         selectedKeys.clear()
     }
 
+    // ---- 系统分享选中的**结果文件**（用户要求）----
+    //
+    // `outputUri` 是 MediaStore 的 `content://` uri，加
+    // `FLAG_GRANT_READ_URI_PERMISSION` 后系统相册 / 文件管理器 /
+    // 微信等接收方都能直接读取，无需 FileProvider。
+    //
+    // 单选走 `ACTION_SEND`（接收方按单文件处理），
+    // 多选走 `ACTION_SEND_MULTIPLE`（如相册批量导入）。
+    // MIME 取第一条记录目标格式的 mime；多条时用 `*/*` 由接收方自行判断。
+    fun shareSelected() {
+        val tasks = state.tasks
+        val selected = selectedKeys.keys
+            .mapNotNull { key -> tasks.firstOrNull { it.taskKey == key } }
+            .filter { it.outputUri.isNotBlank() }
+        if (selected.isEmpty()) return
+
+        val uris = selected.map { android.net.Uri.parse(it.outputUri) }
+        val intent = if (uris.size == 1) {
+            Intent(Intent.ACTION_SEND).apply {
+                type = TargetFormat.fromKey(selected[0].targetFormat)?.mimeType ?: "*/*"
+                putExtra(Intent.EXTRA_STREAM, uris[0])
+            }
+        } else {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "*/*"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+            }
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "分享转换结果"))
+        }.onFailure {
+            Toast.makeText(context, "没有可用的分享应用", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // 浮层期间禁用横滑返回（与下载页同一套机制）
     ModalOverlayHost(active = selectionMode || deleteDialogOpen)
 
@@ -210,6 +250,47 @@ private fun ConvertRecordsContent(
                             contentDescription = "返回",
                             tint = MiuixTheme.colorScheme.onSurface,
                         )
+                    }
+                },
+                // 右上角：多选态显示「全选」，进场/退场动画与下载页同一套
+                // （`AnimatedContent` + `GlassMotion` 的淡入淡出 + 轻微缩放）。
+                // 全选后图标转主色（蓝）作为状态反馈；再点一次取消全选。
+                actions = {
+                    AnimatedContent(
+                        targetState = selectionMode,
+                        transitionSpec = {
+                            (fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                                scaleIn(initialScale = 0.85f)) togetherWith
+                                (fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                    scaleOut(targetScale = 0.85f))
+                        },
+                        label = "recordTopBarAction",
+                    ) { inSelection ->
+                        if (inSelection) {
+                            val allSelected = state.tasks.isNotEmpty() &&
+                                state.tasks.all { selectedKeys[it.taskKey] == true }
+                            GlassIconButton(
+                                onClick = {
+                                    if (allSelected) {
+                                        selectedKeys.clear()
+                                    } else {
+                                        state.tasks.forEach { selectedKeys[it.taskKey] = true }
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                                    },
+                                    contentDescription = if (allSelected) "取消全选" else "全选",
+                                    tint = if (allSelected) {
+                                        MiuixTheme.colorScheme.primary
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurface
+                                    },
+                                )
+                            }
+                        }
                     }
                 },
             )
@@ -288,10 +369,13 @@ private fun ConvertRecordsContent(
                     item(key = "bottom") { PageBottomSpacer() }
                 }
             }
-            // ---- 多选浮动工具栏 ----
+            // ---- 多选浮动工具栏：左「分享」、右「删除」（用户要求）----
             //
-            // 用 `TopLayer` 提交到宿主，避免被 `Scaffold` 的 `bottomBar` 覆盖。
-            // 工具栏位置由 `floatingToolbarPosition`/Box 对齐控制，底部居中。
+            // - 分享：系统分享（`ACTION_SEND` / `ACTION_SEND_MULTIPLE`），
+            //   分享的是**结果文件**（`outputUri`，MediaStore 的 content uri，
+            //   系统相册 / 文件管理器 / 微信等都能直接读取）。
+            // - 删除：弹出确认弹窗（结构对齐下载页删除弹窗）。
+            // - 不再有「取消」—— 退出多选靠返回手势 / 再点已选项清空。
             if (selectionMode && selectedKeys.isNotEmpty()) {
                 TopLayer {
                     Box(
@@ -310,14 +394,14 @@ private fun ConvertRecordsContent(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 ToolbarIcon(
+                                    icon = MiuixIcons.Symbol.Share,
+                                    label = "分享",
+                                    onClick = { shareSelected() },
+                                )
+                                ToolbarIcon(
                                     icon = MiuixIcons.Symbol.Delete,
                                     label = "删除",
                                     onClick = { deleteDialogOpen = true },
-                                )
-                                ToolbarIcon(
-                                    icon = MiuixIcons.Symbol.Close1,
-                                    label = "取消",
-                                    onClick = { exitSelection() },
                                 )
                             }
                         }
@@ -325,12 +409,12 @@ private fun ConvertRecordsContent(
                 }
             }
 
-            // ---- 批量删除确认弹窗 ----
+            // ---- 批量删除确认弹窗（结构对齐下载页删除弹窗）----
             GlassDialog(
                 show = deleteDialogOpen,
                 onDismissRequest = { deleteDialogOpen = false },
                 backdrop = if (blurEnabled) backdrop else null,
-                title = "删除记录",
+                title = "删除",
                 content = {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -437,6 +521,31 @@ private fun ConvertRecordCard(
 ) {
     val status = DownloadStatus.fromName(task.status)
 
+    // ---- 产物信息：记录代表的是**转换结果**，不是源文件（用户要求）----
+    //
+    // | 项 | 取值 | 例：`云岭翼巡.png` → `doc_pdf` |
+    // |---|---|---|
+    // | 结果文件名 | 源名去扩展名 + 目标扩展名 | `云岭翼巡.pdf` |
+    // | 左侧图标 | 目标格式专属图标 | `PDF.xml`（红色 P 字样） |
+    //
+    // 图标退级：目标扩展名查不到专属图标时按目标大类退
+    // （png / jpg 都没有专属 → IMAGE → Picture），最后 unknown。
+    val target = remember(task.targetFormat) { TargetFormat.fromKey(task.targetFormat) }
+    val targetExt = remember(target) {
+        target?.extension?.lowercase() ?: task.targetFormat.lowercase()
+    }
+    val resultName = remember(task.sourceName, targetExt) {
+        val base = task.sourceName.substringBeforeLast('.').ifBlank { task.sourceName }
+        "$base.$targetExt"
+    }
+    val resultIcon = remember(targetExt, target) {
+        when {
+            FileFormatIcons.has(targetExt) -> FileFormatIcons.forExtension(targetExt)
+            target != null -> FileFormatIcons.forKind(target.kind.name)
+            else -> FileFormatIcons.unknown
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -461,125 +570,45 @@ private fun ConvertRecordCard(
         onLongPress = onLongPress,
     ) {
         BasicComponent(
-            // 左：源文件缩略图（图片/视频）或类型彩色图标（其它）
-            //
-            // ## 为什么优先显示源文件预览
-            //
-            // 用户看记录时最先想确认的是「这是我转的那个文件」——
-            // 图片/视频的封面比一个抽象的「PNG」字样有用得多。
-            // 只有拿不到画面（音频 / 未知 / 解码失败）时才退化成类型图标。
-            //
-            // `AsyncImage` 直接吃 `content://` uri：
-            // - 图片 → 原图（`ContentScale.Crop` 填满 52dp 方块）
-            // - 视频 → 由 `coil-video` 的 `VideoFrameDecoder` 抽一帧
-            //
-            // 视频再叠一个播放角标（`Start`，wght 250），
-            // 与转换页源文件缩略图保持同一套视觉语言。
             startAction = {
-                val sourceKind = remember(task.sourceUri, task.sourceMime) {
-                    sourceKindOf(task.sourceMime, task.sourceName)
-                }
-                val hasPreview = sourceKind == FormatKind.IMAGE || sourceKind == FormatKind.VIDEO
-                val sourceExt = remember(task.sourceName) {
-                    task.sourceName.substringAfterLast('.', "").lowercase()
-                }
-                // 格式图标选择：**源扩展名的专属图标优先**（用户要求 ——
-                // `.pdf` 用素材库 `PDF.xml` 而不是大类图片图标）。
+                // 记录 = 产物：左侧一律显示**目标格式**的专属图标
+                // （用户要求，参考图 1 文件管理器的样式）。
                 //
-                // 素材库图标是**完整彩色设计**：自带圆角方块底 + 格式字样，
-                // 所以这里绝不能加 `tint`（会把字样染成纯白轮廓），
-                // 也不要自己再铺一层彩色背景 —— 直接原样铺满 52dp 即可。
-                //
-                // 退级顺序：
-                // 1. 源扩展名有专属图标（119 格式表）
-                // 2. 没有专属图标 → 按源大类给 picture / video / music
-                // 3. 都没有 → unknown
-                val fallbackIcon = remember(sourceExt, sourceKind) {
-                    when {
-                        FileFormatIcons.has(sourceExt) -> FileFormatIcons.forExtension(sourceExt)
-                        sourceKind == FormatKind.IMAGE -> FileFormatIcons.picture
-                        sourceKind == FormatKind.VIDEO -> FileFormatIcons.video
-                        sourceKind == FormatKind.AUDIO -> FileFormatIcons.music
-                        else -> FileFormatIcons.unknown
-                    }
-                }
-
-                var previewFailed by remember(task.taskKey) { mutableStateOf(false) }
-
+                // 素材库图标是完整彩色设计（彩色方块底 + 格式字样）：
+                // - 绝不能加 tint（染成白色/黑色轮廓会丢掉全部标识；
+                //   `Icon` 默认 tint 是 `LocalContentColor`，必须显式 Unspecified）
+                // - 不要再铺彩色背景 —— 图标自身就是 52dp 完整设计
                 Box(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (hasPreview && !previewFailed) {
-                        // 图片/视频：优先显示源文件缩略图。
-                        // `onError` 把 `previewFailed` 置真 → 下一帧回落到格式图标，
-                        // 不会停在空白方块上。
-                        AsyncImage(
-                            model = task.sourceUri,
-                            contentDescription = task.sourceName,
-                            contentScale = ContentScale.Crop,
-                            onError = { previewFailed = true },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        if (sourceKind == FormatKind.VIDEO) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = remember {
-                                        MiuixIcons.Symbol.Start.toImageVector(
-                                            weight = SymbolWeights.Light,
-                                            defaultSize = 12.dp,
-                                        )
-                                    },
-                                    contentDescription = "播放",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                            }
-                        }
-                    } else {
-                        // 无缩略图 / 加载失败 / 非媒体文件：显示素材库原始彩色图标。
-                        //
-                        // `tint = Unspecified` 是关键：`Icon` 的默认 tint 是
-                        // `LocalContentColor`（黑色），会把素材库的彩色设计
-                        // （灰底 + 白纸 + 格式字样）整个染成黑色实心。
-                        // Unspecified = 原样绘制 vector 自带的 fillColor。
-                        Icon(
-                            painter = painterResource(fallbackIcon),
-                            contentDescription = task.sourceName,
-                            tint = Color.Unspecified,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(resultIcon),
+                        contentDescription = resultName,
+                        tint = Color.Unspecified,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             },
-            // 右：与下载页同款的胶囊按钮
-            // 右：多选态显示勾选框（与下载页一致），非多选态不显示任何按钮
-            //
-            // ## 为什么去掉原来的「取消 / 清理」胶囊
-            //
-            // 用户要求「同下载页一样的长按选择」。下载页的卡片右侧平时是空的，
-            // 长按进入多选后才出现勾选框、底部浮出工具栏 —— 这样每行视觉更干净，
-            // 批量操作也不再依赖「逐条点清理」。
+            // 右：多选态显示勾选框，进场/退场动画与下载页同一套规格
+            // （`GlassMotion` 的 fadeIn/fadeOut + 0.85 spring）。
+            // Checkbox 的 `onClick = null`：点击由卡片统一处理。
             endActions = if (selectionMode) {
                 {
                     AnimatedVisibility(
                         visible = selectionMode,
-                        enter = expandHorizontally(
-                            expandFrom = Alignment.End,
-                            animationSpec = GlassMotion.springOf(0.85f, 0.3f),
-                        ) + fadeIn(animationSpec = GlassMotion.fadeIn()),
-                        exit = shrinkHorizontally(
-                            shrinkTowards = Alignment.End,
-                            animationSpec = GlassMotion.springOf(1f, 0.24f),
-                        ) + fadeOut(animationSpec = GlassMotion.fadeOut()),
+                        enter = fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                            expandHorizontally(
+                                expandFrom = Alignment.End,
+                                animationSpec = GlassMotion.springOf(0.85f, 0.3f),
+                            ),
+                        exit = fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                            shrinkHorizontally(
+                                shrinkTowards = Alignment.End,
+                                animationSpec = GlassMotion.springOf(0.85f, 0.3f),
+                            ),
                     ) {
                         MiuixCheckbox(
                             state = if (checked) ToggleableState.On else ToggleableState.Off,
@@ -592,13 +621,13 @@ private fun ConvertRecordCard(
             },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            // 标题：源文件名（用户要求回退——纯格式 label 缺上下文，
-            // 多条同名记录分不清是哪一次转换的产物）
+            // 标题：**结果文件名**（源名 + 目标扩展名，用户要求）。
             //
-            // 单行 + 中间省略：长文件名保留头尾，中间裁掉，
-            // 与下载页 `TaskCard` 的标题行为一致。
+            // 记录代表产物：`云岭翼巡.png` → PDF 的记录显示 `云岭翼巡.pdf`，
+            // 既保留文件名可读性，又一眼看出转换结果是什么格式。
+            // 单行 + 中间省略，与下载页标题行为一致。
             Text(
-                text = task.sourceName,
+                text = resultName,
                 fontSize = MiuixTheme.textStyles.body1.fontSize,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
@@ -657,10 +686,6 @@ private fun ConvertRecordCard(
  * 用固定色而非主题色：它们是**内容类型**的语义标识，不该随主题/Monet 变化
  * （否则同一份记录在切换主题后换了颜色，识别价值就没了）。
  */
-private val RecordVideoColor = Color(0xFF7C6BF0)
-private val RecordAudioColor = Color(0xFFE84A4A)
-private val RecordImageColor = Color(0xFF2FA8A0)
-private val RecordDocColor = Color(0xFF6B7280)
 
 /** 记录组首/尾行的圆角（与 `CardDefaults.CornerRadius` 一致）。 */
 private val RecordCornerRadius = 16.dp
@@ -673,11 +698,6 @@ private val RecordCornerRadius = 16.dp
  * **MIME 优先，扩展名兜底** —— SAF 常返回 `application/octet-stream`，
  * 只靠 MIME 会把视频判成未知、导致缩略图不显示。
  */
-private fun sourceKindOf(mime: String?, name: String): FormatKind {
-    val byMime = FormatKind.fromMime(mime)
-    if (byMime != FormatKind.UNKNOWN) return byMime
-    return FormatKind.fromExtension(name.substringAfterLast('.', ""))
-}
 
 /**
  * 浮动工具栏里的一个图标按钮（与下载页 `ToolbarAction` 同款）。

@@ -57,7 +57,6 @@ import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
-import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import androidx.compose.ui.state.ToggleableState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.NavigationEventInfo
@@ -758,16 +757,27 @@ private fun DownloadScreenContent(
                             )
                             Spacer(Modifier.height(16.dp))
 
-                            // 「同时删除本地文件」：用 Miuix 的 `CheckboxPreference`
-                            // —— 官方的「整行可点」勾选行，点击标题或任意位置都会切换，
-                            // 且自带正确的按压反馈与触感（不需要手写 `Modifier.clickable`
-                            // 去踩「涟漪压暗整行」的坑）。
-                            CheckboxPreference(
-                                title = "同时删除本地文件",
-                                checked = deleteWithLocalFiles,
-                                onCheckedChange = { deleteWithLocalFiles = it },
+                            // 「同时删除本地文件」：只有 Checkbox 本身响应点击
+                            // （用户要求）—— 整行不包 clickable，也就没有
+                            // 覆盖整行的按压压暗；按压反馈只出现在方块上。
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth(),
-                            )
+                            ) {
+                                MiuixCheckbox(
+                                    state = if (deleteWithLocalFiles) {
+                                        ToggleableState.On
+                                    } else {
+                                        ToggleableState.Off
+                                    },
+                                    onClick = { deleteWithLocalFiles = !deleteWithLocalFiles },
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "同时删除本地文件",
+                                    style = MiuixTheme.textStyles.body1,
+                                )
+                            }
     
                             Spacer(Modifier.height(20.dp))
     
