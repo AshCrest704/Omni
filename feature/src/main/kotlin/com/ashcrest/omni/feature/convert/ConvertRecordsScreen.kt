@@ -73,6 +73,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import top.yukonga.miuix.kmp.anim.folmeSpring
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -376,13 +381,37 @@ private fun ConvertRecordsContent(
             //   系统相册 / 文件管理器 / 微信等都能直接读取）。
             // - 删除：弹出确认弹窗（结构对齐下载页删除弹窗）。
             // - 不再有「取消」—— 退出多选靠返回手势 / 再点已选项清空。
-            if (selectionMode && selectedKeys.isNotEmpty()) {
-                TopLayer {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = 32.dp),
-                        contentAlignment = Alignment.BottomCenter,
+            //
+            // ## 弹出动画（用户要求，规格对齐下载页）
+            //
+            // Miuix 的 `GlassFloatingToolbar` 自身不带进出场动画，外层包
+            // `AnimatedVisibility`：底部滑入 + 淡入（folme spring 0.85/0.32），
+            // 滑出 + 淡出（folme spring 1/0.26）。
+            //
+            // `TopLayer` **常驻挂载**（空内容无副作用）：若用条件卸载，
+            // `selectionMode` 翻 false 的瞬间 TopLayer 就没了，退出动画
+            // 根本来不及播 —— 只能让内层 `AnimatedVisibility` 独自负责进出。
+            TopLayer {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = 32.dp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    AnimatedVisibility(
+                        visible = selectionMode && selectedKeys.isNotEmpty(),
+                        enter = slideInVertically(
+                            initialOffsetY = { it },
+                            animationSpec = folmeSpring(damping = 0.85f, response = 0.32f),
+                        ) + fadeIn(
+                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
+                        ),
+                        exit = slideOutVertically(
+                            targetOffsetY = { it },
+                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
+                        ) + fadeOut(
+                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
+                        ),
                     ) {
                         GlassFloatingToolbar(
                             backdrop = if (blurEnabled) backdrop else null,
@@ -575,25 +604,78 @@ private fun ConvertRecordCard(
     ) {
         BasicComponent(
             startAction = {
-                // 记录 = 产物：左侧一律显示**目标格式**的专属图标
-                // （用户要求，参考图 1 文件管理器的样式）。
+                // 左槽显示策略（用户要求）：
                 //
-                // 素材库图标是完整彩色设计（彩色方块底 + 格式字样）：
-                // - 绝不能加 tint（染成白色/黑色轮廓会丢掉全部标识；
-                //   `Icon` 默认 tint 是 `LocalContentColor`，必须显式 Unspecified）
-                // - 不要再铺彩色背景 —— 图标自身就是 52dp 完整设计
+                // | 源类型 | 显示 | 加载失败回落 |
+                // |---|---|---|
+                // | 图片 | 源文件缩略图 | `Picture.xml` |
+                // | 视频 | 抽帧缩略图 + 播放角标 | `Video.xml` |
+                // | 文档等 | 目标格式专属图标（保持不变） | —— |
+                //
+                // `onError` 翻转 `previewFailed`：AsyncImage 加载失败时不会
+                // 自动消失，停留的是空白方块 —— 必须手动切换到回落图标。
+                val sourceKind = remember(task.sourceUri, task.sourceMime) {
+                    sourceKindOf(task.sourceMime, task.sourceName)
+                }
+                val isImage = sourceKind == FormatKind.IMAGE
+                val isVideo = sourceKind == FormatKind.VIDEO
+                val isMedia = isImage || isVideo
+                var previewFailed by remember(task.taskKey) { mutableStateOf(false) }
+
                 Box(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        painter = painterResource(resultIcon),
-                        contentDescription = resultName,
-                        tint = Color.Unspecified,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (isMedia && !previewFailed) {
+                        AsyncImage(
+                            model = task.sourceUri,
+                            contentDescription = task.sourceName,
+                            contentScale = ContentScale.Crop,
+                            onError = { previewFailed = true },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (isVideo) {
+                            Box(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.Start.toImageVector(
+                                            weight = SymbolWeights.Light,
+                                            defaultSize = 12.dp,
+                                        )
+                                    },
+                                    contentDescription = "播放",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        // 非媒体（文档等）→ 目标格式专属图标；
+                        // 媒体加载失败 → 图片退 Picture、视频退 Video（用户要求）。
+                        //
+                        // `tint = Unspecified`：素材库图标是完整彩色设计
+                        // （彩色方块底 + 格式字样），染色会丢掉全部标识；
+                        // `Icon` 默认 tint 是 `LocalContentColor`，必须显式指定。
+                        val fallback = when {
+                            isImage -> FileFormatIcons.picture
+                            isVideo -> FileFormatIcons.video
+                            else -> resultIcon
+                        }
+                        Icon(
+                            painter = painterResource(fallback),
+                            contentDescription = task.sourceName,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             },
             // 右：多选态显示勾选框，进场/退场动画与下载页同一套规格
@@ -700,15 +782,6 @@ private val ImageExtensionSet = setOf(
 )
 
 /**
- * 从 MIME + 扩展名推断源文件的媒体大类。
- *
- * 记录卡片只有 `sourceMime` / `sourceName` 两个字段（`ConvertTaskEntity` 没存 kind），
- * 所以这里现场推断一次。规则与 `FormatKind.fromMime` / `fromExtension` 一致：
- * **MIME 优先，扩展名兜底** —— SAF 常返回 `application/octet-stream`，
- * 只靠 MIME 会把视频判成未知、导致缩略图不显示。
- */
-
-/**
  * 浮动工具栏里的一个图标按钮（与下载页 `ToolbarAction` 同款）。
  *
  * 40×40dp 触摸区 + 24dp 图标 —— 取 Miuix `IconButtonDefaults` 的精确值。
@@ -735,4 +808,18 @@ private fun ToolbarIcon(
             modifier = Modifier.size(24.dp),
         )
     }
+}
+
+/**
+ * 从 MIME + 扩展名推断源文件的媒体大类。
+ *
+ * 记录卡片只有 `sourceMime` / `sourceName`（`ConvertTaskEntity` 没存 kind），
+ * 现场推断一次。规则与 `FormatKind.fromMime` / `fromExtension` 一致：
+ * **MIME 优先，扩展名兜底** —— SAF 常返回 `application/octet-stream`，
+ * 只靠 MIME 会把视频判成未知、导致缩略图不显示。
+ */
+private fun sourceKindOf(mime: String?, name: String): FormatKind {
+    val byMime = FormatKind.fromMime(mime)
+    if (byMime != FormatKind.UNKNOWN) return byMime
+    return FormatKind.fromExtension(name.substringAfterLast('.', ""))
 }
