@@ -614,22 +614,25 @@ private fun ConvertRecordCard(
     ) {
         BasicComponent(
             startAction = {
-                // 左槽显示策略（用户要求）：
+                // 左槽显示策略：**产物视角**（用户要求）——
+                // 记录代表转换结果，缩略图加载的是 `outputUri`（产物文件），
+                // 而不是源文件。
                 //
-                // | 源类型 | 显示 | 加载失败回落 |
+                // | 产物类型 | 显示 | 加载失败回落 |
                 // |---|---|---|
-                // | 图片 | 源文件缩略图 | `Picture.xml` |
-                // | 视频 | 抽帧缩略图 + 播放角标 | `Video.xml` |
-                // | 文档等 | 目标格式专属图标（保持不变） | —— |
+                // | 图片 | 产物缩略图 | `Picture.xml` |
+                // | 视频 | 产物抽帧 + 播放角标 | `Video.xml` |
+                // | PDF 等文档 | 目标格式专属图标 | —— |
                 //
                 // `onError` 翻转 `previewFailed`：AsyncImage 加载失败时不会
                 // 自动消失，停留的是空白方块 —— 必须手动切换到回落图标。
-                val sourceKind = remember(task.sourceUri, task.sourceMime) {
-                    sourceKindOf(task.sourceMime, task.sourceName)
-                }
-                val isImage = sourceKind == FormatKind.IMAGE
-                val isVideo = sourceKind == FormatKind.VIDEO
+                val targetKind = target?.kind ?: FormatKind.UNKNOWN
+                val isImage = targetKind == FormatKind.IMAGE
+                val isVideo = targetKind == FormatKind.VIDEO
                 val isMedia = isImage || isVideo
+                // 产物 uri：转换成功才有值，失败 / 取消的记录直接走图标
+                val hasOutput = task.outputUri.isNotBlank() &&
+                    status == DownloadStatus.COMPLETED
                 var previewFailed by remember(task.taskKey) { mutableStateOf(false) }
 
                 Box(
@@ -638,10 +641,10 @@ private fun ConvertRecordCard(
                         .clip(RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (isMedia && !previewFailed) {
+                    if (isMedia && hasOutput && !previewFailed) {
                         AsyncImage(
-                            model = task.sourceUri,
-                            contentDescription = task.sourceName,
+                            model = task.outputUri,
+                            contentDescription = resultName,
                             contentScale = ContentScale.Crop,
                             onError = { previewFailed = true },
                             modifier = Modifier.fillMaxSize(),
@@ -668,8 +671,8 @@ private fun ConvertRecordCard(
                             }
                         }
                     } else {
-                        // 非媒体（文档等）→ 目标格式专属图标；
-                        // 媒体加载失败 → 图片退 Picture、视频退 Video（用户要求）。
+                        // 非媒体产物（PDF / MP3 / HTML 等）→ 目标格式专属图标；
+                        // 图片产物加载失败 → Picture；视频产物失败 → Video。
                         //
                         // `tint = Unspecified`：素材库图标是完整彩色设计
                         // （彩色方块底 + 格式字样），染色会丢掉全部标识；
@@ -681,7 +684,7 @@ private fun ConvertRecordCard(
                         }
                         Icon(
                             painter = painterResource(fallback),
-                            contentDescription = task.sourceName,
+                            contentDescription = resultName,
                             tint = Color.Unspecified,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -818,18 +821,4 @@ private fun ToolbarIcon(
             modifier = Modifier.size(24.dp),
         )
     }
-}
-
-/**
- * 从 MIME + 扩展名推断源文件的媒体大类。
- *
- * 记录卡片只有 `sourceMime` / `sourceName`（`ConvertTaskEntity` 没存 kind），
- * 现场推断一次。规则与 `FormatKind.fromMime` / `fromExtension` 一致：
- * **MIME 优先，扩展名兜底** —— SAF 常返回 `application/octet-stream`，
- * 只靠 MIME 会把视频判成未知、导致缩略图不显示。
- */
-private fun sourceKindOf(mime: String?, name: String): FormatKind {
-    val byMime = FormatKind.fromMime(mime)
-    if (byMime != FormatKind.UNKNOWN) return byMime
-    return FormatKind.fromExtension(name.substringAfterLast('.', ""))
 }
