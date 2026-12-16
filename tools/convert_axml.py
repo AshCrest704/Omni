@@ -130,6 +130,7 @@ def axml_to_text(path):
             tag = strings[name_idx] if name_idx < len(strings) else "?"
 
             attrs = []
+            attr_map = {}
             abase = pos + hsize + attr_start
             for i in range(attr_count):
                 ap = abase + i * attr_size
@@ -196,9 +197,25 @@ def axml_to_text(path):
                         pass
 
                 if value is not None:
-                    esc = (value.replace("&", "&amp;").replace("<", "&lt;")
-                                .replace(">", "&gt;").replace('"', "&quot;"))
-                    attrs.append('android:%s="%s"' % (aname, esc))
+                    attr_map[aname] = value
+
+            # ---- 导出工具污染修复：纯黑填充 + 描边的 path ----
+            #
+            # 素材源 SVG 里 logo 通常只有白色描边（fill: none）。
+            # 导出 AXML 的工具把 `fill: none` 写成了 fillColor #000000，
+            # 渲染时黑色实心裸露、白描边盖不住中线，与素材真实观感不符。
+            # 识别特征：fillColor 纯黑且同时带 strokeColor —— 填充置透明，
+            # 只保留描边，还原素材原设计。
+            if tag == "path" and "strokeColor" in attr_map:
+                fill = attr_map.get("fillColor")
+                if fill is not None and fill.lower() in ("#000000", "#ff000000"):
+                    attr_map["fillColor"] = "#00000000"
+
+            # 按 AXML 原始属性顺序输出（attr_map 保留插入顺序）
+            for aname, value in attr_map.items():
+                esc = (value.replace("&", "&amp;").replace("<", "&lt;")
+                            .replace(">", "&gt;").replace('"', "&quot;"))
+                attrs.append('android:%s="%s"' % (aname, esc))
 
             if attrs:
                 if tag == "vector":
@@ -215,6 +232,7 @@ def axml_to_text(path):
                     )
                 else:
                     parts.append("<%s>" % tag)
+
 
         elif ctype == 0x0103:  # END_ELEMENT
             name_idx = struct.unpack_from("<I", buf, pos + 20)[0]
