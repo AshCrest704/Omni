@@ -591,24 +591,18 @@ private fun ConvertRecordCard(
             },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            // 标题：**只显示转换结果**，不显示源文件（用户要求）
+            // 标题：源文件名（用户要求回退——纯格式 label 缺上下文，
+            // 多条同名记录分不清是哪一次转换的产物）
             //
-            // 例如 png → pdf 的记录，标题是「PDF」，不是「xxx.png」——
-            // 记录页回答的是「我得到了什么」，不是「我拿什么转的」。
-            // 源文件名放在副标题里（若用户在意图溯源，仍能看到）。
-            val targetFormat = remember(task.targetFormat) {
-                TargetFormat.fromKey(task.targetFormat)
-            }
-            val targetLabel = targetFormat?.label?.ifBlank { null }
-                ?: task.targetFormat.uppercase()
-
+            // 单行 + 中间省略：长文件名保留头尾，中间裁掉，
+            // 与下载页 `TaskCard` 的标题行为一致。
             Text(
-                text = targetLabel,
+                text = task.sourceName,
                 fontSize = MiuixTheme.textStyles.body1.fontSize,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                overflow = TextOverflow.MiddleEllipsis,
             )
             Spacer(Modifier.height(3.dp))
 
