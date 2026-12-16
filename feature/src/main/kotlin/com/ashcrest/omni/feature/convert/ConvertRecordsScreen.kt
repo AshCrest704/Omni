@@ -42,6 +42,33 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ashcrest.omni.core.ui.icon.FileFormatIcons
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.rememberNavigationEventState
+import com.ashcrest.omni.core.ui.component.ModalOverlayHost
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextAlign
+import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
+import top.yukonga.miuix.kmp.glass.GlassMotion
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import com.ashcrest.omni.core.ui.component.TopLayer
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -49,7 +76,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -82,7 +108,6 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -133,6 +158,34 @@ private fun ConvertRecordsContent(
     val scrollBehavior = MiuixScrollBehavior()
     val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
+
+    // ---- 多选（长按进入，与下载页同一套交互）----
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var selectionMode by remember { mutableStateOf(false) }
+    val selectedKeys = remember { mutableStateMapOf<String, Boolean>() }
+    var deleteDialogOpen by remember { mutableStateOf(false) }
+
+    fun exitSelection() {
+        selectionMode = false
+        selectedKeys.clear()
+    }
+
+    // 浮层期间禁用横滑返回（与下载页同一套机制）
+    ModalOverlayHost(active = selectionMode || deleteDialogOpen)
+
+    // 返回手势：优先退出多选，而不是直接返回上一级
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = selectionMode || deleteDialogOpen,
+        onBackCompleted = {
+            if (deleteDialogOpen) {
+                deleteDialogOpen = false
+            } else {
+                exitSelection()
+            }
+        },
+    )
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -207,24 +260,120 @@ private fun ConvertRecordsContent(
                     // 视觉上等价于一张大卡，同时保留 LazyColumn 的虚拟化。
                     // 这里用同一套方案。
                     itemsIndexed(state.tasks, key = { _, t -> t.taskKey }) { index, task ->
+                        val key = task.taskKey
+                        val checked = selectedKeys[key] == true
                         ConvertRecordCard(
                             task = task,
                             isFirst = index == 0,
                             isLast = index == state.tasks.lastIndex,
-                            onCancel = { viewModel.cancel(task.taskKey) },
-                            onDelete = { viewModel.delete(task.taskKey) },
+                            selectionMode = selectionMode,
+                            checked = checked,
+                            onLongPress = {
+                                if (!selectionMode) selectionMode = true
+                                selectedKeys[key] = true
+                            },
+                            onToggleChecked = {
+                                if (checked) {
+                                    selectedKeys.remove(key)
+                                    if (selectedKeys.isEmpty()) selectionMode = false
+                                } else {
+                                    selectedKeys[key] = true
+                                }
+                            },
                         )
                     }
-                    // 「清理已结束任务」按钮已删除（用户要求）：
                     // 单条记录右侧已有「清理」，再放一个批量按钮属于重复入口。
 
                     // 底部留白只在有内容时补（避免把空状态撑出可滚动区）
                     item(key = "bottom") { PageBottomSpacer() }
                 }
             }
+            // ---- 多选浮动工具栏 ----
+            //
+            // 用 `TopLayer` 提交到宿主，避免被 `Scaffold` 的 `bottomBar` 覆盖。
+            // 工具栏位置由 `floatingToolbarPosition`/Box 对齐控制，底部居中。
+            if (selectionMode && selectedKeys.isNotEmpty()) {
+                TopLayer {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = 32.dp),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        GlassFloatingToolbar(
+                            backdrop = if (blurEnabled) backdrop else null,
+                            cornerRadius = 20.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ToolbarIcon(
+                                    icon = MiuixIcons.Symbol.Delete,
+                                    label = "删除",
+                                    onClick = { deleteDialogOpen = true },
+                                )
+                                ToolbarIcon(
+                                    icon = MiuixIcons.Symbol.Close1,
+                                    label = "取消",
+                                    onClick = { exitSelection() },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---- 批量删除确认弹窗 ----
+            GlassDialog(
+                show = deleteDialogOpen,
+                onDismissRequest = { deleteDialogOpen = false },
+                backdrop = if (blurEnabled) backdrop else null,
+                title = "删除记录",
+                content = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "确定删除选中的 ${selectedKeys.size} 条记录？",
+                            style = MiuixTheme.textStyles.body1,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            GlassDialogButton(
+                                onClick = { deleteDialogOpen = false },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(text = "取消", style = MiuixTheme.textStyles.button)
+                            }
+                            GlassDialogButton(
+                                onClick = {
+                                    val keys = selectedKeys.keys.toList()
+                                    deleteDialogOpen = false
+                                    exitSelection()
+                                    keys.forEach { viewModel.delete(it) }
+                                    Toast.makeText(context, "已删除 ${keys.size} 条记录", Toast.LENGTH_SHORT).show()
+                                },
+                                role = GlassDialogButtonRole.Destructive,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(text = "删除", style = MiuixTheme.textStyles.button)
+                            }
+                        }
+                    }
+                },
+            )
         }
     }
 }
+
 
 /**
  * 空状态。
@@ -281,18 +430,12 @@ private fun ConvertRecordCard(
     task: ConvertTaskEntity,
     isFirst: Boolean,
     isLast: Boolean,
-    onCancel: () -> Unit,
-    onDelete: () -> Unit,
+    selectionMode: Boolean,
+    checked: Boolean,
+    onLongPress: () -> Unit,
+    onToggleChecked: () -> Unit,
 ) {
     val status = DownloadStatus.fromName(task.status)
-    val isActive = status == DownloadStatus.QUEUED || status == DownloadStatus.RUNNING
-    val isFinished = status == DownloadStatus.COMPLETED
-
-    // 右侧主操作：进行中 → 取消；已结束 → 清理（删除这条记录）
-    val primaryAction: Pair<String, () -> Unit>? = when {
-        isActive -> "取消" to onCancel
-        else -> "清理" to onDelete
-    }
 
     Card(
         modifier = Modifier
@@ -311,6 +454,11 @@ private fun ConvertRecordCard(
                 ),
             ),
         cornerRadius = 0.dp,
+        pressFeedbackType = PressFeedbackType.None,
+        showIndication = true,
+        holdDownState = selectionMode && checked,
+        onClick = { if (selectionMode) onToggleChecked() },
+        onLongPress = onLongPress,
     ) {
         BasicComponent(
             // 左：源文件缩略图（图片/视频）或类型彩色图标（其它）
@@ -412,52 +560,76 @@ private fun ConvertRecordCard(
                 }
             },
             // 右：与下载页同款的胶囊按钮
-            endActions = if (primaryAction != null) {
+            // 右：多选态显示勾选框（与下载页一致），非多选态不显示任何按钮
+            //
+            // ## 为什么去掉原来的「取消 / 清理」胶囊
+            //
+            // 用户要求「同下载页一样的长按选择」。下载页的卡片右侧平时是空的，
+            // 长按进入多选后才出现勾选框、底部浮出工具栏 —— 这样每行视觉更干净，
+            // 批量操作也不再依赖「逐条点清理」。
+            endActions = if (selectionMode) {
                 {
-                    TextButton(
-                        text = primaryAction.first,
-                        onClick = primaryAction.second,
-                        // 与下载页完全一致：取 `ButtonDefaults` 的标准值，
-                        // 统一用次要色（浅底 + 同色系文字）
-                        minWidth = ButtonDefaults.MinWidth,
-                        minHeight = ButtonDefaults.MinHeight,
-                        cornerRadius = ButtonDefaults.CornerRadius,
-                        colors = ButtonDefaults.textButtonColors(),
-                    )
+                    AnimatedVisibility(
+                        visible = selectionMode,
+                        enter = expandHorizontally(
+                            expandFrom = Alignment.End,
+                            animationSpec = GlassMotion.springOf(0.85f, 0.3f),
+                        ) + fadeIn(animationSpec = GlassMotion.fadeIn()),
+                        exit = shrinkHorizontally(
+                            shrinkTowards = Alignment.End,
+                            animationSpec = GlassMotion.springOf(1f, 0.24f),
+                        ) + fadeOut(animationSpec = GlassMotion.fadeOut()),
+                    ) {
+                        MiuixCheckbox(
+                            state = if (checked) ToggleableState.On else ToggleableState.Off,
+                            onClick = null,
+                        )
+                    }
                 }
             } else {
                 null
             },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            // 文件名：单行 + 中间省略（与下载页完全一致）
+            // 标题：**只显示转换结果**，不显示源文件（用户要求）
+            //
+            // 例如 png → pdf 的记录，标题是「PDF」，不是「xxx.png」——
+            // 记录页回答的是「我得到了什么」，不是「我拿什么转的」。
+            // 源文件名放在副标题里（若用户在意图溯源，仍能看到）。
+            val targetFormat = remember(task.targetFormat) {
+                TargetFormat.fromKey(task.targetFormat)
+            }
+            val targetLabel = targetFormat?.label?.ifBlank { null }
+                ?: task.targetFormat.uppercase()
+
             Text(
-                text = task.sourceName,
+                text = targetLabel,
                 fontSize = MiuixTheme.textStyles.body1.fontSize,
                 fontWeight = FontWeight.Medium,
                 color = MiuixTheme.colorScheme.onBackground,
                 maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
+                overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(3.dp))
 
-            // 大小 · 时间 / 进度（与下载页同款 `buildString` + ` | ` 分隔）
+            // 副标题：**只显示「结果文件大小 | 完成时间」**（用户要求）
+            //
+            // 不显示进度百分比、不显示进度条：
+            // - 转换是秒级任务，进度条来不及看清就消失了，纯属视觉噪音；
+            // - 记录页的用途是「回顾已完成的产物」，不是「监控进行中」。
+            //
+            // 大小取**结果文件**的字节数（`outputSize`）；老记录没有这个字段时
+            // 回落到源大小，保证不出现「--」这种残缺显示。
             Text(
                 text = buildString {
-                    if (task.sourceSize > 0) append(Formats.bytes(task.sourceSize))
-                    when {
-                        isFinished && task.finishedAt > 0 -> {
-                            if (isNotEmpty()) append(" | ")
-                            append(Formats.timestamp(task.finishedAt))
-                        }
-                        isActive -> {
-                            if (isNotEmpty()) append(" | ")
-                            append("${task.progress}%")
-                        }
-                        status == DownloadStatus.FAILED -> {
-                            if (isNotEmpty()) append(" | ")
-                            append("失败")
-                        }
+                    val size = if (task.outputSize > 0) task.outputSize else task.sourceSize
+                    if (size > 0) {
+                        if (isNotEmpty()) append(" | ")
+                        append(Formats.bytes(size))
+                    }
+                    if (task.finishedAt > 0) {
+                        if (isNotEmpty()) append(" | ")
+                        append(Formats.timestamp(task.finishedAt))
                     }
                 },
                 fontSize = MiuixTheme.textStyles.footnote2.fontSize,
@@ -466,18 +638,7 @@ private fun ConvertRecordCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            // 进度条：只在进行中显示（6dp，与下载页 `ProgressBarHeight` 一致）
-            if (isActive) {
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { (task.progress / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp),
-                )
-            }
-
-            // 失败原因
+            // 失败原因（唯一保留的附加行：失败必须让用户知道为什么）
             if (status == DownloadStatus.FAILED && task.errorMessage.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -521,4 +682,33 @@ private fun sourceKindOf(mime: String?, name: String): FormatKind {
     val byMime = FormatKind.fromMime(mime)
     if (byMime != FormatKind.UNKNOWN) return byMime
     return FormatKind.fromExtension(name.substringAfterLast('.', ""))
+}
+
+/**
+ * 浮动工具栏里的一个图标按钮（与下载页 `ToolbarAction` 同款）。
+ *
+ * 40×40dp 触摸区 + 24dp 图标 —— 取 Miuix `IconButtonDefaults` 的精确值。
+ */
+@Composable
+private fun ToolbarIcon(
+    icon: top.yukonga.miuix.kmp.symbol.VariableSymbol,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = remember(icon) {
+                icon.toImageVector(defaultSize = 24.dp)
+            },
+            contentDescription = label,
+            tint = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.size(24.dp),
+        )
+    }
 }

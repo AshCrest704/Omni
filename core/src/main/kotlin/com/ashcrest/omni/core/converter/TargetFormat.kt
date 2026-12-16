@@ -42,6 +42,11 @@ enum class TargetFormat(
     // ---- 视频容器 ----
     MP4("mp4", "MP4 视频", "mp4", "video/mp4", FormatKind.VIDEO, Engine.FFMPEG),
     MKV("mkv", "MKV 视频", "mkv", "video/x-matroska", FormatKind.VIDEO, Engine.FFMPEG),
+    AVI("avi", "AVI 视频", "avi", "video/x-msvideo", FormatKind.VIDEO, Engine.FFMPEG),
+    FLV("flv", "FLV 视频", "flv", "video/x-flv", FormatKind.VIDEO, Engine.FFMPEG),
+    WMV("wmv", "WMV 视频", "wmv", "video/x-ms-wmv", FormatKind.VIDEO, Engine.FFMPEG),
+    M4V("m4v", "M4V 视频", "m4v", "video/x-m4v", FormatKind.VIDEO, Engine.FFMPEG),
+    THREE_GP("3gp", "3GP 视频", "3gp", "video/3gpp", FormatKind.VIDEO, Engine.FFMPEG),
     MOV("mov", "MOV 视频", "mov", "video/quicktime", FormatKind.VIDEO, Engine.FFMPEG),
     WEBM("webm", "WebM 视频", "webm", "video/webm", FormatKind.VIDEO, Engine.FFMPEG),
     TS("ts", "TS 视频", "ts", "video/mp2t", FormatKind.VIDEO, Engine.FFMPEG),
@@ -63,11 +68,16 @@ enum class TargetFormat(
     WAV("wav", "WAV 音频", "wav", "audio/wav", FormatKind.AUDIO, Engine.FFMPEG),
     OGG("ogg", "OGG 音频", "ogg", "audio/ogg", FormatKind.AUDIO, Engine.FFMPEG),
     OPUS("opus", "OPUS 音频", "opus", "audio/opus", FormatKind.AUDIO, Engine.FFMPEG),
+    AIFF("aiff", "AIFF 无损", "aiff", "audio/aiff", FormatKind.AUDIO, Engine.FFMPEG),
+    WMA("wma", "WMA 音频", "wma", "audio/x-ms-wma", FormatKind.AUDIO, Engine.FFMPEG),
+    AMR("amr", "AMR 音频", "amr", "audio/amr", FormatKind.AUDIO, Engine.FFMPEG),
 
     // ---- 图片 ----
     JPG("jpg", "JPG 图片", "jpg", "image/jpeg", FormatKind.IMAGE, Engine.IMAGE),
     PNG("png", "PNG 图片", "png", "image/png", FormatKind.IMAGE, Engine.IMAGE),
     WEBP("webp", "WebP 图片", "webp", "image/webp", FormatKind.IMAGE, Engine.IMAGE),
+    BMP("bmp", "BMP 图片", "bmp", "image/bmp", FormatKind.IMAGE, Engine.FFMPEG),
+    TIFF("tiff", "TIFF 图片", "tiff", "image/tiff", FormatKind.IMAGE, Engine.FFMPEG),
 
     /** 图片转 PDF：用 `PdfDocument` 把位图画进 A4/原比例页面 */
     IMAGE_TO_PDF("pdf", "PDF 文档", "pdf", "application/pdf", FormatKind.IMAGE, Engine.DOC),

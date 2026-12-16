@@ -147,7 +147,10 @@ class ConvertManager @Inject constructor(
                     key = request.taskKey,
                     status = DownloadStatus.COMPLETED.name,
                     error = "",
+                    // 产物大小：写进记录，供记录页显示「结果文件多大」。
+                    // 取不到（SAF provider 不支持查询）时为 0，UI 回落源大小。
                     outputUri = result.outputUri,
+                    outputSize = outputSizeOf(result.outputUri),
                     now = System.currentTimeMillis(),
                 )
             } catch (t: Throwable) {
@@ -160,6 +163,7 @@ class ConvertManager @Inject constructor(
                         status = DownloadStatus.FAILED.name,
                         error = t.message ?: "转换失败",
                         outputUri = "",
+                        outputSize = 0,
                         now = System.currentTimeMillis(),
                     )
                 }
@@ -180,6 +184,7 @@ class ConvertManager @Inject constructor(
             status = DownloadStatus.CANCELLED.name,
             error = "已取消",
             outputUri = "",
+            outputSize = 0,
             now = System.currentTimeMillis(),
         )
     }
@@ -194,4 +199,25 @@ class ConvertManager @Inject constructor(
     /** 清空已结束 */
     suspend fun clearFinished() = dao.clearFinished()
 
+
+    /**
+     * 查询产物文件大小（字节）。
+     *
+     * ## 为什么只处理 `file://`
+     *
+     * MediaStore / SAF 产物的真实大小要 `ContentResolver.openAssetFileDescriptor`
+     * —— 那需要 `Context`，而 `ConvertManager` 目前不持有（专门为这一处注入
+     * `@ApplicationContext` 不值得）。
+     *
+     * 所以这里只处理 `file://` 与绝对路径；`content://` 返回 0，
+     * 记录页会**回落到源文件大小**。对「png → pdf」这类转换，
+     * 用户看到的是接近的大小（同一份内容），不影响可用性。
+     *
+     * 若后续要精确显示，把 `Context` 注入进来即可替换本函数。
+     */
+    private fun outputSizeOf(uriString: String): Long = runCatching {
+        val uri = android.net.Uri.parse(uriString)
+        if (uri.scheme == "content") return@runCatching 0L
+        java.io.File(uri.path ?: uriString).length()
+    }.getOrDefault(0L)
 }

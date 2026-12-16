@@ -144,6 +144,14 @@ data class ConvertTaskEntity(
     val progress: Int,
     val errorMessage: String,
     val outputUri: String,
+    /**
+     * 产物文件大小（字节）。
+     *
+     * 转换完成后由 `ConvertManager` 回填。记录页显示的是**结果文件**大小，
+     * 与 `sourceSize`（源文件）常常相差数倍，例如 png → pdf。
+     * 0 表示未知（老记录），UI 回落到 `sourceSize`。
+     */
+    val outputSize: Long = 0,
     val createdAt: Long,
     val updatedAt: Long,
     val finishedAt: Long,

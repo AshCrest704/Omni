@@ -132,6 +132,14 @@ interface ConvertTaskDao {
     @Query("UPDATE convert_tasks SET status = :status, progress = :progress, errorMessage = :error, updatedAt = :now WHERE taskKey = :key")
     suspend fun updateProgress(key: String, status: String, progress: Int, error: String, now: Long)
 
-    @Query("UPDATE convert_tasks SET status = :status, errorMessage = :error, outputUri = :outputUri, updatedAt = :now, finishedAt = :now WHERE taskKey = :key")
-    suspend fun updateFinished(key: String, status: String, error: String, outputUri: String, now: Long)
+    @Query("UPDATE convert_tasks SET status = :status, errorMessage = :error, outputUri = :outputUri, outputSize = :outputSize, updatedAt = :now, finishedAt = :now WHERE taskKey = :key")
+    suspend fun updateFinished(
+        key: String,
+        status: String,
+        error: String,
+        outputUri: String,
+        /** 产物文件大小（字节）；0 表示未知 */
+        outputSize: Long,
+        now: Long,
+    )
 }
