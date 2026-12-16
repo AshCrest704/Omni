@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import androidx.core.net.toUri
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
 import com.ashcrest.omni.core.converter.Engine
@@ -103,7 +104,7 @@ class AudioTranscoder @Inject constructor(
                 onProgress = onProgress,
             )
         } finally {
-            runCatching { extractor.release() }
+            ignoreFailure { extractor.release() }
         }
     }
 
@@ -207,9 +208,9 @@ class AudioTranscoder @Inject constructor(
 
             return ConvertProgress.Done(outputUri.toString(), outputName)
         } finally {
-            runCatching { decoder.stop() }
-            runCatching { decoder.release() }
-            runCatching { tempFile.delete() }
+            ignoreFailure { decoder.stop() }
+            ignoreFailure { decoder.release() }
+            ignoreFailure { tempFile.delete() }
         }
     }
 
@@ -254,7 +255,7 @@ class AudioTranscoder @Inject constructor(
             encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             encoder.start()
         } catch (t: Throwable) {
-            runCatching { encoder.release() }
+            ignoreFailure { encoder.release() }
             throw IOException("无法初始化 ${request.target.label} 编码器", t)
         }
 
@@ -334,9 +335,9 @@ class AudioTranscoder @Inject constructor(
             val outputUri = publish(request, tempFile, outputName, request.target.mimeType)
             return ConvertProgress.Done(outputUri.toString(), outputName)
         } finally {
-            runCatching { encoder.stop() }
-            runCatching { encoder.release() }
-            runCatching { tempFile.delete() }
+            ignoreFailure { encoder.stop() }
+            ignoreFailure { encoder.release() }
+            ignoreFailure { tempFile.delete() }
         }
     }
 
@@ -396,8 +397,8 @@ class AudioTranscoder @Inject constructor(
                 }
             }
         } finally {
-            runCatching { decoder.stop() }
-            runCatching { decoder.release() }
+            ignoreFailure { decoder.stop() }
+            ignoreFailure { decoder.release() }
         }
 
         return out.toByteArray()

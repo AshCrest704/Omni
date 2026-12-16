@@ -6,6 +6,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import androidx.core.net.toUri
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
 import com.ashcrest.omni.core.converter.Engine
@@ -142,8 +143,8 @@ class MuxerConverter @Inject constructor(
 
             ConvertProgress.Done(outputUri = outputUri.toString(), outputName = outputName)
         } finally {
-            runCatching { muxer?.release() }
-            runCatching { extractor.release() }
+            ignoreFailure { muxer?.release() }
+            ignoreFailure { extractor.release() }
             // 临时文件必须清掉，否则缓存目录会累积几百 MB 的残渣
             runCatching { tempFile?.delete() }
         }

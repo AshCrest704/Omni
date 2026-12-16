@@ -154,7 +154,7 @@ class InstagramParser @Inject constructor(
 
         val caption = node.at("edge_media_to_caption").obj()
             ?.at("edges").arr()
-            ?.firstOrNull()?.obj()
+            .firstOrNull()?.obj()
             ?.at("node").obj()
             ?.str("text").orEmpty()
 

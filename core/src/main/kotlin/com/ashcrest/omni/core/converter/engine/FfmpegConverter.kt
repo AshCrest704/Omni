@@ -201,6 +201,21 @@ class FfmpegConverter @Inject constructor(
         probe: FfmpegRunner.MediaProbe?,
         container: TargetFormat,
     ) {
+        // 无损优先：源编码能直接装进目标容器、且用户没要求缩放/改码率时，
+        // 走 `-c copy` 容器重封装（秒级、画质零损失）而不是重新编码。
+        val canRemux = probe != null &&
+            isRemuxCompatible(probe, container) &&
+            request.maxDimension <= 0 &&
+            request.targetBitrate <= 0
+        if (canRemux) {
+            args += listOf("-c", "copy")
+            if (container == TargetFormat.MP4 || container == TargetFormat.MOV) {
+                args += listOf("-movflags", "+faststart")
+            }
+            Timber.d("视频无损重封装：%s → %s", probe.videoCodec, container.label)
+            return
+        }
+
         val crf = qualityToCrf(request.quality)
 
         // 视频编码：优先 MediaCodec 硬件编码器

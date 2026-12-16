@@ -1,5 +1,6 @@
 package com.ashcrest.omni.core.converter.engine
 
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.content.Context
 import androidx.core.net.toUri
 import com.arthenica.ffmpegkit.FFmpegKit
@@ -81,7 +82,7 @@ class FfmpegRunner @Inject constructor(
                 val clamped = fraction.coerceIn(0f, 0.99f)
                 if (clamped > lastFraction) {
                     lastFraction = clamped
-                    runCatching { onProgress(clamped) }
+                    ignoreFailure { onProgress(clamped) }
                 }
             }
 
@@ -94,7 +95,7 @@ class FfmpegRunner @Inject constructor(
                         val outcome = when {
                             ReturnCode.isCancel(code) -> Outcome.Cancelled
                             ReturnCode.isSuccess(code) -> {
-                                runCatching { onProgress(1f) }
+                                ignoreFailure { onProgress(1f) }
                                 Outcome.Success
                             }
                             else -> {
@@ -130,7 +131,7 @@ class FfmpegRunner @Inject constructor(
 
             // 协程取消时同步取消 FFmpeg 会话，避免「UI 已取消但转码还在跑」
             continuation.invokeOnCancellation {
-                runCatching { FFmpegKit.cancel(session.sessionId) }
+                ignoreFailure { FFmpegKit.cancel(session.sessionId) }
             }
         }
     }
@@ -249,7 +250,7 @@ class FfmpegRunner @Inject constructor(
 
     /** 把缓存里的产物搬到目标位置后清理 */
     fun cleanup(file: File?) {
-        runCatching { file?.delete() }
+        ignoreFailure { file?.delete() }
     }
 
     /** 媒体探测结果 */

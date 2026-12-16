@@ -46,6 +46,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.rememberNavigationEventState
+import com.ashcrest.omni.core.ui.component.rememberAnimatedTopBarTitle
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import android.widget.Toast
@@ -187,6 +189,15 @@ private fun ConvertRecordsContent(
         selectedKeys.clear()
     }
 
+    // 顶栏标题三态 + 淡出→换字→淡入过渡（与下载页同一套 helper）：
+    // 多选态有选中项「已选择 X 项」，一项没选「请选择项目」，普通态「转换记录」。
+    val titleTarget = when {
+        !selectionMode -> "转换记录"
+        selectedKeys.isEmpty() -> "请选择项目"
+        else -> "已选择 ${selectedKeys.size} 项"
+    }
+    val (animatedTitle, animatedTitleAlpha) = rememberAnimatedTopBarTitle(titleTarget)
+
     // ---- 系统分享选中的**结果文件**（用户要求）----
     //
     // `outputUri` 是 MediaStore 的 `content://` uri，加
@@ -243,32 +254,24 @@ private fun ConvertRecordsContent(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
+            val baseTitleAlpha = LocalTopAppBarTitleAlpha.current
             GlassTopAppBar(
-                // 多选态标题显示「已选择 X 项」（用户要求，与下载页一致）
-                title = if (selectionMode) "已选择 ${selectedKeys.size} 项" else "转换记录",
+                // 标题三态（与下载页一致）：普通态「转换记录」；多选态
+                // 有选中项「已选择 X 项」、一项没选「请选择项目」。
+                // 切换走 titleAlpha 淡出→换字→淡入的过渡
+                // （Miuix GlassTopAppBar 的 title 只接受 String）。
+                title = animatedTitle,
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 expandable = rememberTopAppBarExpandable(),
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
-                titleAlpha = LocalTopAppBarTitleAlpha.current,
+                titleAlpha = { baseTitleAlpha() * animatedTitleAlpha() },
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = isContentScrolled,
                 navigationIcon = {
-                    GlassIconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = remember {
-                                MiuixIcons.Symbol.ChevronBackward.toImageVector(defaultSize = 28.dp)
-                            },
-                            contentDescription = "返回",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
-                },
-                // 右上角：多选态显示「全选」，进场/退场动画与下载页同一套
-                // （`AnimatedContent` + `GlassMotion` 的淡入淡出 + 轻微缩放）。
-                // 全选后图标转主色（蓝）作为状态反馈；再点一次取消全选。
-                actions = {
+                    // 普通态：返回上一级；多选态：退出多选（icon 换 Close1），
+                    // 切换用与右上角按钮同款的淡入淡出 + 缩放。
                     AnimatedContent(
                         targetState = selectionMode,
                         transitionSpec = {
@@ -277,41 +280,61 @@ private fun ConvertRecordsContent(
                                 (fadeOut(animationSpec = GlassMotion.fadeOut()) +
                                     scaleOut(targetScale = 0.85f))
                         },
-                        label = "recordTopBarAction",
+                        label = "recordTopBarNav",
                     ) { inSelection ->
-                        // 固定尺寸容器：普通态没有按钮（内容为空），
-                        // AnimatedContent 从 0 尺寸跳到按钮尺寸时会被
-                        // 顶栏的固定高度槽裁切 —— 包一层
-                        // `GlassTopAppBarDefaults.ButtonSize` 的 Box，
-                        // 让切换前后尺寸恒定，缩放动画在其中进行。
-                        Box(
-                            modifier = Modifier.size(GlassTopAppBarDefaults.ButtonSize),
-                            contentAlignment = Alignment.Center,
+                        GlassIconButton(
+                            onClick = { if (inSelection) exitSelection() else onBack() },
                         ) {
-                            if (inSelection) {
-                                val allSelected = state.tasks.isNotEmpty() &&
-                                    state.tasks.all { selectedKeys[it.taskKey] == true }
-                                GlassIconButton(
-                                    onClick = {
-                                        if (allSelected) {
-                                            selectedKeys.clear()
-                                        } else {
-                                            state.tasks.forEach { selectedKeys[it.taskKey] = true }
-                                        }
+                            Icon(
+                                imageVector = remember(inSelection) {
+                                    (if (inSelection) {
+                                        MiuixIcons.Symbol.Close1
+                                    } else {
+                                        MiuixIcons.Symbol.ChevronBackward
+                                    }).toImageVector(defaultSize = 28.dp)
+                                },
+                                contentDescription = if (inSelection) "取消选择" else "返回",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                },
+                // 右上角：多选态且有可选项时显示「全选」，否则不显示任何按钮
+                // （下载页同款逻辑：当前页没有可见项时不给空按钮）。
+                actions = {
+                    val hasSelectable = state.tasks.isNotEmpty()
+                    AnimatedContent(
+                        targetState = selectionMode && hasSelectable,
+                        transitionSpec = {
+                            (fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                                scaleIn(initialScale = 0.85f)) togetherWith
+                                (fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                    scaleOut(targetScale = 0.85f))
+                        },
+                        label = "recordTopBarAction",
+                    ) { showSelectAll ->
+                        if (showSelectAll) {
+                            val allSelected = state.tasks.all { selectedKeys[it.taskKey] == true }
+                            GlassIconButton(
+                                onClick = {
+                                    if (allSelected) {
+                                        selectedKeys.clear()
+                                    } else {
+                                        state.tasks.forEach { selectedKeys[it.taskKey] = true }
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
                                     },
-                                ) {
-                                    Icon(
-                                        imageVector = remember {
-                                            MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
-                                        },
-                                        contentDescription = if (allSelected) "取消全选" else "全选",
-                                        tint = if (allSelected) {
-                                            MiuixTheme.colorScheme.primary
-                                        } else {
-                                            MiuixTheme.colorScheme.onSurface
-                                        },
-                                    )
-                                }
+                                    contentDescription = if (allSelected) "取消全选" else "全选",
+                                    tint = if (allSelected) {
+                                        MiuixTheme.colorScheme.primary
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurface
+                                    },
+                                )
                             }
                         }
                     }
@@ -383,12 +406,9 @@ private fun ConvertRecordsContent(
                                 selectedKeys[key] = true
                             },
                             onToggleChecked = {
-                                if (checked) {
-                                    selectedKeys.remove(key)
-                                    if (selectedKeys.isEmpty()) selectionMode = false
-                                } else {
-                                    selectedKeys[key] = true
-                                }
+                                // 多选态保持：取消勾选最后一项**不自动退出多选**
+                                // （与下载页行为一致；退出靠返回键 / 左上角取消按钮）。
+                                if (checked) selectedKeys.remove(key) else selectedKeys[key] = true
                             },
                         )
                     }

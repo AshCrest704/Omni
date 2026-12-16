@@ -12,6 +12,7 @@ import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.downloader.DownloadManager
 import com.ashcrest.omni.core.downloader.DownloadPlanner
 import com.ashcrest.omni.parser.core.MediaInfo
+import com.ashcrest.omni.parser.core.MediaInfoJson
 import com.ashcrest.omni.parser.core.ParseResult
 import com.ashcrest.omni.parser.core.ParserRegistry
 import com.ashcrest.omni.parser.core.TrackVariant
@@ -47,6 +48,7 @@ class HomeViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val clipboardReader: ClipboardReader,
     private val httpFetcher: HttpFetcher,
+    private val parseCacheDao: com.ashcrest.omni.core.database.ParseCacheDao,
 ) : ViewModel() {
 
     /** 一个解析结果 + 它的临时勾选状态 */
@@ -193,6 +195,19 @@ class HomeViewModel @Inject constructor(
 
         parseJob = viewModelScope.launch {
             val settings = settingsRepository.settings.first()
+            // 先查解析缓存：同一链接 30 分钟内重复解析直接命中，省掉 2~4 个网络请求
+            val cached = runCatching { readCache(raw) }.getOrNull()
+            if (cached != null) {
+                val items = cached.map { media -> toResultItem(media, settings) }
+                _state.value = _state.value.copy(
+                    isParsing = false,
+                    results = items,
+                    error = null,
+                )
+                probeSizes(items)
+                return@launch
+            }
+
             val result = runCatching { registry.parse(raw) }
                 .onFailure { Timber.w(it, "解析异常") }
                 .getOrNull()
@@ -205,6 +220,8 @@ class HomeViewModel @Inject constructor(
                         results = items,
                         error = if (items.isEmpty()) "未解析到可下载的内容" else null,
                     )
+                    // 写入解析缓存（30 分钟 TTL），下次同一链接秒出结果
+                    runCatching { writeCache(raw, result.items) }
                     // 结果先上屏，再回来补「文件大小」——不阻塞解析主流程
                     probeSizes(items)
                 }
@@ -225,6 +242,43 @@ class HomeViewModel @Inject constructor(
             }
         }
     }
+
+    /** 缓存有效期：30 分钟（平台直链通常几分钟到几十分钟就会过期） */
+    private val cacheTtlMs = 30 * 60 * 1000L
+
+    /**
+     * 从缓存读取同一链接的解析结果；过期 / 未命中返回 null。
+     *
+     * 缓存 key 统一为「规范化链接的 SHA-256」：解析前还不知道 workId，
+     * 所以必须用链接本身做 key，解析完成后按同一个 key 回写。
+     * 一条缓存 payload 存的是整个 `List<MediaInfo>`（一次解析可能多个作品）。
+     */
+    private suspend fun readCache(url: String): List<MediaInfo>? {
+        val key = cacheKeyOf(url)
+        val entry = parseCacheDao.find(key) ?: return null
+        if (System.currentTimeMillis() - entry.cachedAt > cacheTtlMs) return null
+        return MediaInfoJson.decodeList(entry.payload)
+    }
+
+    /** 把解析结果写入缓存（key = 规范化链接的哈希） */
+    private suspend fun writeCache(url: String, items: List<MediaInfo>) {
+        if (items.isEmpty()) return
+        parseCacheDao.put(
+            com.ashcrest.omni.core.database.ParseCacheEntity(
+                workId = cacheKeyOf(url),
+                platform = items.first().platform.key,
+                payload = MediaInfoJson.encodeList(items),
+                cachedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    /** 缓存 key：规范化链接的 SHA-256（避免超长 URL 当主键） */
+    private fun cacheKeyOf(url: String): String = runCatching {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        md.digest(url.trim().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }.getOrDefault(url.trim())
 
     /** 把一个作品转成可勾选的结果项 */
     /**

@@ -1,5 +1,6 @@
 package com.ashcrest.omni.core.network
 
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -192,7 +193,7 @@ class HttpFetcher @Inject constructor(
     private suspend fun execute(client: OkHttpClient, request: Request): HttpResponse =
         suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
-            continuation.invokeOnCancellation { runCatching { call.cancel() } }
+            continuation.invokeOnCancellation { ignoreFailure { call.cancel() } }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     if (continuation.isCancelled) return

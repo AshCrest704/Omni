@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.ashcrest.omni.core.converter.ConvertManager
 import com.ashcrest.omni.core.converter.ConvertRequest
 import com.ashcrest.omni.core.converter.FormatKind
+import com.ashcrest.omni.core.converter.engine.OfficeText
 import com.ashcrest.omni.core.converter.TargetFormat
 import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.datastore.SettingsRepository
@@ -178,21 +179,27 @@ class ConvertViewModel @Inject constructor(
         // ---- 文档源：按扩展名决定可用的文档目标 ----
         if (sourceKind == FormatKind.DOCUMENT) {
             val isPdf = sourceExt == "pdf"
-            // Office 二进制格式（doc/docx/xls/xlsx/ppt/pptx）需要真正的排版引擎，
-            // framework API 做不到 —— 明确不给目标，避免「点了必然失败」。
-            val officeExts = setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "rtf", "epub")
-            if (sourceExt in officeExts) return emptyList()
+            // OOXML Office 格式（docx/xlsx/pptx）：zip+XML 解包提取文字 →
+            // 可导出 TXT / PDF（只提文字，不还原排版样式，见 OfficeText）。
+            val isOfficeOoxml = OfficeText.isOfficeOoxml(sourceExt)
+            // 其余 Office 二进制格式（doc/xls/ppt/rtf/epub）暂不支持
+            val unsupportedOffice = setOf("doc", "xls", "ppt", "rtf", "epub")
+            if (sourceExt in unsupportedOffice) return emptyList()
 
-            val candidates = if (isPdf) {
-                // PDF 源：只能转图片 / 文本（PDF→PDF 无意义）
-                listOf(
+            val candidates = when {
+                isPdf -> listOf(
+                    // PDF 源：只能转图片 / 文本（PDF→PDF 无意义）
                     TargetFormat.DOC_TO_PNG,
                     TargetFormat.DOC_TO_JPG,
                     TargetFormat.DOC_TO_TXT,
                 )
-            } else {
-                // 纯文本类源：→ PDF / Markdown / HTML
-                listOf(
+                isOfficeOoxml -> listOf(
+                    // Office 源：提取文字 → TXT / PDF
+                    TargetFormat.DOC_TO_TXT,
+                    TargetFormat.DOC_TO_PDF,
+                )
+                else -> listOf(
+                    // 纯文本类源：→ PDF / Markdown / HTML
                     TargetFormat.DOC_TO_PDF,
                     TargetFormat.DOC_TO_MD,
                     TargetFormat.DOC_TO_HTML,

@@ -622,30 +622,21 @@ private fun CapabilityCard() {
         cornerRadius = CardDefaults.CornerRadius,
     ) {
         BasicComponent(
-            title = "容器重封装",
-            summary = "MP4 / MKV / TS 互转、提取音轨，不重编码，秒级完成且画质无损",
-        )
-        BasicComponent(
-            title = "全格式转码",
-            summary = "MP4 / MKV / MOV / WebM / TS / GIF / 动态 WebP，由 FFmpeg 驱动",
+            title = "视频转换",
+            summary = "MP4 / MKV / MOV / WebM / TS / AVI / FLV / WMV / M4V / 3GP / GIF 互转，支持提取音轨",
         )
         BasicComponent(
             title = "音频转换",
-            summary = "MP3 / M4A / AAC / FLAC / WAV / OGG / OPUS 互转",
+            summary = "MP3 / M4A / AAC / FLAC / WAV / OGG / OPUS / AMR / AIFF / WMA 互转",
         )
         BasicComponent(
-            title = "图片处理",
-            summary = "JPG / PNG / WebP 互转，支持缩放与透明通道处理",
+            title = "图片转换",
+            summary = "JPG / PNG / WebP / BMP / TIFF 互转，支持转 PDF",
         )
         BasicComponent(
             title = "文档转换",
-            summary = "PDF 转 PNG / JPG / 纯文本；文本、Markdown、HTML 互转并可导出 PDF。" +
-                "Office 格式（docx / xlsx / pptx）需要排版引擎，暂不支持。",
-        )
-        BasicComponent(
-            title = "引擎",
-            summary = "FFmpeg（LGPL-3.0）+ Android 硬件编解码。" +
-                "H.264/H.265 编码走设备硬件路径，速度约为软件编码的 5~20 倍。",
+            summary = "PDF 转 PNG / JPG / TXT；TXT / Markdown / HTML 互转并导出 PDF；" +
+                "Word / Excel / PowerPoint 可提取文字",
         )
     }
 }

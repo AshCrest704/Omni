@@ -40,6 +40,8 @@ import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.GroupGutter
+import com.ashcrest.omni.core.ui.component.rememberAnimatedTopBarTitle
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
@@ -258,6 +260,15 @@ private fun DownloadScreenContent(
         selectedKeys.clear()
     }
 
+    // 顶栏标题三态 + 淡出→换字→淡入过渡：
+    // 多选态有选中项「已选择 X 项」，一项没选「请选择项目」，普通态「下载」。
+    val titleTarget = when {
+        !selectionMode -> "下载"
+        selectedKeys.isEmpty() -> "请选择项目"
+        else -> "已选择 ${selectedKeys.size} 项"
+    }
+    val (animatedTitle, animatedTitleAlpha) = rememberAnimatedTopBarTitle(titleTarget)
+
     // ---- 返回手势 / 返回键：优先退出多选，而不是直接返回上一级 ----
     //
     // 用 `NavigationBackHandler` 而不是 `BackHandler`：
@@ -309,9 +320,13 @@ private fun DownloadScreenContent(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
+            val baseTitleAlpha = LocalTopAppBarTitleAlpha.current
             GlassTopAppBar(
-                // 多选态标题显示「已选择 X 项」（用户要求）
-                title = if (selectionMode) "已选择 ${selectedKeys.size} 项" else "下载",
+                // 标题三态：普通态「下载」；多选态有选中项「已选择 X 项」、
+                // 一项没选「请选择项目」。切换走淡出→换字→淡入的过渡
+                // （Miuix GlassTopAppBar 的 title 只接受 String，无法放
+                // AnimatedContent；用 titleAlpha 做过渡，时长取 GlassMotion 规格）。
+                title = animatedTitle,
                 // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
                 // 小窗/分屏保持开启，只有极端小窗口才降级（见 allowProgressiveBlur 注释）。
@@ -322,61 +337,60 @@ private fun DownloadScreenContent(
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
                 // 收起侧栏后标题淡出（Mishka 同款）：此时整条内容横贯屏幕，标题多余
-                titleAlpha = LocalTopAppBarTitleAlpha.current,
+                titleAlpha = { baseTitleAlpha() * animatedTitleAlpha() },
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
                 // 判定来自 rememberIsContentScrolled。
                 isContentScrolled = isContentScrolled,
                 navigationIcon = {
-                    // 二级页返回：下载页原本是一级 Tab（不需要返回键），
-                    // 改为从媒体页进入的二级页后必须有返回入口。
-                    GlassIconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = remember {
-                                MiuixIcons.Symbol.ChevronBackward.toImageVector(defaultSize = 28.dp)
-                            },
-                            contentDescription = "返回",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
-                },
-                actions = {
-                    // ## 两种状态互换（用户要求）
-                    //
-                    // - **普通态**：`More` 图标 → 弹出批量操作菜单（全部开始 / 全部暂停）
-                    // - **多选态**：`SelectAll` 图标 → 一键全选当前列表
-                    //
-                    // 全选后图标变**蓝色**（主色），作为「已经全选过了」的状态反馈 ——
-                    // 再点一次也可以，但因为已全选所以是无操作（保持幂等）。
-// ## 两种状态平滑互换（用户要求加过渡动画）
-                    //
-                    // - **普通态**：`More` 图标 → 弹出批量操作菜单（全部开始 / 全部暂停）
-                    // - **多选态**：`SelectAll` 图标 → 一键全选当前列表
-                    //
-                    // 早期用裸 `if/else` 直接切换，图标会「瞬移」替换（用户反馈
-                    // 「很生硬的切换」）。现在用 `AnimatedContent` + Miuix 的
-                    // `GlassMotion.fadeIn/fadeOut` 规格做淡入淡出 + 轻微缩放，
-                    // 与 Miuix 浮层的动效语言一致。
-                    //
-                    // 全选后图标转**主色（蓝）**，作为「已经全选过了」的状态反馈。
+                    // 普通态：返回上一级；多选态：退出多选（icon 换 Close1），
+                    // 切换用与右上角按钮同款的淡入淡出 + 缩放。
                     AnimatedContent(
                         targetState = selectionMode,
                         transitionSpec = {
-                            // 进场：淡入（80ms，Miuix 的 fadeIn 规格）
-                            // 出场：淡出（150ms，比进场慢，避免闪烁）
+                            (fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                                scaleIn(initialScale = 0.85f)) togetherWith
+                                (fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                    scaleOut(targetScale = 0.85f))
+                        },
+                        label = "downloadTopBarNav",
+                    ) { inSelection ->
+                        GlassIconButton(
+                            onClick = { if (inSelection) exitSelection() else onBack() },
+                        ) {
+                            Icon(
+                                imageVector = remember(inSelection) {
+                                    (if (inSelection) {
+                                        MiuixIcons.Symbol.Close1
+                                    } else {
+                                        MiuixIcons.Symbol.ChevronBackward
+                                    }).toImageVector(defaultSize = 28.dp)
+                                },
+                                contentDescription = if (inSelection) "取消选择" else "返回",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    // 普通态 More（批量操作菜单）；多选态 SelectAll（全选当前页可见项）。
+                    // 当前页没有可见项时（如「进行中」Tab 为空）不显示全选 ——
+                    // 否则会出现一个点了没有任何效果的空按钮（用户反馈）。
+                    val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
+                    AnimatedContent(
+                        targetState = selectionMode && visibleKeys.isNotEmpty(),
+                        transitionSpec = {
                             (fadeIn(animationSpec = GlassMotion.fadeIn()) +
                                 scaleIn(initialScale = 0.85f)) togetherWith
                                 (fadeOut(animationSpec = GlassMotion.fadeOut()) +
                                     scaleOut(targetScale = 0.85f))
                         },
                         label = "downloadTopBarAction",
-                    ) { inSelection ->
-                        if (inSelection) {
-                            // 判断是否已全选：当前筛选页可见的任务全部在 selectedKeys 里
-                            val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
-                            val allSelected = visibleKeys.isNotEmpty() &&
-                                visibleKeys.all { selectedKeys[it] == true }
+                    ) { showSelectAll ->
+                        if (showSelectAll) {
+                            // 当前筛选页可见的任务全部在 selectedKeys 里即视为已全选
+                            val allSelected = visibleKeys.all { selectedKeys[it] == true }
 
                             GlassIconButton(
                                 onClick = {
@@ -401,7 +415,7 @@ private fun DownloadScreenContent(
                                     },
                                 )
                             }
-                        } else {
+                        } else if (!selectionMode) {
                             GlassIconButton(
                                 onClick = { moreMenuOpen = true },
                                 modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),

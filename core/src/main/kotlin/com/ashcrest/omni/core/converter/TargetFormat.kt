@@ -90,8 +90,8 @@ enum class TargetFormat(
     /** 纯文本 / Markdown / HTML → PDF：`StaticLayout` 排版后逐页写入 */
     DOC_TO_PDF("doc_pdf", "PDF 文档", "pdf", "application/pdf", FormatKind.DOCUMENT, Engine.DOC),
 
-    /** PDF → 纯文本：`PdfRenderer` 渲染每页后用文字层提取 */
-    DOC_TO_TXT("doc_txt", "纯文本", "txt", "text/plain", FormatKind.DOCUMENT, Engine.DOC),
+    /** PDF → TXT：`PdfRenderer` 渲染每页后用文字层提取 */
+    DOC_TO_TXT("doc_txt", "TXT 文件", "txt", "text/plain", FormatKind.DOCUMENT, Engine.DOC),
 
     /** PDF → PNG 图片：`PdfRenderer` 逐页渲染 */
     DOC_TO_PNG("doc_png", "PNG 图片", "png", "image/png", FormatKind.DOCUMENT, Engine.DOC),

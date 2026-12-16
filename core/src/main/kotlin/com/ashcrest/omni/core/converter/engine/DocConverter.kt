@@ -80,6 +80,7 @@ class DocConverter @Inject constructor(
         val sourceName = request.sourceName
         val sourceExt = sourceName.substringAfterLast('.', "").lowercase()
         val isPdfSource = sourceExt == "pdf"
+        val isOfficeSource = OfficeText.isOfficeOoxml(sourceExt)
 
         val outputUri = when (request.target) {
             // ---- PDF 源 → 图片 ----
@@ -88,17 +89,24 @@ class DocConverter @Inject constructor(
                 pdfToImages(request, request.target == TargetFormat.DOC_TO_JPG, onProgress)
             }
 
-            // ---- PDF 源 → 纯文本 ----
+            // ---- PDF / Office 源 → TXT ----
             TargetFormat.DOC_TO_TXT -> {
-                requirePdf(request, isPdfSource)
-                val text = pdfToText(request, onProgress)
+                val text = when {
+                    isPdfSource -> pdfToText(request, onProgress)
+                    isOfficeSource -> extractOfficeText(request, sourceExt, onProgress)
+                    else -> readSourceText(request)
+                }
                 val name = buildOutputName(request, "txt")
                 StorageWriter.writeText(context, request.outputTreeUri, name, "text/plain", text)
             }
 
-            // ---- 文本源 → PDF ----
+            // ---- 文本 / Office 源 → PDF ----
             TargetFormat.DOC_TO_PDF -> {
-                val text = readSourceText(request)
+                val text = if (isOfficeSource) {
+                    extractOfficeText(request, sourceExt, onProgress)
+                } else {
+                    readSourceText(request)
+                }
                 val name = buildOutputName(request, "pdf")
                 textToPdf(request, text, name, onProgress)
             }
@@ -358,6 +366,31 @@ class DocConverter @Inject constructor(
     }
 
     // ------------------------------------------------------------------ 工具
+
+    /**
+     * 从 Office OOXML 文件中提取文字（docx / xlsx / pptx）。
+     *
+     * 只提取文字、不还原排版 —— 提取结果直接作为 TXT 或送进 `textToPdf` 排版。
+     */
+    private fun extractOfficeText(
+        request: ConvertRequest,
+        ext: String,
+        onProgress: (ConvertProgress) -> Unit,
+    ): String {
+        onProgress(ConvertProgress.Running(0.2f, "提取文字"))
+        val src = copyUriToCache(request.sourceUri)
+        return try {
+            OfficeText.extract(src, ext).ifBlank {
+                throw IOException("该文档没有可提取的文字内容")
+            }
+        } catch (e: IOException) {
+            throw e
+        } catch (e: Exception) {
+            throw IOException("无法解析该 Office 文档：${e.message ?: "格式不受支持"}")
+        } finally {
+            src.delete()
+        }
+    }
 
     private fun requirePdf(request: ConvertRequest, isPdfSource: Boolean) {
         if (!isPdfSource) {

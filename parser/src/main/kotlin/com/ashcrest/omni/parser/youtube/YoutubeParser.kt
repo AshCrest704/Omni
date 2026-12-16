@@ -154,7 +154,7 @@ class YoutubeParser @Inject constructor(
         val durationMs = (details?.long("lengthSeconds") ?: 0L) * 1000
         val cover = details?.at("thumbnail").obj()
             ?.at("thumbnails").arr()
-            ?.lastOrNull()?.obj()
+            .lastOrNull()?.obj()
             ?.str("url").orEmpty()
 
         val streaming = player.at("streamingData").obj() ?: return null
