@@ -748,7 +748,14 @@ private fun DownloadScreenContent(
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                text = "确定删除该任务？",
+                                // 文案随选中数量变化（用户要求）：
+                                // 单个 → 「确定要删除该文件吗？」
+                                // 多个 → 「确定要删除所选的 N 个文件吗？」
+                                text = if (selectedKeys.size > 1) {
+                                    "确定要删除所选的${selectedKeys.size}个文件吗？"
+                                } else {
+                                    "确定要删除该文件吗？"
+                                },
                                 style = MiuixTheme.textStyles.body1,
                                 // 用主文字色而非 `onSurfaceVariantSummary`（次级色太暗淡），
                                 // 这是删除确认的核心问句，必须清晰可读。

@@ -11,7 +11,7 @@ import os
 import struct
 import sys
 
-SRC = r"D:\Android\素材\Omni_grid"
+SRC = r"D:\Android\素材\Omni"
 DST = r"D:\Android\Code\Omni\core\src\main\res\drawable"
 
 # AAPT 内置属性 id -> 名称（AXML 里 name 为空时靠这个还原）
@@ -45,25 +45,13 @@ ENUM_ATTRS = {
 }
 
 SPECIAL = {
-    # 「_phones」后缀 = 手机版图形（viewport 64、留白更大）
-    "pdf_phones": "ic_file_pdf",
-    "word_phones": "ic_file_doc",
-    "xls_phones": "ic_file_xls",
-    "ppt_phones": "ic_file_pptx",
-    "txt_phones": "ic_file_txt",
-    "picture_phones": "ic_file_picture",
-    "video_phones": "ic_file_video",
-    "musics": "ic_file_music",
-    "default_phones": "ic_file_unknown",
-    "apk_phones": "ic_file_apk",
-    "zip_phones": "ic_file_zip",
-    # 命名与旧库不同的格式
-    "grid_ic_md": "ic_file_markdown",
-    "number": "ic_file_numbers",
-    "page": "ic_file_pages",
-    "aazw3": "ic_file_azw3",
-    "vcfs": "ic_file_contacts",
+    "picture": "ic_file_picture",
+    "video": "ic_file_video",
+    "music": "ic_file_music",
+    "unknown": "ic_file_unknown",
+    "package": "ic_file_package",
     "theme": "ic_file_theme",
+    "contacts": "ic_file_contacts",
 }
 
 def read_string_pool(buf, off):

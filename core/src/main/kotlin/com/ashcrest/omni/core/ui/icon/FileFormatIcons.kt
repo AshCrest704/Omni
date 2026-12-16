@@ -8,12 +8,12 @@ import com.ashcrest.omni.core.R
  *
  * ## 来源
  *
- * 由 `tools/convert_axml.py` 从素材库（Omni_grid，手机版图形）
- * 的 AXML 还原而来，共 119 个格式。资源名统一为 `ic_file_<ext>`。
+ * 由 `tools/convert_axml.py` 从素材库（Omni）的 AXML 还原而来，
+ * 共 119 个格式。资源名统一为 `ic_file_<ext>`。
  *
  * ## 图标选取顺序
  *
- * 1. [table]：源/目标扩展名的专属图标
+ * 1. [table]：扩展名的专属图标
  * 2. [aliases]：缩写或同格式多扩展名（`.md`、`.docx` 等）
  * 3. 大类兜底（picture / video / music）
  * 4. [unknown]
@@ -26,7 +26,6 @@ object FileFormatIcons {
     /** 扩展名 -> 图标资源。key 为小写、不含点的扩展名。 */
     private val table: Map<String, Int> = mapOf(
         "3dm" to R.drawable.ic_file_3dm,
-        "3ds" to R.drawable.ic_file_3ds,
         "3gpp" to R.drawable.ic_file_3gpp,
         "3mf" to R.drawable.ic_file_3mf,
         "7z" to R.drawable.ic_file_7z,
@@ -37,7 +36,6 @@ object FileFormatIcons {
         "amf" to R.drawable.ic_file_amf,
         "amr" to R.drawable.ic_file_amr,
         "ape" to R.drawable.ic_file_ape,
-        "apk" to R.drawable.ic_file_apk,
         "arw" to R.drawable.ic_file_arw,
         "awb" to R.drawable.ic_file_awb,
         "azw3" to R.drawable.ic_file_azw3,
@@ -51,27 +49,27 @@ object FileFormatIcons {
         "contacts" to R.drawable.ic_file_contacts,
         "cr2" to R.drawable.ic_file_cr2,
         "csv" to R.drawable.ic_file_csv,
+        "cy" to R.drawable.ic_file_cy,
         "dae" to R.drawable.ic_file_dae,
         "dat" to R.drawable.ic_file_dat,
         "db" to R.drawable.ic_file_db,
         "dcm" to R.drawable.ic_file_dcm,
         "dff" to R.drawable.ic_file_dff,
         "doc" to R.drawable.ic_file_doc,
+        "docx" to R.drawable.ic_file_docx,
         "dps" to R.drawable.ic_file_dps,
         "dpt" to R.drawable.ic_file_dpt,
         "drawio" to R.drawable.ic_file_drawio,
         "dsf" to R.drawable.ic_file_dsf,
-        "dwf" to R.drawable.ic_file_dwf,
         "dwg" to R.drawable.ic_file_dwg,
         "dxf" to R.drawable.ic_file_dxf,
         "eps" to R.drawable.ic_file_eps,
         "epub" to R.drawable.ic_file_epub,
-        "et" to R.drawable.ic_file_et,
         "ett" to R.drawable.ic_file_ett,
         "exe" to R.drawable.ic_file_exe,
         "fbx" to R.drawable.ic_file_fbx,
         "fcstd" to R.drawable.ic_file_fcstd,
-        "flce" to R.drawable.ic_file_flce,
+        "flac" to R.drawable.ic_file_flac,
         "fods" to R.drawable.ic_file_fods,
         "fodt" to R.drawable.ic_file_fodt,
         "glb" to R.drawable.ic_file_glb,
@@ -88,11 +86,11 @@ object FileFormatIcons {
         "log" to R.drawable.ic_file_log,
         "m4a" to R.drawable.ic_file_m4a,
         "markdown" to R.drawable.ic_file_markdown,
-        "mid" to R.drawable.ic_file_mid,
         "mka" to R.drawable.ic_file_mka,
         "mobi" to R.drawable.ic_file_mobi,
         "mp2" to R.drawable.ic_file_mp2,
         "mp3" to R.drawable.ic_file_mp3,
+        "mp4" to R.drawable.ic_file_mp4,
         "mpga" to R.drawable.ic_file_mpga,
         "music" to R.drawable.ic_file_music,
         "nef" to R.drawable.ic_file_nef,
@@ -109,16 +107,19 @@ object FileFormatIcons {
         "otp" to R.drawable.ic_file_otp,
         "ots" to R.drawable.ic_file_ots,
         "ott" to R.drawable.ic_file_ott,
+        "package" to R.drawable.ic_file_package,
         "pages" to R.drawable.ic_file_pages,
         "pdf" to R.drawable.ic_file_pdf,
         "picture" to R.drawable.ic_file_picture,
+        "pl" to R.drawable.ic_file_pl,
         "ply" to R.drawable.ic_file_ply,
         "pps" to R.drawable.ic_file_pps,
         "pptx" to R.drawable.ic_file_pptx,
         "psd" to R.drawable.ic_file_psd,
+        "pw" to R.drawable.ic_file_pw,
         "py" to R.drawable.ic_file_py,
+        "r1" to R.drawable.ic_file_r1,
         "sh" to R.drawable.ic_file_sh,
-        "six" to R.drawable.ic_file_six,
         "step" to R.drawable.ic_file_step,
         "stl" to R.drawable.ic_file_stl,
         "svg" to R.drawable.ic_file_svg,
@@ -143,30 +144,20 @@ object FileFormatIcons {
         "xls" to R.drawable.ic_file_xls,
         "xmind" to R.drawable.ic_file_xmind,
         "xml" to R.drawable.ic_file_xml,
-        "zip" to R.drawable.ic_file_zip,
     )
 
     /** 扩展名别名：素材按格式名命名，扩展名常是缩写。 */
     private val aliases: Map<String, Int> = mapOf(
         "md" to R.drawable.ic_file_markdown,
         "markdown" to R.drawable.ic_file_markdown,
-        "docx" to R.drawable.ic_file_doc,
+        "docx" to R.drawable.ic_file_docx,
         "xls" to R.drawable.ic_file_xls,
         "xlsx" to R.drawable.ic_file_xls,
-        "et" to R.drawable.ic_file_et,
         "ppt" to R.drawable.ic_file_pptx,
         "pptx" to R.drawable.ic_file_pptx,
-        "dps" to R.drawable.ic_file_dps,
-        "wps" to R.drawable.ic_file_wps,
         "azw3" to R.drawable.ic_file_azw3,
-        "apk" to R.drawable.ic_file_apk,
-        "zip" to R.drawable.ic_file_zip,
-        "gz" to R.drawable.ic_file_gz,
-        "tar" to R.drawable.ic_file_tar,
-        "tgz" to R.drawable.ic_file_tgz,
         "vcf" to R.drawable.ic_file_contacts,
         "contacts" to R.drawable.ic_file_contacts,
-        "mid" to R.drawable.ic_file_mid,
         "htm" to R.drawable.ic_file_html,
         "jpeg" to R.drawable.ic_file_picture,
         "jpg" to R.drawable.ic_file_picture,
@@ -186,6 +177,9 @@ object FileFormatIcons {
         "cfg" to R.drawable.ic_file_cfg,
         "dat" to R.drawable.ic_file_dat,
         "csv" to R.drawable.ic_file_csv,
+        "numbers" to R.drawable.ic_file_numbers,
+        "pages" to R.drawable.ic_file_pages,
+        "package" to R.drawable.ic_file_package,
     )
 
     /** 按扩展名取图标；未知扩展名回落到 [unknown]。 */

@@ -72,6 +72,7 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
@@ -460,7 +461,14 @@ private fun ConvertRecordsContent(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            text = "确定删除选中的 ${selectedKeys.size} 条记录？",
+                            // 文案随选中数量变化（与下载页弹窗统一）：
+                            // 单个 → 「确定要删除该文件吗？」
+                            // 多个 → 「确定要删除所选的 N 个文件吗？」
+                            text = if (selectedKeys.size > 1) {
+                                "确定要删除所选的${selectedKeys.size}个文件吗？"
+                            } else {
+                                "确定要删除该文件吗？"
+                            },
                             style = MiuixTheme.textStyles.body1,
                             color = MiuixTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
@@ -694,29 +702,40 @@ private fun ConvertRecordCard(
             // 右：多选态显示勾选框，进场/退场动画与下载页同一套规格
             // （`GlassMotion` 的 fadeIn/fadeOut + 0.85 spring）。
             // Checkbox 的 `onClick = null`：点击由卡片统一处理。
-            endActions = if (selectionMode) {
-                {
-                    AnimatedVisibility(
-                        visible = selectionMode,
-                        enter = fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                            expandHorizontally(
-                                expandFrom = Alignment.End,
-                                animationSpec = GlassMotion.springOf(0.85f, 0.3f),
-                            ),
-                        exit = fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                            shrinkHorizontally(
-                                shrinkTowards = Alignment.End,
-                                animationSpec = GlassMotion.springOf(0.85f, 0.3f),
-                            ),
-                    ) {
+            // 右：多选态显示勾选框，出现动画与下载页同一套规格。
+            //
+            // ## 为什么不能用 `AnimatedVisibility`
+            //
+            // `endActions = if (selectionMode) {...} else null` 的写法里，
+            // `selectionMode` 翻 true 时整个 slot 从 null 直接挂载，
+            // `AnimatedVisibility` **首次组合时 `visible` 已是 true** ——
+            // 进场动画根本不会播，勾选框是「直接出现」的（用户反馈）。
+            //
+            // 下载页的做法：`AnimatedContent` **始终组合**，
+            // 按目标状态渲染内容，切换走 `SizeTransform(clip = false)` +
+            // folme spring —— 宽度从 0 弹开，勾选框才有「出现」的动画。
+            endActions = {
+                AnimatedContent(
+                    targetState = selectionMode,
+                    transitionSpec = {
+                        (fadeIn(animationSpec = GlassMotion.fadeIn()) togetherWith
+                            fadeOut(animationSpec = GlassMotion.fadeOut()))
+                            .using(
+                                SizeTransform(clip = false) { _, _ ->
+                                    GlassMotion.springOf(0.85f, 0.3f)
+                                },
+                            )
+                    },
+                    contentAlignment = Alignment.CenterEnd,
+                    label = "recordEndAction",
+                ) { inSelection ->
+                    if (inSelection) {
                         MiuixCheckbox(
                             state = if (checked) ToggleableState.On else ToggleableState.Off,
                             onClick = null,
                         )
                     }
                 }
-            } else {
-                null
             },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {
