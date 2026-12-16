@@ -541,6 +541,10 @@ private fun ConvertRecordCard(
     val resultIcon = remember(targetExt, target) {
         when {
             FileFormatIcons.has(targetExt) -> FileFormatIcons.forExtension(targetExt)
+            // 文档目标是「文档大类」，但产物可能是图片（pdf → png/jpg）——
+            // 素材库没有 png/jpg 专属图标，按扩展名退到 Picture 图标。
+            target?.kind == FormatKind.DOCUMENT &&
+                targetExt in ImageExtensionSet -> FileFormatIcons.picture
             target != null -> FileFormatIcons.forKind(target.kind.name)
             else -> FileFormatIcons.unknown
         }
@@ -689,6 +693,11 @@ private fun ConvertRecordCard(
 
 /** 记录组首/尾行的圆角（与 `CardDefaults.CornerRadius` 一致）。 */
 private val RecordCornerRadius = 16.dp
+
+/** 文档转换产物里「本质是图片」的扩展名（素材库无专属图标时退 Picture）。 */
+private val ImageExtensionSet = setOf(
+    "png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "heic", "heif",
+)
 
 /**
  * 从 MIME + 扩展名推断源文件的媒体大类。
