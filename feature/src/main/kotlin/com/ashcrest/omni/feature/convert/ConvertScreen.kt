@@ -50,6 +50,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.res.painterResource
+import com.ashcrest.omni.core.ui.icon.FileFormatIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -640,22 +642,21 @@ private val FormatKind.safeLabel: String
     get() = if (this == FormatKind.UNKNOWN) "未知类型" else label
 
 /**
- * 源文件媒体预览。
+ * 源文件缩略图（52dp 圆角方块）。
  *
- * ## 为什么图片和视频用两套实现
+ * ## 显示优先级
  *
- * - **图片**：Coil 的 `AsyncImage` 直接解码成 `ImageBitmap`，是 Compose 原生绘制，
- *   不需要平台视图，缩放/圆角/裁剪全部走 `Modifier`。
- * - **视频**：Compose 没有内置播放器，必须用平台视图。这里用
- *   `AndroidView` 包 `VideoView` —— 它是 framework 自带实现，零额外依赖，
- *   支持 `setVideoURI` + `start/pause` + `seekTo`，足够做「选中后预览」。
+ * 1. **图片** → Coil 加载原图
+ * 2. **视频** → Coil 抽一帧（依赖 `coil-video` 的 `VideoFrameDecoder`）
+ *    + 播放角标（`Start`，wght 250）
+ * 3. **加载失败 / 无画面** → 按格式从素材库图标表取图
+ *    （图片失败用 `Picture`、视频失败用 `Video`、其它按扩展名）
  *
- * 两者都裁成 16:9 圆角块，视觉上连续。
+ * ## 为什么要 `previewFailed` 状态
  *
- * ## 为什么不用 ExoPlayer / Media3
- *
- * 转换页只需要「确认选对了文件」这一个用途，不需要精确帧控、字幕、码率切换。
- * 为一个预览引入 Media3（约 1.5MB）不划算，`VideoView` 已经够用。
+ * `AsyncImage` 解码失败时不会自动消失 —— 它保持空白，用户看到的是
+ * 一个没有任何内容的色块。这里在 `onError` 里翻转状态，
+ * 下一帧换成格式图标，保证「永远有东西可看」。
  */
 @Composable
 private fun SourceThumbnail(
@@ -664,15 +665,28 @@ private fun SourceThumbnail(
 ) {
     val shape = RoundedCornerShape(12.dp)
     val context = LocalContext.current
+    val isMedia = source.kind == FormatKind.IMAGE || source.kind == FormatKind.VIDEO
+
+    // 加载失败标记：key 绑定 uri，换文件时自动重置
+    var previewFailed by remember(source.uri) { mutableStateOf(false) }
+
+    // 回退图标：图片→Picture、视频→Video、其它按扩展名
+    val fallbackIcon = remember(source.uri, source.kind, source.extension) {
+        when (source.kind) {
+            FormatKind.IMAGE -> FileFormatIcons.picture
+            FormatKind.VIDEO -> FileFormatIcons.video
+            FormatKind.AUDIO -> FileFormatIcons.music
+            else -> FileFormatIcons.forExtension(source.extension)
+        }
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(MiuixTheme.colorScheme.surfaceContainer)
             // 点击 → 交给系统处理（相册看大图 / 播放器播视频）。
-            // 用 `ACTION_VIEW` 而不是自建播放器：用户要求「使用系统自带的相册」。
             .then(
-                if (source.kind == FormatKind.IMAGE || source.kind == FormatKind.VIDEO) {
+                if (isMedia && !previewFailed) {
                     Modifier.clickable { openWithSystem(context, source.uri) }
                 } else {
                     Modifier
@@ -680,29 +694,25 @@ private fun SourceThumbnail(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        when (source.kind) {
-            FormatKind.IMAGE -> {
+        when {
+            // ---- 图片 ----
+            isMedia && !previewFailed && source.kind == FormatKind.IMAGE -> {
                 AsyncImage(
                     model = source.uri,
                     contentDescription = source.name,
                     contentScale = ContentScale.Crop,
+                    onError = { previewFailed = true },
                     modifier = Modifier.fillMaxSize(),
                 )
             }
 
-            FormatKind.VIDEO -> {
-                // 视频：取一帧作为缩略图。
-                //
-                // Coil 3 的 `coil-video` 提供 `VideoFrameDecoder`，会对视频 uri
-                // 走 `MediaMetadataRetriever` 抽帧 —— 之前没加这个模块，
-                // `AsyncImage` 拿到视频 uri 只会失败（用户反馈「视频不显示封面」）。
-                //
-                // 播放角标用 `Start` 图标 + `SymbolWeights.Light`（wght = 250）：
-                // 这是「内容类」图标的推荐字重，比 Regular(330) 细、在小尺寸下更清晰。
+            // ---- 视频：抽帧 + 播放角标 ----
+            isMedia && !previewFailed -> {
                 AsyncImage(
                     model = source.uri,
                     contentDescription = source.name,
                     contentScale = ContentScale.Crop,
+                    onError = { previewFailed = true },
                     modifier = Modifier.fillMaxSize(),
                 )
                 Box(
@@ -726,18 +736,13 @@ private fun SourceThumbnail(
                 }
             }
 
+            // ---- 回退：格式图标 ----
             else -> {
-                // 音频 / 未知：没有画面可预览，用类型图标占位
                 Icon(
-                    imageVector = remember(source.kind) {
-                        (when (source.kind) {
-                            FormatKind.AUDIO -> MiuixIcons.Symbol.Video
-                            else -> MiuixIcons.Symbol.File
-                        }).toImageVector(defaultSize = 24.dp)
-                    },
-                    contentDescription = source.kind.label,
+                    painter = painterResource(fallbackIcon),
+                    contentDescription = source.kind.safeLabel,
                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(30.dp),
                 )
             }
         }

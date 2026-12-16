@@ -38,6 +38,10 @@ import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.shape.CircleShape
 import top.yukonga.miuix.kmp.icon.symbol.Start
+import androidx.compose.ui.res.painterResource
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.ashcrest.omni.core.ui.icon.FileFormatIcons
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -329,6 +333,22 @@ private fun ConvertRecordCard(
                     sourceKindOf(task.sourceMime, task.sourceName)
                 }
                 val hasPreview = sourceKind == FormatKind.IMAGE || sourceKind == FormatKind.VIDEO
+                val sourceExt = remember(task.sourceName) {
+                    task.sourceName.substringAfterLast('.', "").lowercase()
+                }
+                // 缩略图加载失败时回落到的格式图标：
+                // 图片 → Picture、视频 → Video、其它 → 按扩展名查表
+                val fallbackIcon = remember(sourceExt, sourceKind, targetKind) {
+                    when {
+                        sourceKind == FormatKind.IMAGE -> FileFormatIcons.picture
+                        sourceKind == FormatKind.VIDEO -> FileFormatIcons.video
+                        else -> FileFormatIcons.forExtension(
+                            sourceExt.ifBlank { task.targetFormat },
+                        )
+                    }
+                }
+
+                var previewFailed by remember(task.taskKey) { mutableStateOf(false) }
 
                 Box(
                     modifier = Modifier
@@ -344,11 +364,15 @@ private fun ConvertRecordCard(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (hasPreview) {
+                    if (hasPreview && !previewFailed) {
+                        // 图片/视频：优先显示源文件缩略图。
+                        // `onError` 把 `previewFailed` 置真 → 下一帧回落到格式图标，
+                        // 不会停在空白方块上。
                         AsyncImage(
                             model = task.sourceUri,
                             contentDescription = task.sourceName,
                             contentScale = ContentScale.Crop,
+                            onError = { previewFailed = true },
                             modifier = Modifier.fillMaxSize(),
                         )
                         if (sourceKind == FormatKind.VIDEO) {
@@ -373,20 +397,14 @@ private fun ConvertRecordCard(
                             }
                         }
                     } else {
-                        val icon = when (targetKind) {
-                            FormatKind.VIDEO -> MiuixIcons.Symbol.Video
-                            FormatKind.AUDIO -> MiuixIcons.Symbol.Audio
-                            FormatKind.IMAGE -> MiuixIcons.Symbol.Image
-                            else -> MiuixIcons.Symbol.File
-                        }
+                        // 无缩略图 / 加载失败 / 非媒体文件：显示按格式区分的图标。
+                        //
+                        // 用 `painterResource` 而非 `ImageVector`：这些是从素材库
+                        // 还原的 vector drawable，直接交给 Compose 绘制即可，
+                        // 不需要转成 ImageVector（省一次解析）。
                         Icon(
-                            imageVector = remember(icon) {
-                                icon.toImageVector(
-                                    weight = SymbolWeights.Light,
-                                    defaultSize = 26.dp,
-                                )
-                            },
-                            contentDescription = targetKind.label,
+                            painter = painterResource(fallbackIcon),
+                            contentDescription = task.sourceName,
                             tint = Color.White,
                             modifier = Modifier.size(26.dp),
                         )
