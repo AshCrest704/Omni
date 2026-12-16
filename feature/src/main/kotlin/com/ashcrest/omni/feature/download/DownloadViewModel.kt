@@ -46,9 +46,11 @@ class DownloadViewModel @Inject constructor(
                 DownloadStatus.PAUSED,
             )
 
-        val canPause: Boolean get() = status == DownloadStatus.RUNNING
-        val canResume: Boolean get() = status == DownloadStatus.PAUSED
-        val canRetry: Boolean get() = status == DownloadStatus.FAILED
+        /** 系统下载器任务：不支持暂停/继续/重试，UI 不显示操作按钮 */
+        val isSystemTask: Boolean get() = entity.isSystemTask
+        val canPause: Boolean get() = !isSystemTask && status == DownloadStatus.RUNNING
+        val canResume: Boolean get() = !isSystemTask && status == DownloadStatus.PAUSED
+        val canRetry: Boolean get() = !isSystemTask && status == DownloadStatus.FAILED
     }
 
     /** 页面状态 */

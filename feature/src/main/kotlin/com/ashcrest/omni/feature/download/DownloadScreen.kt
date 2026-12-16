@@ -101,6 +101,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -308,7 +310,8 @@ private fun DownloadScreenContent(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             GlassTopAppBar(
-                title = "下载",
+                // 多选态标题显示「已选择 X 项」（用户要求）
+                title = if (selectionMode) "已选择 ${selectedKeys.size} 项" else "下载",
                 // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
                 // 小窗/分屏保持开启，只有极端小窗口才降级（见 allowProgressiveBlur 注释）。
@@ -764,12 +767,20 @@ private fun DownloadScreenContent(
                             )
                             Spacer(Modifier.height(16.dp))
 
-                            // 「同时删除本地文件」：只有 Checkbox 本身响应点击
-                            // （用户要求）—— 整行不包 clickable，也就没有
-                            // 覆盖整行的按压压暗；按压反馈只出现在方块上。
+                            // 「同时删除本地文件」：整行可点，但**不需要压暗效果**
+                            // （用户要求）—— `clickable` 的 indication 传 null，
+                            // 整行可点但不显示任何按压叠加层；
+                            // 勾选框自身 onClick 置 null，点击交给整行统一处理。
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(
+                                        interactionSource = null,
+                                        indication = null,
+                                        onClick = { deleteWithLocalFiles = !deleteWithLocalFiles },
+                                    )
+                                    .padding(vertical = 8.dp),
                             ) {
                                 MiuixCheckbox(
                                     state = if (deleteWithLocalFiles) {
@@ -777,7 +788,7 @@ private fun DownloadScreenContent(
                                     } else {
                                         ToggleableState.Off
                                     },
-                                    onClick = { deleteWithLocalFiles = !deleteWithLocalFiles },
+                                    onClick = null,
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(

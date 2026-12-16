@@ -99,38 +99,107 @@ class SystemDownloader @Inject constructor(
     /**
      * 把一批任务交给系统下载器。
      *
-     * @return 成功 enqueue 的数量。单个任务失败不阻断其余任务。
+     * @return 成功入队的 `(MediaJob, 系统下载 id)` 列表；单个失败不阻断其余任务。
      */
-    fun enqueue(jobs: List<MediaJob>, settings: OmniSettings): Int {
-        if (jobs.isEmpty()) return 0
+    fun enqueueWithIds(jobs: List<MediaJob>, settings: OmniSettings): List<Pair<MediaJob, Long>> {
+        if (jobs.isEmpty()) return emptyList()
 
         val manager = context.getSystemService(AndroidDownloadManager::class.java)
         if (manager == null) {
             Timber.w("系统下载器不可用（DownloadManager 为 null）")
             toast("系统下载器不可用，请改用内置下载器")
-            return 0
+            return emptyList()
         }
 
-        var accepted = 0
+        val accepted = ArrayList<Pair<MediaJob, Long>>()
         var lastError: String? = null
 
         for (job in jobs) {
             try {
                 val request = buildRequest(job)
-                manager.enqueue(request)
-                accepted++
+                val id = manager.enqueue(request)
+                if (id > 0L) accepted.add(job to id)
             } catch (t: Throwable) {
                 lastError = t.message
                 Timber.w(t, "系统下载器入队失败：%s", job.jobKey)
             }
         }
 
-        if (accepted > 0) {
-            toast(handoffMessage(accepted, jobs.size))
+        if (accepted.isNotEmpty()) {
+            toast(handoffMessage(accepted.size, jobs.size))
         } else {
             toast("系统下载器入队失败：${lastError ?: "未知原因"}")
         }
         return accepted
+    }
+
+    /**
+     * 把一批任务交给系统下载器。
+     *
+     * @return 成功 enqueue 的数量。单个任务失败不阻断其余任务。
+     */
+    fun enqueue(jobs: List<MediaJob>, settings: OmniSettings): Int =
+        enqueueWithIds(jobs, settings).size
+
+    /**
+     * 从系统下载器查询一批任务的当前状态。
+     *
+     * @return 下载 id → (状态, 已下载字节, 总字节, 本地 uri 或空, 失败原因)
+     */
+    fun query(ids: List<Long>): Map<Long, SystemTaskStatus> {
+        if (ids.isEmpty()) return emptyMap()
+        val manager = context.getSystemService(AndroidDownloadManager::class.java) ?: return emptyMap()
+        val out = HashMap<Long, SystemTaskStatus>()
+        val cursor = runCatching {
+            manager.query(AndroidDownloadManager.Query().setFilterById(*ids.toLongArray()))
+        }.getOrNull() ?: return emptyMap()
+        cursor.use { c ->
+            val idIdx = c.getColumnIndex(AndroidDownloadManager.COLUMN_ID)
+            val statusIdx = c.getColumnIndex(AndroidDownloadManager.COLUMN_STATUS)
+            val bytesIdx = c.getColumnIndex(AndroidDownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            val totalIdx = c.getColumnIndex(AndroidDownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            val uriIdx = c.getColumnIndex(AndroidDownloadManager.COLUMN_LOCAL_URI)
+            val reasonIdx = c.getColumnIndex(AndroidDownloadManager.COLUMN_REASON)
+            while (c.moveToNext()) {
+                val id = if (idIdx >= 0) c.getLong(idIdx) else continue
+                val status = if (statusIdx >= 0) c.getInt(statusIdx) else -1
+                val downloaded = if (bytesIdx >= 0) c.getLong(bytesIdx) else 0L
+                val total = if (totalIdx >= 0) c.getLong(totalIdx) else 0L
+                val uri = if (uriIdx >= 0) c.getString(uriIdx).orEmpty() else ""
+                val reason = if (reasonIdx >= 0) c.getInt(reasonIdx) else 0
+                out[id] = SystemTaskStatus(status, downloaded, total, uri, reason)
+            }
+        }
+        return out
+    }
+
+    /** 取消一个系统下载任务（尽力而为）。 */
+    fun remove(id: Long) {
+        runCatching {
+            context.getSystemService(AndroidDownloadManager::class.java)?.remove(id)
+        }
+    }
+
+    /** 系统下载器的一条任务状态快照。 */
+    data class SystemTaskStatus(
+        val status: Int,
+        val downloaded: Long,
+        val total: Long,
+        val localUri: String,
+        val reason: Int,
+    )
+
+    /**
+     * 把系统下载状态映射成应用内状态。
+     *
+     * 注意 `DownloadManager.STATUS_PENDING` / `RUNNING` / `PAUSED` 在系统里
+     * 都算「未完成」，这里统一映射成 RUNNING（下载页只区分进行中/已完成）。
+     */
+    fun mapStatus(status: Int): String = when (status) {
+        AndroidDownloadManager.STATUS_SUCCESSFUL -> com.ashcrest.omni.core.database.DownloadStatus.COMPLETED.name
+        AndroidDownloadManager.STATUS_FAILED -> com.ashcrest.omni.core.database.DownloadStatus.FAILED.name
+        AndroidDownloadManager.STATUS_PAUSED -> com.ashcrest.omni.core.database.DownloadStatus.PAUSED.name
+        else -> com.ashcrest.omni.core.database.DownloadStatus.RUNNING.name
     }
 
     /**

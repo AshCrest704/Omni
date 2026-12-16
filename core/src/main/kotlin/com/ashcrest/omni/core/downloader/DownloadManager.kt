@@ -9,6 +9,7 @@ import com.ashcrest.omni.core.database.ConvertTaskDao
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.database.DownloadTaskDao
 import com.ashcrest.omni.core.database.DownloadTaskEntity
+import com.ashcrest.omni.core.database.SYSTEM_TASK_PREFIX
 import com.ashcrest.omni.core.datastore.OmniSettings
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.downloader.engine.ChunkPlanner
@@ -150,9 +151,46 @@ class DownloadManager @Inject constructor(
         settings = current
 
         if (current.preferSystemDownloader) {
-            val accepted = systemDownloader.enqueue(jobs, current)
-            Timber.i("系统下载器：交接 %d/%d 个任务", accepted, jobs.size)
-            return accepted
+            val accepted = systemDownloader.enqueueWithIds(jobs, current)
+            Timber.i("系统下载器：交接 %d/%d 个任务", accepted.size, jobs.size)
+            if (accepted.isNotEmpty()) {
+                // 系统下载器的任务也写进任务表（用户要求下载页显示系统下载记录）。
+                // 用 `resumeState = "system:<downloadId>"` 标记，进度 / 完成状态
+                // 由 `syncSystemTasks()` 定时从系统 DownloadManager 查询回填。
+                val now = System.currentTimeMillis()
+                val entities = accepted.map { (job, downloadId) ->
+                    DownloadTaskEntity(
+                        taskKey = job.jobKey,
+                        platform = job.platform.key,
+                        workId = job.workId,
+                        title = job.title,
+                        author = job.author,
+                        cover = job.cover,
+                        mediaType = job.mediaType.name,
+                        url = job.url,
+                        backupUrls = job.backups.joinToString("\n"),
+                        referer = job.referer,
+                        userAgent = job.userAgent,
+                        fileName = job.fileName,
+                        relativeDir = job.relativeDir,
+                        status = DownloadStatus.RUNNING.name,
+                        progress = 0,
+                        downloadedBytes = 0,
+                        totalBytes = 0,
+                        speedBytesPerSec = 0,
+                        errorMessage = "",
+                        retryCount = 0,
+                        createdAt = now,
+                        updatedAt = now,
+                        finishedAt = 0,
+                        outputUri = "",
+                        resumeState = "$SYSTEM_TASK_PREFIX$downloadId",
+                    )
+                }
+                dao.upsertAll(entities)
+                startSystemSync()
+            }
+            return accepted.size
         }
 
         val now = System.currentTimeMillis()
@@ -196,10 +234,12 @@ class DownloadManager @Inject constructor(
      * 调度：按并发上限启动排队中的任务。
      */
     private suspend fun scheduleNext() = scheduleMutex.withLock {
-        val active = dao.loadActive().filter { it.status == DownloadStatus.RUNNING.name }
+        val active = dao.loadActive().filter {
+            it.status == DownloadStatus.RUNNING.name && !it.isSystemTask
+        }
 
         val queued = dao.loadActive()
-            .filter { it.status == DownloadStatus.QUEUED.name }
+            .filter { it.status == DownloadStatus.QUEUED.name && !it.isSystemTask }
             .sortedBy { it.createdAt }
 
         val maxConcurrency = resolveConcurrency(settings, queued, active.size)
@@ -451,8 +491,10 @@ class DownloadManager @Inject constructor(
 
     // ------------------------------------------------------------------ 控制
 
-    /** 暂停任务 */
+    /** 暂停任务（系统下载器任务不支持暂停，忽略） */
     suspend fun pause(taskKey: String) {
+        val entity = dao.find(taskKey)
+        if (entity?.isSystemTask == true) return
         paused.add(taskKey)
         running[taskKey]?.cancelAndJoin()
         running.remove(taskKey)
@@ -466,8 +508,10 @@ class DownloadManager @Inject constructor(
         )
     }
 
-    /** 继续任务 */
+    /** 继续任务（系统下载器任务不支持继续，忽略） */
     suspend fun resume(taskKey: String) {
+        val entity = dao.find(taskKey)
+        if (entity?.isSystemTask == true) return
         paused.remove(taskKey)
         cancelled.remove(taskKey)
         dao.updateStatus(
@@ -481,8 +525,23 @@ class DownloadManager @Inject constructor(
         scheduleNext()
     }
 
-    /** 取消任务 */
+    /** 取消任务（系统下载器任务：调用系统 remove 并标记取消） */
     suspend fun cancel(taskKey: String) {
+        val entity = dao.find(taskKey)
+        if (entity?.isSystemTask == true) {
+            entity.resumeState.removePrefix(SYSTEM_TASK_PREFIX).toLongOrNull()?.let {
+                systemDownloader.remove(it)
+            }
+            dao.updateStatus(
+                key = taskKey,
+                status = DownloadStatus.CANCELLED.name,
+                error = "已取消",
+                now = System.currentTimeMillis(),
+                finishedAt = System.currentTimeMillis(),
+                outputUri = "",
+            )
+            return
+        }
         cancelled.add(taskKey)
         running[taskKey]?.cancelAndJoin()
         running.remove(taskKey)
@@ -496,8 +555,10 @@ class DownloadManager @Inject constructor(
         )
     }
 
-    /** 重试失败任务 */
+    /** 重试失败任务（系统下载器任务不支持重试，忽略） */
     suspend fun retry(taskKey: String) {
+        val entity = dao.find(taskKey)
+        if (entity?.isSystemTask == true) return
         paused.remove(taskKey)
         cancelled.remove(taskKey)
         dao.updateStatus(
@@ -527,6 +588,7 @@ class DownloadManager @Inject constructor(
      */
     suspend fun resumeAll(): Int {
         val candidates = dao.loadAll().filter {
+            if (it.isSystemTask) return@filter false
             val s = DownloadStatus.fromName(it.status)
             s == DownloadStatus.PAUSED || s == DownloadStatus.FAILED || s == DownloadStatus.CANCELLED
         }
@@ -556,6 +618,7 @@ class DownloadManager @Inject constructor(
      */
     suspend fun pauseAll(): Int {
         val candidates = dao.loadAll().filter {
+            if (it.isSystemTask) return@filter false
             val s = DownloadStatus.fromName(it.status)
             s == DownloadStatus.RUNNING || s == DownloadStatus.QUEUED
         }
@@ -593,6 +656,17 @@ class DownloadManager @Inject constructor(
             cancelled.add(key)
             paused.remove(key)
             running.remove(key)?.cancel()
+        }
+
+        // 1.5 系统下载器任务：取消系统里的下载
+        if (deleteLocalFiles) {
+            dao.loadAll()
+                .filter { it.taskKey in keys && it.isSystemTask && !it.isTerminal }
+                .forEach { entity ->
+                    entity.resumeState.removePrefix(SYSTEM_TASK_PREFIX).toLongOrNull()?.let {
+                        systemDownloader.remove(it)
+                    }
+                }
         }
 
         // 2. 需要删本地文件的话，先拿到落盘 URI 再删记录
@@ -663,8 +737,12 @@ class DownloadManager @Inject constructor(
      * 即使应用曾被「强行停止」（此时静态广播被系统冻结）。
      */
     suspend fun resumeInterrupted() {
-        val active = dao.loadActive()
-        if (active.isEmpty()) return
+        // 系统下载器任务不归内部引擎恢复（由 syncSystemTasks 从系统查询状态）
+        val active = dao.loadActive().filter { !it.isSystemTask }
+        if (active.isEmpty()) {
+            startSystemSync()
+            return
+        }
 
         Timber.i("恢复 %d 个未完成任务", active.size)
 
@@ -682,9 +760,134 @@ class DownloadManager @Inject constructor(
             }
         }
         scheduleNext()
+        // 应用重启后，若还有未终态的系统下载任务，恢复轮询
+        startSystemSync()
     }
 
     // ------------------------------------------------------------------ 持久化
+
+    // ------------------------------------------------------------------ 系统下载器任务同步
+
+    private var systemSyncJob: Job? = null
+
+    /**
+     * 启动系统下载器任务的状态同步（幂等：只启动一个协程）。
+     *
+     * 系统下载器把任务跑在系统进程里，我们只能通过
+     * `DownloadManager.query()` 轮询它的状态。每 1 秒查一次：
+     * - RUNNING / PENDING → 回填进度（下载中）
+     * - SUCCESSFUL → 回填完成 + 本地 uri（`COLUMN_LOCAL_URI`）
+     * - FAILED → 回填失败原因
+     *
+     * 全部系统任务进入终态后协程自动退出。
+     */
+    private fun startSystemSync() {
+        if (systemSyncJob?.isActive == true) return
+        systemSyncJob = scope.launch {
+            while (isActive) {
+                val synced = runCatching { syncSystemTasksOnce() }
+                    .onFailure { Timber.w(it, "系统下载任务同步失败") }
+                    .getOrDefault(0)
+                if (synced == 0) break
+                delay(1_000)
+            }
+        }
+    }
+
+    /**
+     * 同步一次系统下载器任务状态。
+     *
+     * @return 仍在进行中的系统任务数（0 表示全部已终态，可以停止轮询）
+     */
+    private suspend fun syncSystemTasksOnce(): Int {
+        val systemTasks = dao.loadAll().filter { it.isSystemTask && !it.isTerminal }
+        if (systemTasks.isEmpty()) return 0
+
+        val idMap = systemTasks.associateBy { task ->
+            task.resumeState.removePrefix(SYSTEM_TASK_PREFIX).toLongOrNull() ?: -1L
+        }.filterKeys { it > 0 }
+        if (idMap.isEmpty()) return 0
+
+        val statuses = systemDownloader.query(idMap.keys.toList())
+        val now = System.currentTimeMillis()
+        var stillActive = 0
+
+        for ((downloadId, entity) in idMap) {
+            val st = statuses[downloadId]
+            if (st == null) {
+                // 系统记录已不存在（用户清掉了系统下载记录）→ 标记失败
+                dao.updateStatus(
+                    key = entity.taskKey,
+                    status = DownloadStatus.FAILED.name,
+                    error = "系统下载记录已不存在",
+                    now = now,
+                    finishedAt = now,
+                    outputUri = "",
+                )
+                continue
+            }
+            val mapped = systemDownloader.mapStatus(st.status)
+            if (mapped == DownloadStatus.COMPLETED.name) {
+                dao.updateStatus(
+                    key = entity.taskKey,
+                    status = mapped,
+                    error = "",
+                    now = now,
+                    finishedAt = now,
+                    outputUri = st.localUri,
+                )
+                dao.updateProgress(
+                    key = entity.taskKey,
+                    downloaded = if (st.total > 0) st.total else st.downloaded,
+                    total = st.total,
+                    progress = 100,
+                    speed = 0,
+                    now = now,
+                )
+            } else if (mapped == DownloadStatus.FAILED.name) {
+                dao.updateStatus(
+                    key = entity.taskKey,
+                    status = mapped,
+                    error = "系统下载器失败（code=${st.reason}）",
+                    now = now,
+                    finishedAt = now,
+                    outputUri = "",
+                )
+            } else if (mapped == DownloadStatus.PAUSED.name) {
+                dao.updateStatus(
+                    key = entity.taskKey,
+                    status = mapped,
+                    error = "",
+                    now = now,
+                    finishedAt = 0,
+                    outputUri = "",
+                )
+                stillActive++
+            } else {
+                val fraction = if (st.total > 0) (st.downloaded.toFloat() / st.total).coerceIn(0f, 1f) else 0f
+                dao.updateProgress(
+                    key = entity.taskKey,
+                    downloaded = st.downloaded,
+                    total = st.total,
+                    progress = (fraction * 100).toInt(),
+                    speed = 0,
+                    now = now,
+                )
+                if (entity.status != DownloadStatus.RUNNING.name) {
+                    dao.updateStatus(
+                        key = entity.taskKey,
+                        status = DownloadStatus.RUNNING.name,
+                        error = "",
+                        now = now,
+                        finishedAt = 0,
+                        outputUri = "",
+                    )
+                }
+                stillActive++
+            }
+        }
+        return stillActive
+    }
 
     /**
      * 常态化持久化：每 5 秒把进行中任务的进度写一次库。

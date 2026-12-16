@@ -12,6 +12,8 @@ import com.ashcrest.omni.core.converter.engine.FfmpegRunner
 import com.ashcrest.omni.core.converter.engine.ImageConverter
 import com.ashcrest.omni.core.converter.engine.MuxerConverter
 import com.ashcrest.omni.core.datastore.SettingsRepository
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,6 +49,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class ConvertManager @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val dao: ConvertTaskDao,
     private val settingsRepository: SettingsRepository,
     private val imageConverter: ImageConverter,
@@ -194,6 +197,61 @@ class ConvertManager @Inject constructor(
         running[taskKey]?.cancel()
         running.remove(taskKey)
         dao.delete(taskKey)
+    }
+
+    /**
+     * 批量删除记录（可同时删除本地文件，行为对齐下载页 `DownloadManager.delete`）。
+     *
+     * @param taskKeys 要删除的任务主键
+     * @param deleteLocalFiles 是否同时删除产物文件（content:// → ContentResolver.delete，
+     *   file:// → File.delete）
+     * @return 实际删除的记录数
+     */
+    suspend fun delete(taskKeys: Collection<String>, deleteLocalFiles: Boolean): Int {
+        if (taskKeys.isEmpty()) return 0
+        val keys = taskKeys.toSet()
+
+        // 1. 先停掉在跑的任务，避免删了记录文件还在写
+        keys.forEach { key ->
+            running.remove(key)?.cancel()
+        }
+
+        // 2. 需要删本地文件的话，先拿到产物 URI 再删记录
+        if (deleteLocalFiles) {
+            dao.observeAll().first()
+                .filter { it.taskKey in keys && it.outputUri.isNotBlank() }
+                .forEach { entity -> deleteOutputFile(entity.outputUri) }
+        }
+
+        // 3. 删记录
+        var deleted = 0
+        keys.forEach { key ->
+            dao.delete(key)
+            deleted++
+        }
+        return deleted
+    }
+
+    /**
+     * 删除一个已落盘的产物文件。
+     *
+     * 两类 URI：
+     * - `content://`（MediaStore 写入的）→ `ContentResolver.delete`
+     * - `file://` 或无 scheme 的绝对路径 → `File.delete`
+     *
+     * 失败静默：文件可能已被用户手动删除、或存储卷被卸载，
+     * 这些都不该阻断「删除记录」这个主流程。
+     */
+    private suspend fun deleteOutputFile(uri: String) = withContext(Dispatchers.IO) {
+        runCatching {
+            if (uri.startsWith("content://")) {
+                context.contentResolver.delete(android.net.Uri.parse(uri), null, null)
+            } else {
+                val path = if (uri.startsWith("file://")) android.net.Uri.parse(uri).path else uri
+                path?.let { java.io.File(it).takeIf(java.io.File::exists)?.delete() }
+            }
+        }.onFailure { Timber.w(it, "删除转换产物失败：%s", uri) }
+        Unit
     }
 
     /** 清空已结束 */

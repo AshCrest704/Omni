@@ -67,6 +67,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import android.content.Intent
 import androidx.compose.animation.AnimatedContent
@@ -81,6 +83,7 @@ import androidx.compose.ui.layout.ContentScale
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -177,6 +180,7 @@ private fun ConvertRecordsContent(
     var selectionMode by remember { mutableStateOf(false) }
     val selectedKeys = remember { mutableStateMapOf<String, Boolean>() }
     var deleteDialogOpen by remember { mutableStateOf(false) }
+    var deleteWithLocalFiles by remember { mutableStateOf(false) }
 
     fun exitSelection() {
         selectionMode = false
@@ -240,7 +244,8 @@ private fun ConvertRecordsContent(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             GlassTopAppBar(
-                title = "转换记录",
+                // 多选态标题显示「已选择 X 项」（用户要求，与下载页一致）
+                title = if (selectionMode) "已选择 ${selectedKeys.size} 项" else "转换记录",
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 expandable = rememberTopAppBarExpandable(),
                 contentModifier = Modifier.topBarStartInset(),
@@ -449,7 +454,11 @@ private fun ConvertRecordsContent(
                             ToolbarIcon(
                                 icon = MiuixIcons.Symbol.Delete,
                                 label = "删除",
-                                onClick = { deleteDialogOpen = true },
+                                onClick = {
+                                    // 每次打开都重置「同时删除本地文件」为未选中
+                                    deleteWithLocalFiles = false
+                                    deleteDialogOpen = true
+                                },
                             )
                         }
                     }
@@ -480,6 +489,38 @@ private fun ConvertRecordsContent(
                             color = MiuixTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                         )
+                        Spacer(Modifier.height(16.dp))
+
+                        // 「同时删除本地文件」：整行可点，但**不需要压暗效果**
+                        // （与下载页弹窗行为一致，用户要求）——
+                        // `clickable` 的 indication 传 null；
+                        // 勾选框自身 onClick 置 null，点击交给行统一处理。
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = null,
+                                    indication = null,
+                                    onClick = { deleteWithLocalFiles = !deleteWithLocalFiles },
+                                )
+                                .padding(vertical = 8.dp),
+                        ) {
+                            MiuixCheckbox(
+                                state = if (deleteWithLocalFiles) {
+                                    ToggleableState.On
+                                } else {
+                                    ToggleableState.Off
+                                },
+                                onClick = null,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "同时删除本地文件",
+                                style = MiuixTheme.textStyles.body1,
+                            )
+                        }
+
                         Spacer(Modifier.height(20.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -496,8 +537,15 @@ private fun ConvertRecordsContent(
                                     val keys = selectedKeys.keys.toList()
                                     deleteDialogOpen = false
                                     exitSelection()
-                                    keys.forEach { viewModel.delete(it) }
-                                    Toast.makeText(context, "已删除 ${keys.size} 条记录", Toast.LENGTH_SHORT).show()
+                                    viewModel.deleteTasks(keys, deleteWithLocalFiles) { count ->
+                                        scope.launch {
+                                            Toast.makeText(
+                                                context,
+                                                if (count > 0) "已删除 $count 个任务" else "删除失败",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
                                 },
                                 role = GlassDialogButtonRole.Destructive,
                                 modifier = Modifier.weight(1f),

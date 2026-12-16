@@ -11,6 +11,7 @@ import com.ashcrest.omni.core.converter.TargetFormat
 import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -246,6 +248,28 @@ class ConvertViewModel @Inject constructor(
 
     fun delete(taskKey: String) {
         viewModelScope.launch { convertManager.delete(taskKey) }
+    }
+
+    /**
+     * 批量删除转换记录（可同时删除本地产物文件，行为对齐下载页）。
+     *
+     * @param taskKeys 要删除的记录主键
+     * @param deleteLocalFiles 是否同时删除已落盘的产物文件
+     * @param onDone 回调实际删除数量
+     */
+    fun deleteTasks(
+        taskKeys: Collection<String>,
+        deleteLocalFiles: Boolean,
+        onDone: (Int) -> Unit = {},
+    ) {
+        if (taskKeys.isEmpty()) {
+            onDone(0)
+            return
+        }
+        viewModelScope.launch {
+            val count = convertManager.delete(taskKeys, deleteLocalFiles)
+            withContext(Dispatchers.Main) { onDone(count) }
+        }
     }
 
     fun clearFinished() {
