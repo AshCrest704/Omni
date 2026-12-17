@@ -145,7 +145,7 @@ fun ConvertScreen(
     // + **粘滞**语义 —— 向上过滚触发后记住状态，松手回弹不归零。
     // 未选文件时内容不足一屏，上一版靠 `overscrollOffset != 0f` 只能在过滚瞬间闪一下，
     // 现在上滑一次就稳定保持。判定由 snapshotFlow 驱动，滚动不逐帧重组整页。
-    val isContentScrolled = rememberIsContentScrolled(listState)
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, listState)
 
     // 小窗 / 分屏**不再关闭**渐进式模糊：上一轮的多窗口门控是误判，
     // 只剩「窗口高度 < 200dp 的极端小窗」一档兜底降级（见 rememberAllowProgressiveBlur）。

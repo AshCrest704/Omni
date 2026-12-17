@@ -2,7 +2,7 @@ package com.ashcrest.omni.core.ui.component
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -24,46 +24,30 @@ fun Modifier.overScrollVertical(scrollBehavior: ScrollBehavior): Modifier {
 }
 
 /**
- * 顶栏按钮是否处于「浮起」状态。
+ * 顶栏按钮是否处于「浮起」状态（内容是否压在顶栏下方）。
  *
- * ## 用 `LazyListState.canScrollBackward`，不要用 `contentOffset`
+ * 与 Miuix 官方 `GlassPage` 示例的 `contentUnderTopBar` 完全一致：
  *
- * `TopAppBarState.contentOffset` 是 Miuix 滚动行为累加出来的值，在
- * **内容只比一屏高一点点**的页面上会失真：实测转换页只能滚 9px，
- * 上滑后 `contentOffset = -9f`，下滑回到顶部时它仍停在 `-9f`
- * （滚动被顶部栏展开消耗掉了，没有回写到这个累加值）。
- * 若拿它做浮起判定，按钮就永远不落下来。
+ * ```kotlin
+ * val contentUnderTopBar = remember(listState, scrollBehavior) {
+ *     computedStateOf {
+ *         listState.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
+ *     }
+ * }
+ * ```
  *
- * `canScrollBackward` 是列表**当前真实位置**的派生值：在顶部为 false，
- * 只要还能往上滚就是 true。Miuix 文档也建议用它作为
- * `GlassTopAppBar(isContentScrolled = ...)` 的参数。
- *
- * @param listState 当前页面滚动列表的状态
- */
-@Composable
-fun rememberIsContentScrolled(listState: LazyListState): Boolean {
-    val scrolled by remember(listState) {
-        derivedStateOf { listState.canScrollBackward }
-    }
-    return scrolled
-}
-
-/**
- * 兼容旧调用：仍接收 `ScrollBehavior` 的页面在未传列表状态时退回
- * `contentOffset` 判定（不推荐，内容只比一屏高一点时会失真）。
+ * - `listState.canScrollBackward`：列表**当前真实位置**还能否向上滚 ——
+ *   滚回顶部立刻为 false，不会像累加型 `contentOffset` 在短列表上失真；
+ * - `overscrollOffset < -1f`：到底后继续上拉的即时反馈，松手回弹后归零。
  */
 @Composable
 fun rememberIsContentScrolled(
     scrollBehavior: ScrollBehavior,
-    listState: LazyListState? = null,
+    listState: LazyListState,
 ): Boolean {
     val scrolled by remember(scrollBehavior, listState) {
-        derivedStateOf {
-            if (listState != null) {
-                listState.canScrollBackward
-            } else {
-                scrollBehavior.state.contentOffset < -1f
-            }
+        computedStateOf {
+            listState.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f
         }
     }
     return scrolled

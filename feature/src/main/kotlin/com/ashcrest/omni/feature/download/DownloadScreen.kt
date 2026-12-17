@@ -235,7 +235,7 @@ private fun DownloadScreenContent(
     val filterListStates = remember(filters.size) { List(filters.size) { LazyListState() } }
     val currentFilterListState =
         filterListStates.getOrNull(filterPagerState.currentPage) ?: filterListStates.first()
-    val isContentScrolled = rememberIsContentScrolled(currentFilterListState)
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, currentFilterListState)
     // ---- 批量操作菜单（右上角 More）----
     val moreAnchor = rememberGlassPopupAnchor()
     var moreMenuOpen by remember { mutableStateOf(false) }

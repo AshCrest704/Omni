@@ -269,6 +269,7 @@ class MainActivity : ComponentActivity() {
                     OmniRoot(
                         blurEnabled = blurEnabled,
                         edgeBackGesture = edgeBack,
+                predictiveBackEnabled = predictiveBack != false,
                     )
                 }
             }
@@ -346,6 +347,7 @@ class MainActivity : ComponentActivity() {
 private fun OmniRoot(
     blurEnabled: Boolean,
     edgeBackGesture: Boolean,
+    predictiveBackEnabled: Boolean,
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val systemCornerRadius = rememberNavSystemCornerRadius()
@@ -374,6 +376,15 @@ private fun OmniRoot(
         isBackEnabled = canGoBack,
         onBackCompleted = onBack,
     )
+
+    // 预测性返回被用户关闭时，framework 不再派发 OnBackInvokedCallback，
+    // `NavigationBackHandler` 收不到事件 —— 必须走 OnBackPressedDispatcher
+    // 的旧路径，否则系统返回手势在二级页完全无效。
+    if (!predictiveBackEnabled) {
+        BackHandler(enabled = canGoBack) {
+            onBack()
+        }
+    }
 
     // 模态浮层标志：页面内部打开 More 菜单 / 删除确认弹窗时，横滑返回应当禁用。
     //

@@ -155,7 +155,7 @@ fun HomeScreen(
     // 首页初始只有一个输入卡（内容不足一屏），上一版靠 `overscrollOffset != 0f` 只能在过滚瞬间
     // 闪一下，这就是「首页直接上滑不会触发悬浮控件」的根因；现在稳定保持。
     // 判定状态由 snapshotFlow 驱动，滚动时不会逐帧重组整页。
-    val isContentScrolled = rememberIsContentScrolled(listState)
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, listState)
 
     // 关闭模糊时传 null：玻璃组件会回落到不透明填充，而不是采样一个空层变黑块
     val samplingBackdrop: Backdrop? = if (blurEnabled) backdrop else null
