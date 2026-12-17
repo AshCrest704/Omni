@@ -120,7 +120,7 @@ fun AboutScreen(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
-    val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, listState)
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
     val shaderSupported = remember { isRuntimeShaderSupported() }
 

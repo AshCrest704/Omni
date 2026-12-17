@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.painterResource
@@ -135,6 +136,7 @@ fun ConvertScreen(
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
 
     // 目标格式下拉的锚点状态（复用设置页那套 DropdownState）
     val targetDropdown = rememberDropdownState()
@@ -143,7 +145,7 @@ fun ConvertScreen(
     // + **粘滞**语义 —— 向上过滚触发后记住状态，松手回弹不归零。
     // 未选文件时内容不足一屏，上一版靠 `overscrollOffset != 0f` 只能在过滚瞬间闪一下，
     // 现在上滑一次就稳定保持。判定由 snapshotFlow 驱动，滚动不逐帧重组整页。
-    val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
+    val isContentScrolled = rememberIsContentScrolled(listState)
 
     // 小窗 / 分屏**不再关闭**渐进式模糊：上一轮的多窗口门控是误判，
     // 只剩「窗口高度 < 200dp 的极端小窗」一档兜底降级（见 rememberAllowProgressiveBlur）。
@@ -291,6 +293,7 @@ fun ConvertScreen(
         // 它内部会自己提交到 TopLayer，所以这里只是个 BoxScope 宿主。
         Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)

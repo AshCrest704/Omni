@@ -117,8 +117,8 @@ enum class TargetFormat(
     WEBP("webp", "WebP 图片", "webp", "image/webp", FormatKind.IMAGE, Engine.IMAGE),
     BMP("bmp", "BMP 图片", "bmp", "image/bmp", FormatKind.IMAGE, Engine.FFMPEG),
     TIFF("tiff", "TIFF 图片", "tiff", "image/tiff", FormatKind.IMAGE, Engine.FFMPEG),
-    HEIF("heif", "HEIF 图片", "heif", "image/heif", FormatKind.IMAGE, Engine.FFMPEG),
-    HEIC("heic", "HEIC 图片", "heic", "image/heic", FormatKind.IMAGE, Engine.FFMPEG),
+    HEIF("heif", "HEIF 图片", "heif", "image/heif", FormatKind.IMAGE, Engine.HEIF),
+    HEIC("heic", "HEIC 图片", "heic", "image/heic", FormatKind.IMAGE, Engine.HEIF),
     AVIF("avif", "AVIF 图片", "avif", "image/avif", FormatKind.IMAGE, Engine.FFMPEG),
     ICO("ico", "ICO 图标", "ico", "image/x-icon", FormatKind.IMAGE, Engine.FFMPEG),
     TGA("tga", "TGA 图片", "tga", "image/x-tga", FormatKind.IMAGE, Engine.FFMPEG),
@@ -154,6 +154,32 @@ enum class TargetFormat(
 
     /** PDF → BMP：无损位图，适合再加工 */
     DOC_TO_BMP("doc_bmp", "BMP 图片", "bmp", "image/bmp", FormatKind.DOCUMENT, Engine.DOC),
+
+    // ---- 数据（JSON / YAML / TOML / XML / CSV / TSV 互转）----
+    DATA_JSON("data_json", "JSON", "json", "application/json", FormatKind.DATA, Engine.DATA),
+    DATA_JSONL("data_jsonl", "JSON Lines", "jsonl", "application/x-ndjson", FormatKind.DATA, Engine.DATA),
+    DATA_YAML("data_yaml", "YAML", "yaml", "application/yaml", FormatKind.DATA, Engine.DATA),
+    DATA_TOML("data_toml", "TOML", "toml", "application/toml", FormatKind.DATA, Engine.DATA),
+    DATA_XML("data_xml", "XML", "xml", "application/xml", FormatKind.DATA, Engine.DATA),
+    DATA_CSV("data_csv", "CSV", "csv", "text/csv", FormatKind.DATA, Engine.DATA),
+    DATA_TSV("data_tsv", "TSV", "tsv", "text/tab-separated-values", FormatKind.DATA, Engine.DATA),
+
+    // ---- 字幕（SRT / VTT / ASS / LRC 互转，也可只取文字）----
+    SUB_SRT("sub_srt", "SRT 字幕", "srt", "application/x-subrip", FormatKind.SUBTITLE, Engine.SUBTITLE),
+    SUB_VTT("sub_vtt", "WebVTT 字幕", "vtt", "text/vtt", FormatKind.SUBTITLE, Engine.SUBTITLE),
+    SUB_ASS("sub_ass", "ASS 字幕", "ass", "text/x-ass", FormatKind.SUBTITLE, Engine.SUBTITLE),
+    SUB_LRC("sub_lrc", "LRC 歌词", "lrc", "text/x-lrc", FormatKind.SUBTITLE, Engine.SUBTITLE),
+    SUB_TXT("sub_txt", "纯文字稿", "txt", "text/plain", FormatKind.SUBTITLE, Engine.SUBTITLE),
+
+    // ---- 压缩包 ----
+    ARCHIVE_ZIP("arc_zip", "ZIP 压缩包", "zip", "application/zip", FormatKind.ARCHIVE, Engine.ARCHIVE),
+    ARCHIVE_TAR("arc_tar", "TAR 归档", "tar", "application/x-tar", FormatKind.ARCHIVE, Engine.ARCHIVE),
+    ARCHIVE_TGZ("arc_tgz", "TAR.GZ 压缩包", "tgz", "application/gzip", FormatKind.ARCHIVE, Engine.ARCHIVE),
+
+    // ---- 字体 ----
+    FONT_TTF("font_ttf", "TTF 字体", "ttf", "font/ttf", FormatKind.FONT, Engine.FONT),
+    FONT_OTF("font_otf", "OTF 字体", "otf", "font/otf", FormatKind.FONT, Engine.FONT),
+    FONT_WOFF("font_woff", "WOFF 网页字体", "woff", "font/woff", FormatKind.FONT, Engine.FONT),
     ;
 
     companion object {
@@ -173,6 +199,14 @@ enum class FormatKind(val label: String) {
     IMAGE("图片"),
     /** 文档（PDF / Office / 纯文本等）—— 只可能转 PDF 或反向提取 */
     DOCUMENT("文档"),
+    /** 结构化数据：JSON / YAML / TOML / XML / CSV 等 */
+    DATA("数据"),
+    /** 字幕与歌词：SRT / VTT / ASS / LRC */
+    SUBTITLE("字幕"),
+    /** 压缩包：ZIP / TAR / GZ */
+    ARCHIVE("压缩包"),
+    /** 字体：TTF / OTF / WOFF */
+    FONT("字体"),
     UNKNOWN("未知"),
     ;
 
@@ -184,6 +218,21 @@ enum class FormatKind(val label: String) {
                 m.startsWith("video/") -> VIDEO
                 m.startsWith("audio/") -> AUDIO
                 m.startsWith("image/") -> IMAGE
+                // 字体必须先于 application/* 判断
+                m.startsWith("font/") -> FONT
+                m.contains("font-woff") || m.contains("font-sfnt") ||
+                    m.contains("font-ttf") || m.contains("font-otf") -> FONT
+                // 压缩包
+                m.contains("zip") || m.contains("x-tar") || m.contains("gzip") ||
+                    m.contains("x-7z") || m.contains("x-rar") -> ARCHIVE
+                // 字幕（text/* 之前判断）
+                m.contains("subrip") || m.contains("x-subrip") ||
+                    m.contains("vtt") || m.contains("x-ass") ||
+                    m.contains("x-ssa") || m.contains("lrc") -> SUBTITLE
+                // 结构化数据（也要在 text/* 之前）
+                m.contains("json") || m.contains("yaml") || m.contains("toml") ||
+                    m.contains("xml") || m.contains("csv") ||
+                    m.contains("tab-separated") -> DATA
                 // 文档族：PDF、Word、Excel、PPT、纯文本、RTF
                 m.startsWith("application/pdf") -> DOCUMENT
                 m.startsWith("application/msword") -> DOCUMENT
@@ -208,8 +257,18 @@ enum class FormatKind(val label: String) {
                 "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif", "tiff", "tif",
                 "avif", "jxl", "ico", "tga", "ppm", "dds", "psd", "svg", "raw", "cr2", "nef", "arw",
                 -> IMAGE
+                // 字幕与歌词
+                "srt", "vtt", "webvtt", "ass", "ssa", "lrc" -> SUBTITLE
+                // 结构化数据
+                "json", "jsonl", "ndjson", "yaml", "yml", "toml", "xml",
+                "csv", "tsv" -> DATA
+                // 压缩包（tar.gz 这类双扩展名由调用方归一化后传入）
+                "zip", "tar", "tgz", "gz", "tar.gz", "7z", "rar", "tbz", "tbz2", "txz" ->
+                    ARCHIVE
+                // 字体
+                "ttf", "otf", "woff", "woff2", "eot" -> FONT
                 "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
-                "txt", "md", "markdown", "rtf", "csv", "epub", "html", "htm",
+                "txt", "md", "markdown", "rtf", "epub", "html", "htm",
                 "odt", "ods", "odp", "xmind", "pages", "numbers", "key",
                 -> DOCUMENT
                 else -> UNKNOWN
@@ -240,6 +299,32 @@ enum class Engine(val label: String) {
      * 两者都是 framework API，不需要 ffmpeg-kit。
      */
     DOC("文档处理"),
+
+    /**
+     * 结构化数据转换：纯 Kotlin，零依赖。
+     *
+     * JSON/YAML/TOML/XML/CSV 的解析与写出都是手写的（见 `DataConverter`），
+     * 不引第三方库 —— 手机端为几种配置格式多背 1 MB 依赖不值得。
+     */
+    DATA("数据转换"),
+
+    /** 字幕转换：纯 Kotlin，解析成 cue 再按目标格式写出 */
+    SUBTITLE("字幕转换"),
+
+    /** 压缩包：`java.util.zip` + 手写 TAR */
+    ARCHIVE("压缩包"),
+
+    /** 字体：sfnt 与 WOFF 的包装/拆包（zlib 由 JDK 提供） */
+    FONT("字体转换"),
+
+    /**
+     * HEIF / HEIC 输出：全 framework 管线（见 `HeifConverter`）。
+     *
+     * FFmpeg 没有 `heif` muxer，这是唯一可行路径：
+     * `ImageDecoder` 解码 → `MediaCodec` HEVC 编码 →
+     * `MediaMuxer(MUXER_OUTPUT_HEIF)` 封装。
+     */
+    HEIF("HEIF 输出"),
 }
 
 /**

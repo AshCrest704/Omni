@@ -180,7 +180,7 @@ class FfmpegConverter @Inject constructor(
                 addAudioArgs(this, request, probe)
 
             // ---------------- 图片（走 FFmpeg 编码器的那些）----------------
-            TargetFormat.BMP, TargetFormat.TIFF, TargetFormat.HEIF, TargetFormat.HEIC,
+            TargetFormat.BMP, TargetFormat.TIFF, TargetFormat.AVIF, TargetFormat.HEIF, TargetFormat.HEIC,
             TargetFormat.AVIF, TargetFormat.ICO, TargetFormat.TGA,
             TargetFormat.PPM, TargetFormat.DDS,
             ->
@@ -396,16 +396,6 @@ class FfmpegConverter @Inject constructor(
 
             TargetFormat.TIFF -> args += listOf("-c:v", "tiff")
 
-            // HEIF / HEIC：HEVC 编码 + heif 容器。
-            // 用 mediacodec 而非 libx265 —— 后者不在 LGPL 发行版里。
-            TargetFormat.HEIF, TargetFormat.HEIC -> {
-                args += listOf(
-                    "-c:v", "hevc_mediacodec",
-                    "-pix_fmt", "yuv420p",
-                    // 静态图必须只保留一帧，否则 mediacodec 会尝试编码多帧
-                    "-f", "heif",
-                )
-            }
 
             // AVIF：AV1 编码 + avif 容器（libaom-av1 在发行版内）
             TargetFormat.AVIF -> {

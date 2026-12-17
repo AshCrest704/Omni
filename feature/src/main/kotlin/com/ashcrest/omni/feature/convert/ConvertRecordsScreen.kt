@@ -175,7 +175,8 @@ private fun ConvertRecordsContent(
     val sidebarStartInset = rememberSidebarStartInset()
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
-    val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
+    val listState = rememberLazyListState()
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, listState)
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
 
     // ---- 多选（长按进入，与下载页同一套交互）----
@@ -356,7 +357,6 @@ private fun ConvertRecordsContent(
         Box(
             modifier = Modifier.fillMaxSize(),
         ) {
-            val listState = rememberLazyListState()
             // 内容层：layerBackdrop 只挂在**内容**上（与下载页一致）。
             // 工具栏与弹窗在外层 —— 若它们也在录制树里，玻璃采样会把
             // 自身录进去、拿不到背后的列表内容，材质就失效了。

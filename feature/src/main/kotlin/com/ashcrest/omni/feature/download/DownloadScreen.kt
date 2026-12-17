@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -222,13 +223,19 @@ private fun DownloadScreenContent(
 
     // 「滚动后才浮起」：判定来自 `rememberIsContentScrolled`（直接反映当前滚动位置，
     // 短页面上滑浮起、下滑回原位落下；含迟滞避免抖动反复切换）。
-    val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
 
     val filters = remember { DownloadViewModel.Filter.entries.toList() }
     // 筛选内容区的 pager：与底栏切换一级页共用 TabPagerState / springAnimateToPage。
     val filterPagerState = rememberPagerState(pageCount = { filters.size })
     val filterTabState = rememberTabPagerState(filterPagerState)
 
+    // 每个筛选页各持一份 LazyListState；顶部按钮浮起用「当前页是否还能往上滚」
+    // 判定（listState.canScrollBackward），避免 Miuix contentOffset 在
+    // 内容只比一屏高一点的页面上失真。
+    val filterListStates = remember(filters.size) { List(filters.size) { LazyListState() } }
+    val currentFilterListState =
+        filterListStates.getOrNull(filterPagerState.currentPage) ?: filterListStates.first()
+    val isContentScrolled = rememberIsContentScrolled(currentFilterListState)
     // ---- 批量操作菜单（右上角 More）----
     val moreAnchor = rememberGlassPopupAnchor()
     var moreMenuOpen by remember { mutableStateOf(false) }
@@ -510,7 +517,7 @@ private fun DownloadScreenContent(
             ) { page ->
                 val filter = filters[page]
                 // 每页各持一份列表状态：动画期间相邻页同时在场，共用会被互相拽动
-                val filterListState = rememberLazyListState()
+                val filterListState = filterListStates[page]
                 val tasks = state.tasksFor(filter)
 
                 // 始终用 LazyColumn：空状态也是 item，保证滚动/回弹/触感始终生效

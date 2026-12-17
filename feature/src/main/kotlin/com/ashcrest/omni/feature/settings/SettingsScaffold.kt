@@ -155,7 +155,7 @@ private fun SettingsPageContent(
     // 判过滚，并把「向上过滚」的状态**记住**，松手回弹后不归零 ——
     // 内容不足一屏的页面（关于 / 开源许可 / 后台与权限）也能稳定看到悬浮玻璃按钮。
     // 判定状态用 snapshotFlow + 布尔 state 承载，滚动过程中不会逐帧重组整页。
-    val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, listState)
 
     // 关闭模糊时把 backdrop 传成 null：GlassTopAppBar / GlassIconButton 会回落到
     // 不透明填充色，而不是「采样一个空层」导致黑块。

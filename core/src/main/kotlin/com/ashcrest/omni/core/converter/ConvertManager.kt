@@ -8,8 +8,11 @@ import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.converter.engine.AudioTranscoder
 import com.ashcrest.omni.core.converter.engine.DocConverter
 import com.ashcrest.omni.core.converter.engine.FfmpegConverter
+import com.ashcrest.omni.core.converter.engine.HeifConverter
 import com.ashcrest.omni.core.converter.engine.FfmpegRunner
 import com.ashcrest.omni.core.converter.engine.ImageConverter
+import com.ashcrest.omni.core.converter.engine.TextFormatConverter
+import com.ashcrest.omni.core.converter.engine.ArchiveConverterEngine
 import com.ashcrest.omni.core.converter.engine.MuxerConverter
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import android.content.Context
@@ -58,6 +61,9 @@ class ConvertManager @Inject constructor(
     private val ffmpegConverter: FfmpegConverter,
     private val ffmpegRunner: FfmpegRunner,
     private val docConverter: DocConverter,
+    private val textFormatConverter: TextFormatConverter,
+    private val archiveConverterEngine: ArchiveConverterEngine,
+    private val heifConverter: HeifConverter,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val running = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
@@ -75,6 +81,10 @@ class ConvertManager @Inject constructor(
             Engine.MEDIACODEC -> audioTranscoder.supports(sourceKind, target)
             Engine.FFMPEG -> ffmpegConverter.supports(sourceKind, target)
             Engine.DOC -> docConverter.supports(sourceKind, target)
+            Engine.DATA, Engine.SUBTITLE, Engine.FONT ->
+                textFormatConverter.supports(sourceKind, target)
+            Engine.ARCHIVE -> archiveConverterEngine.supports(sourceKind, target)
+            Engine.HEIF -> heifConverter.supports(sourceKind, target)
         }
 
     /** 列出某源类型的全部可用目标 */
@@ -128,6 +138,9 @@ class ConvertManager @Inject constructor(
                     Engine.MUXER -> muxerConverter
                     Engine.MEDIACODEC -> audioTranscoder
                     Engine.FFMPEG -> ffmpegConverter
+                    Engine.DATA, Engine.SUBTITLE, Engine.FONT -> textFormatConverter
+                    Engine.ARCHIVE -> archiveConverterEngine
+                    Engine.HEIF -> heifConverter
                     Engine.DOC -> docConverter
                 }
 

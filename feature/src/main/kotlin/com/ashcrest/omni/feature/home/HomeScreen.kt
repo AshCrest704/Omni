@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -147,13 +148,14 @@ fun HomeScreen(
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
 
     // 「滚动后才浮起」：Mishka 同款阈值（`contentOffset < -1f` / `overscrollOffset < -1f`）
     // + **粘滞**语义 —— 向上过滚触发后记住状态，松手回弹不归零。
     // 首页初始只有一个输入卡（内容不足一屏），上一版靠 `overscrollOffset != 0f` 只能在过滚瞬间
     // 闪一下，这就是「首页直接上滑不会触发悬浮控件」的根因；现在稳定保持。
     // 判定状态由 snapshotFlow 驱动，滚动时不会逐帧重组整页。
-    val isContentScrolled = rememberIsContentScrolled(scrollBehavior)
+    val isContentScrolled = rememberIsContentScrolled(listState)
 
     // 关闭模糊时传 null：玻璃组件会回落到不透明填充，而不是采样一个空层变黑块
     val samplingBackdrop: Backdrop? = if (blurEnabled) backdrop else null
@@ -217,6 +219,7 @@ fun HomeScreen(
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     // 记录内容层供玻璃顶栏采样；必须排在内容绘制之前

@@ -212,6 +212,22 @@ class ConvertViewModel @Inject constructor(
                 .distinctBy { it.key }
         }
 
+        // ---- 数据 / 字幕 / 压缩包 / 字体：同大类内互转 ----
+        //
+        // 这四类的可达性是「格式对格式」的（例如 TTF↔OTF 不可达、
+        // ZIP→ZIP 无意义），由各自的引擎在 `canConvert` / `convert` 里
+        // 给出准确判断。这里只按大类筛选，并把同扩展名的排除掉。
+        if (sourceKind == FormatKind.DATA ||
+            sourceKind == FormatKind.SUBTITLE ||
+            sourceKind == FormatKind.ARCHIVE ||
+            sourceKind == FormatKind.FONT
+        ) {
+            return convertManager.availableTargets(sourceKind)
+                .filter { it.kind == sourceKind }
+                .filter { it.extension != sourceExt }
+                .distinctBy { it.key }
+        }
+
         // ---- 媒体源：原有逻辑 ----
         return convertManager.availableTargets(sourceKind)
             .filter { target ->
