@@ -1,0 +1,182 @@
+# Gitee Go 流水线配置
+#
+# ## 与 GitHub Actions 的关系
+#
+# Gitee 的 CI 是 **Gitee Go**，和 GitHub Actions **不是同一套语法**：
+# - GitHub Actions：`on:` / `jobs:` / `steps:` / `uses:`
+# - Gitee Go：`version:` / `displayName:` / `triggers:` / `stages:` / `steps:`
+#
+# 所以这份文件**不是** `.github/workflows/ci.yml` 的副本，而是把同样的
+# 构建流程（单测 → debug → release → 产物）翻译成 Gitee Go 语法。
+#
+# ## 需要在 Gitee 仓库里配置的「环境变量」（等同于 GitHub Secrets）
+#
+# 在「仓库设置 → Gitee Go → 环境变量」中添加（勾选"私密"）：
+#   RELEASE_KEYSTORE_BASE64        AshCrest.jks 的 base64
+#   RELEASE_SIGNING_PROPERTIES     keystore.properties 的 base64
+#   DEBUG_KEYSTORE_BASE64          AndroidDebug.jks 的 base64
+#   DEBUG_SIGNING_PROPERTIES       debug-keystore.properties 的 base64
+#
+# 缺失时同样回退为 AGP 默认 debug 密钥，不阻断构建。
+#
+# ## 重要：Gitee Go 需要仓库「企业版/付费」才能用
+#
+# 个人免费版 Gitee 不提供 Gitee Go。若你的账号是个人免费版，
+# 这个文件不会生效 —— 那时 CI 只在 GitHub 跑，Gitee 仅作镜像。
+
+version: "1.0"
+name: "Android CI"
+displayName: "Android CI"
+
+triggers:
+  push:
+    branches:
+      include:
+        - main
+        - develop
+  pull_request:
+    branches:
+      include:
+        - main
+
+variables:
+  GRADLE_USER_HOME: "${WORKSPACE}/.gradle-home"
+  JAVA_HOME: "/usr/lib/jvm/java-25-openjdk-amd64"
+
+stages:
+  - stage:
+      name: build
+      displayName: "构建、签名与单元测试"
+      strategy: default
+      steps:
+        # ---- 环境准备 ----
+        - step:
+            name: setup
+            displayName: "准备 JDK 25 与 Android SDK"
+            script: |
+              set -e
+              java -version
+              echo "JAVA_HOME=$JAVA_HOME"
+
+              # Android SDK 命令行工具与平台包
+              if [ ! -d "$ANDROID_HOME/cmdline-tools/latest" ]; then
+                mkdir -p "$ANDROID_HOME/cmdline-tools"
+                wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -O /tmp/cmdtools.zip
+                unzip -q /tmp/cmdtools.zip -d "$ANDROID_HOME/cmdline-tools"
+                mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+              fi
+
+              yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+              "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+                "platform-tools" \
+                "platforms;android-37.2" \
+                "build-tools;37.0.0"
+
+        # ---- 签名材料解码（与 GitHub 那套逻辑一致）----
+        - step:
+            name: decode-signing
+            displayName: "解码签名材料"
+            script: |
+              set -e
+              SIGN_DIR="$WORKSPACE/.signing"
+              mkdir -p "$SIGN_DIR"
+
+              if [ -n "${RELEASE_KEYSTORE_BASE64:-}" ] && [ -n "${RELEASE_SIGNING_PROPERTIES:-}" ]; then
+                echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$SIGN_DIR/AshCrest.jks"
+                echo "$RELEASE_SIGNING_PROPERTIES" | base64 -d > "$SIGN_DIR/keystore.properties"
+                sed -i "s|^storeFile=.*|storeFile=$SIGN_DIR/AshCrest.jks|" "$SIGN_DIR/keystore.properties"
+                export OMNI_SIGNING_FILE="$SIGN_DIR/keystore.properties"
+                echo "release 签名密钥已就绪"
+              else
+                echo "未配置 RELEASE_* 环境变量，release 回退为 debug 密钥签名"
+              fi
+
+              if [ -n "${DEBUG_KEYSTORE_BASE64:-}" ] && [ -n "${DEBUG_SIGNING_PROPERTIES:-}" ]; then
+                echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > "$SIGN_DIR/AndroidDebug.jks"
+                echo "$DEBUG_SIGNING_PROPERTIES" | base64 -d > "$SIGN_DIR/debug-keystore.properties"
+                sed -i "s|^storeFile=.*|storeFile=$SIGN_DIR/AndroidDebug.jks|" "$SIGN_DIR/debug-keystore.properties"
+                export OMNI_DEBUG_SIGNING_FILE="$SIGN_DIR/debug-keystore.properties"
+                echo "debug 签名密钥已就绪"
+              else
+                echo "未配置 DEBUG_* 环境变量，debug 使用 AGP 自动生成的密钥"
+              fi
+
+              # 导出给后续 step（Gitee Go 各 step 环境不共享，写进文件再 source）
+              cat > "$WORKSPACE/.ci-env.sh" <<EOF
+              export OMNI_SIGNING_FILE="${OMNI_SIGNING_FILE:-}"
+              export OMNI_DEBUG_SIGNING_FILE="${OMNI_DEBUG_SIGNING_FILE:-}"
+              EOF
+              echo "环境已记录到 .ci-env.sh"
+
+        # ---- 修正 wrapper（仓库在 Windows 维护）----
+        - step:
+            name: fix-wrapper
+            displayName: "修正 Gradle wrapper 与本地配置"
+            script: |
+              set -e
+              # wrapper 在本机指向腾讯镜像，公开 runner 改用官方地址
+              sed -i 's|mirrors\.cloud\.tencent\.com/gradle/|services.gradle.org/distributions/|' \
+                gradle/wrapper/gradle-wrapper.properties
+              grep '^distributionUrl' gradle/wrapper/gradle-wrapper.properties
+
+              # 仓库在 Windows 维护，gradlew 无可执行位
+              chmod +x gradlew
+
+              # gradle.properties 里的 JDK 路径只对维护者本机有效
+              sed -i "s|^org.gradle.java.installations.paths=.*|org.gradle.java.installations.paths=$JAVA_HOME|" \
+                gradle.properties
+              grep '^org.gradle.java.installations' gradle.properties
+
+        # ---- 构建 ----
+        - step:
+            name: test
+            displayName: "运行单元测试"
+            script: |
+              set -e
+              . "$WORKSPACE/.ci-env.sh" || true
+              ./gradlew testDebugUnitTest --console=plain --stacktrace -PskipApkPublish
+
+        - step:
+            name: assemble-debug
+            displayName: "构建 Debug APK"
+            script: |
+              set -e
+              . "$WORKSPACE/.ci-env.sh" || true
+              ./gradlew assembleDebug --console=plain --stacktrace -PskipApkPublish
+
+        - step:
+            name: assemble-release
+            displayName: "构建 Release APK"
+            script: |
+              set -e
+              . "$WORKSPACE/.ci-env.sh" || true
+              ./gradlew assembleRelease --console=plain --stacktrace -PskipApkPublish
+
+        # ---- 产物整理 ----
+        - step:
+            name: collect-artifacts
+            displayName: "整理并校验 APK 产物"
+            script: |
+              set -e
+              VERSION=$(grep '^versionName=' version.properties | cut -d= -f2)
+              CODE=$(grep '^versionCode=' version.properties | cut -d= -f2)
+              mkdir -p out/debug out/release
+
+              for f in app/build/outputs/apk/debug/*.apk; do
+                [ -f "$f" ] || continue
+                cp "$f" "out/debug/Omni-${VERSION}(${CODE})-debug.apk"
+              done
+              for f in app/build/outputs/apk/release/*.apk; do
+                [ -f "$f" ] || continue
+                cp "$f" "out/release/Omni-${VERSION}(${CODE}).apk"
+              done
+
+              echo "--- debug ---"; ls -lh out/debug/ || true
+              echo "--- release ---"; ls -lh out/release/ || true
+
+              APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -1)
+              for f in out/debug/*.apk out/release/*.apk; do
+                [ -f "$f" ] || continue
+                echo "=== $f ==="
+                "$APKSIGNER" verify --print-certs "$f" 2>&1 | grep -Ei "Signer #1 (CN|certificate DN)|SHA-256" | head -4 || echo "未签名"
+              done

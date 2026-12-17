@@ -347,21 +347,28 @@ private fun DownloadScreenContent(
                 // 判定来自 rememberIsContentScrolled。
                 isContentScrolled = isContentScrolled,
                 navigationIcon = {
-                    // 普通态：返回上一级；多选态：退出多选（icon 换 Close1），
-                    // 切换用与右上角按钮同款的淡入淡出 + 缩放。
-                    AnimatedContent(
-                        targetState = selectionMode,
-                        transitionSpec = {
-                            (fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                                scaleIn(initialScale = 0.85f)) togetherWith
-                                (fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                                    scaleOut(targetScale = 0.85f))
-                        },
-                        label = "downloadTopBarNav",
-                    ) { inSelection ->
-                        GlassIconButton(
-                            onClick = { if (inSelection) exitSelection() else onBack() },
-                        ) {
+                    // ## 玻璃外壳必须保持稳定，只让图标做过渡
+                    //
+                    // 早期把整个 `GlassIconButton` 放进 `AnimatedContent`，
+                    // 缩放动画会作用于玻璃材质本身 —— 圆形阴影被方形裁剪区域
+                    // 切掉、变身成方块（用户截图里的方形阴影）。
+                    //
+                    // 现在：`GlassIconButton` 常驻、不进动画；只有里面的 `Icon`
+                    // 做淡入淡出 + 轻微缩放。这样材质与阴影始终是完整圆形。
+                    GlassIconButton(
+                        onClick = { if (selectionMode) exitSelection() else onBack() },
+                    ) {
+                        AnimatedContent(
+                            targetState = selectionMode,
+                            transitionSpec = {
+                                (fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                                    scaleIn(initialScale = 0.8f)) togetherWith
+                                    (fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                        scaleOut(targetScale = 0.8f))
+                            },
+                            contentAlignment = Alignment.Center,
+                            label = "downloadTopBarNavIcon",
+                        ) { inSelection ->
                             Icon(
                                 imageVector = remember(inSelection) {
                                     (if (inSelection) {
@@ -380,30 +387,37 @@ private fun DownloadScreenContent(
                     // 普通态 More（批量操作菜单）；多选态 SelectAll（全选当前页可见项）。
                     // 当前页没有可见项时（如「进行中」Tab 为空）不显示全选 ——
                     // 否则会出现一个点了没有任何效果的空按钮（用户反馈）。
+                    //
+                    // ## 与左上角一致：玻璃外壳不进动画
+                    //
+                    // 把 `GlassIconButton` 放进 `AnimatedContent` 会让圆形阴影
+                    // 被方形裁剪区切掉（用户截图）。这里用固定尺寸的 Box 作为
+                    // 外壳锚点，内部图标按状态切换，材质始终稳定。
                     val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
-                    AnimatedContent(
-                        targetState = selectionMode && visibleKeys.isNotEmpty(),
-                        transitionSpec = {
-                            (fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                                scaleIn(initialScale = 0.85f)) togetherWith
-                                (fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                                    scaleOut(targetScale = 0.85f))
-                        },
-                        label = "downloadTopBarAction",
-                    ) { showSelectAll ->
-                        if (showSelectAll) {
-                            // 当前筛选页可见的任务全部在 selectedKeys 里即视为已全选
-                            val allSelected = visibleKeys.all { selectedKeys[it] == true }
+                    val allSelected = visibleKeys.isNotEmpty() &&
+                        visibleKeys.all { selectedKeys[it] == true }
+                    val showSelectAll = selectionMode && visibleKeys.isNotEmpty()
 
-                            GlassIconButton(
-                                onClick = {
-                                    if (allSelected) {
-                                        // 已全选时再点：取消全选（常见交互约定）
-                                        selectedKeys.clear()
-                                    } else {
-                                        visibleKeys.forEach { selectedKeys[it] = true }
-                                    }
+                    if (showSelectAll) {
+                        GlassIconButton(
+                            onClick = {
+                                if (allSelected) {
+                                    selectedKeys.clear()
+                                } else {
+                                    visibleKeys.forEach { selectedKeys[it] = true }
+                                }
+                            },
+                        ) {
+                            AnimatedContent(
+                                targetState = true,
+                                transitionSpec = {
+                                    (fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                                        scaleIn(initialScale = 0.8f)) togetherWith
+                                        (fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                            scaleOut(targetScale = 0.8f))
                                 },
+                                contentAlignment = Alignment.Center,
+                                label = "downloadSelectAllIcon",
                             ) {
                                 Icon(
                                     imageVector = remember {
@@ -418,20 +432,20 @@ private fun DownloadScreenContent(
                                     },
                                 )
                             }
-                        } else if (!selectionMode) {
-                            GlassIconButton(
-                                onClick = { moreMenuOpen = true },
-                                modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-                            ) {
-                                Icon(
-                                    imageVector = remember {
-                                        MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
-                                    },
-                                    contentDescription = "更多操作",
-                                    tint = MiuixTheme.colorScheme.onSurface,
-                                    modifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                                )
-                            }
+                        }
+                    } else if (!selectionMode) {
+                        GlassIconButton(
+                            onClick = { moreMenuOpen = true },
+                            modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
+                        ) {
+                            Icon(
+                                imageVector = remember {
+                                    MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                                },
+                                contentDescription = "更多操作",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                                modifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                            )
                         }
                     }
                 },

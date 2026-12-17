@@ -273,21 +273,23 @@ private fun ConvertRecordsContent(
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = isContentScrolled,
                 navigationIcon = {
-                    // 普通态：返回上一级；多选态：退出多选（icon 换 Close1），
-                    // 切换用与右上角按钮同款的淡入淡出 + 缩放。
-                    AnimatedContent(
-                        targetState = selectionMode,
-                        transitionSpec = {
-                            (fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                                scaleIn(initialScale = 0.85f)) togetherWith
-                                (fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                                    scaleOut(targetScale = 0.85f))
-                        },
-                        label = "recordTopBarNav",
-                    ) { inSelection ->
-                        GlassIconButton(
-                            onClick = { if (inSelection) exitSelection() else onBack() },
-                        ) {
+                    // 玻璃外壳保持稳定，只让内部图标做过渡 —— 若把
+                    // `GlassIconButton` 放进 `AnimatedContent`，缩放会作用于
+                    // 材质本身，圆形阴影被方形裁剪区切成方块（用户截图）。
+                    GlassIconButton(
+                        onClick = { if (selectionMode) exitSelection() else onBack() },
+                    ) {
+                        AnimatedContent(
+                            targetState = selectionMode,
+                            transitionSpec = {
+                                (fadeIn(animationSpec = GlassMotion.fadeIn()) +
+                                    scaleIn(initialScale = 0.8f)) togetherWith
+                                    (fadeOut(animationSpec = GlassMotion.fadeOut()) +
+                                        scaleOut(targetScale = 0.8f))
+                            },
+                            contentAlignment = Alignment.Center,
+                            label = "recordTopBarNavIcon",
+                        ) { inSelection ->
                             Icon(
                                 imageVector = remember(inSelection) {
                                     (if (inSelection) {
@@ -306,39 +308,31 @@ private fun ConvertRecordsContent(
                 // （下载页同款逻辑：当前页没有可见项时不给空按钮）。
                 actions = {
                     val hasSelectable = state.tasks.isNotEmpty()
-                    AnimatedContent(
-                        targetState = selectionMode && hasSelectable,
-                        transitionSpec = {
-                            (fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                                scaleIn(initialScale = 0.85f)) togetherWith
-                                (fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                                    scaleOut(targetScale = 0.85f))
-                        },
-                        label = "recordTopBarAction",
-                    ) { showSelectAll ->
-                        if (showSelectAll) {
-                            val allSelected = state.tasks.all { selectedKeys[it.taskKey] == true }
-                            GlassIconButton(
-                                onClick = {
-                                    if (allSelected) {
-                                        selectedKeys.clear()
-                                    } else {
-                                        state.tasks.forEach { selectedKeys[it.taskKey] = true }
-                                    }
+                    val showSelectAll = selectionMode && hasSelectable
+                    val allSelected = hasSelectable &&
+                        state.tasks.all { selectedKeys[it.taskKey] == true }
+
+                    if (showSelectAll) {
+                        GlassIconButton(
+                            onClick = {
+                                if (allSelected) {
+                                    selectedKeys.clear()
+                                } else {
+                                    state.tasks.forEach { selectedKeys[it.taskKey] = true }
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = remember {
+                                    MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
                                 },
-                            ) {
-                                Icon(
-                                    imageVector = remember {
-                                        MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
-                                    },
-                                    contentDescription = if (allSelected) "取消全选" else "全选",
-                                    tint = if (allSelected) {
-                                        MiuixTheme.colorScheme.primary
-                                    } else {
-                                        MiuixTheme.colorScheme.onSurface
-                                    },
-                                )
-                            }
+                                contentDescription = if (allSelected) "取消全选" else "全选",
+                                tint = if (allSelected) {
+                                    MiuixTheme.colorScheme.primary
+                                } else {
+                                    MiuixTheme.colorScheme.onSurface
+                                },
+                            )
                         }
                     }
                 },
