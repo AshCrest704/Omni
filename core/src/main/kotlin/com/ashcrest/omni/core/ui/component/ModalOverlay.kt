@@ -43,16 +43,33 @@ import androidx.compose.runtime.staticCompositionLocalOf
 @Stable
 class ModalOverlayState {
 
-    /** 当前处于打开状态的模态浮层数量（0 = 无浮层，允许横滑返回）。 */
+    /**
+     * 已获得但未释放的 token 集合。
+     *
+     * 用**集合 + token** 而不是整数计数：整数在「漏一次 release」或
+     * 「重复 release」时会永久失衡，而集合天然幂等 —— 同一个 token
+     * 释放两次只会被忽略，不会把别人的名额一起减掉。
+     */
+    private val tokens = LinkedHashSet<Long>()
+    private var nextToken = 0L
+
+    /**
+     * 当前处于打开状态的模态浮层数量（0 = 无浮层，允许横滑返回）。
+     *
+     * 用 `mutableIntStateOf` 持有，供外壳在组合外读取并驱动重组。
+     */
     var count by mutableIntStateOf(0)
         private set
 
-    internal fun acquire() {
-        count++
+    internal fun acquire(): Long {
+        val token = nextToken++
+        tokens.add(token)
+        count = tokens.size
+        return token
     }
 
-    internal fun release() {
-        count = (count - 1).coerceAtLeast(0)
+    internal fun release(token: Long) {
+        if (tokens.remove(token)) count = tokens.size
     }
 }
 
@@ -83,8 +100,22 @@ fun ModalOverlayProvider(content: @Composable () -> Unit) {
 @Composable
 fun ModalOverlayHost(active: Boolean) {
     val state = LocalModalOverlay.current ?: return
+    // ## 用 token 而不是布尔增减
+    //
+    // 早期实现 `if (active) acquire(); onDispose { if (active) release() }` ——
+    // 依赖「acquire 与 release 严格配对」。但只要写错了 key、或者在
+    // `active` 快速翻转时漏了一次 dispose，计数就会**永久停在 >0**，
+    // 外壳据此把 `swipeDismiss` 一直算成 `None`，
+    // 结果就是「全局返回手势突然不能用」（用户多次反馈的症状）。
+    //
+    // 现在每次 `active` 为 true 都生成一个 token，dispose 时按 token 移除。
+    // 即使漏了某次 dispose，也不会让某个无关的 token 被重复释放。
     DisposableEffect(state, active) {
-        if (active) state.acquire()
-        onDispose { if (active) state.release() }
+        if (active) {
+            val token = state.acquire()
+            onDispose { state.release(token) }
+        } else {
+            onDispose { }
+        }
     }
 }

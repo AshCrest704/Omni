@@ -290,10 +290,11 @@ private fun ConvertRecordsContent(
                     // 动画走 `TopBarStateContent`（进出场 None + 手动 graphicsLayer
                     // + 阴影 outsets），避免玻璃阴影被裁成方块。
                     TopBarStateContent(
-                        selectionMode = selectionMode,
+                        state = selectionMode,
                         contentAlignment = Alignment.CenterStart,
                         label = "recordTopBarNav",
-                    ) { inSelection ->
+                    ) { raw ->
+                        val inSelection = raw == true
                         GlassIconButton(
                             onClick = { if (inSelection) exitSelection() else onBack() },
                         ) {
@@ -319,10 +320,11 @@ private fun ConvertRecordsContent(
                         state.tasks.all { selectedKeys[it.taskKey] == true }
 
                     TopBarStateContent(
-                        selectionMode = selectionMode && hasSelectable,
+                        state = selectionMode && hasSelectable,
                         contentAlignment = Alignment.CenterEnd,
                         label = "recordTopBarActions",
-                    ) { showSelectAll ->
+                    ) { raw ->
+                        val showSelectAll = raw == true
                         if (showSelectAll) {
                             GlassIconButton(
                                 onClick = {

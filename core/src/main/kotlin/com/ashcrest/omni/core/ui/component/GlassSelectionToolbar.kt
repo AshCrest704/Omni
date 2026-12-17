@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -47,9 +49,19 @@ fun GlassSelectionToolbar(
     bottomSpacing: Dp = SelectionToolbarBottomSpacing,
     content: @Composable () -> Unit,
 ) {
+    // ## 布局：底部居中，但**不占满整屏**
+    //
+    // 早期根节点是 `fillMaxSize()` 的 Box，只为把工具栏摆到底部居中。
+    // 那个写法让这个容器覆盖整屏 —— 虽然 Compose 的纯布局节点本身不参与
+    // 命中测试，但它会让父级（Scaffold content）的测量/裁剪区域变得极大，
+    // 边缘手势更容易被 `AnimatedVisibility` 的裁剪层吃掉。
+    //
+    // 改为「底部一条」：`fillMaxWidth` + `wrapContentHeight` + 底部对齐，
+    // 容器只占工具栏本体高度 + 间距，语义与触摸区域都更准确。
     Box(
         modifier = modifier
-            .fillMaxSize()
+            .fillMaxWidth()
+            .wrapContentSize(Alignment.BottomCenter)
             .padding(bottom = bottomSpacing),
         contentAlignment = Alignment.BottomCenter,
     ) {

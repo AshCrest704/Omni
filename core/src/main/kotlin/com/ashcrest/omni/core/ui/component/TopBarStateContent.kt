@@ -48,11 +48,11 @@ import top.yukonga.miuix.kmp.material.GlassShadows
  */
 @Composable
 fun TopBarStateContent(
-    selectionMode: Boolean,
+    state: Any?,
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.Center,
     label: String,
-    content: @Composable (Boolean) -> Unit,
+    content: @Composable (Any?) -> Unit,
 ) {
     val density = LocalDensity.current
     // 按 Regular 阴影（`offsetY = 2, radius = 64`）预留绘制空间
@@ -61,7 +61,7 @@ fun TopBarStateContent(
     }
 
     AnimatedContent(
-        targetState = selectionMode,
+        targetState = state,
         modifier = modifier,
         contentAlignment = contentAlignment,
         transitionSpec = {

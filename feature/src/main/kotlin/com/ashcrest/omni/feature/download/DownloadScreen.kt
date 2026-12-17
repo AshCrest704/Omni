@@ -353,10 +353,11 @@ private fun DownloadScreenContent(
                     // 不会在缩放过程中被裁成方块（此前把整个 GlassIconButton
                     // 塞进 AnimatedContent 就会这样）。
                     TopBarStateContent(
-                        selectionMode = selectionMode,
+                        state = selectionMode,
                         contentAlignment = Alignment.CenterStart,
                         label = "downloadTopBarNav",
-                    ) { inSelection ->
+                ) { raw ->
+                    val inSelection = raw == true
                         GlassIconButton(
                             onClick = { if (inSelection) exitSelection() else onBack() },
                         ) {
@@ -392,48 +393,73 @@ private fun DownloadScreenContent(
                     // 「已完成」页普通态不显示任何按钮
                     val hideInDoneTab = state.filter == DownloadViewModel.Filter.DONE && !selectionMode
 
+                    // ## 动画 key 必须把「是否隐藏」也算进去
+                    //
+                    // 早先 `hideInDoneTab` 只在内容里做 `if`，`AnimatedContent`
+                    // 的 targetState 仍是 `selectionMode && canSelectAll` ——
+                    // 切到「已完成」时 targetState 没变，组件不认为需要过渡，
+                    // 于是按钮**直接消失、没有动画**（用户反馈）。
+                    //
+                    // 现在把这个布尔并进 key：hidden 态也成为一个独立的
+                    // target，进出场自然走同一套 alpha/scale 过渡。
+                    val showSelectAllButton = selectionMode && canSelectAll
+                    val actionState = when {
+                        showSelectAllButton -> 1
+                        hideInDoneTab -> 2
+                        else -> 0
+                    }
+
                     TopBarStateContent(
-                        selectionMode = selectionMode && canSelectAll,
+                        state = actionState,
                         contentAlignment = Alignment.CenterEnd,
                         label = "downloadTopBarActions",
-                    ) { showSelectAll ->
-                        if (showSelectAll) {
-                            GlassIconButton(
-                                onClick = {
-                                    if (allSelected) {
-                                        selectedKeys.clear()
-                                    } else {
-                                        visibleKeys.forEach { selectedKeys[it] = true }
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = remember {
-                                        MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                    ) { stateKey ->
+                        when (stateKey) {
+                            1 -> {
+                                GlassIconButton(
+                                    onClick = {
+                                        if (allSelected) {
+                                            selectedKeys.clear()
+                                        } else {
+                                            visibleKeys.forEach { selectedKeys[it] = true }
+                                        }
                                     },
-                                    contentDescription = if (allSelected) "取消全选" else "全选",
-                                    // 全选后转主色（蓝），未全选时保持常态色
-                                    tint = if (allSelected) {
-                                        MiuixTheme.colorScheme.primary
-                                    } else {
-                                        MiuixTheme.colorScheme.onSurface
-                                    },
-                                )
+                                ) {
+                                    Icon(
+                                        imageVector = remember {
+                                            MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                                        },
+                                        contentDescription = if (allSelected) "取消全选" else "全选",
+                                        // 全选后转主色（蓝），未全选时保持常态色
+                                        tint = if (allSelected) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            MiuixTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                }
                             }
-                        } else if (!hideInDoneTab) {
-                            GlassIconButton(
-                                onClick = { moreMenuOpen = true },
-                                modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-                            ) {
-                                Icon(
-                                    imageVector = remember {
-                                        MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
-                                    },
-                                    contentDescription = "更多操作",
-                                    tint = MiuixTheme.colorScheme.onSurface,
-                                    modifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                                )
+
+                            0 -> {
+                                GlassIconButton(
+                                    onClick = { moreMenuOpen = true },
+                                    modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = remember {
+                                            MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                                        },
+                                        contentDescription = "更多操作",
+                                        tint = MiuixTheme.colorScheme.onSurface,
+                                        modifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                                    )
+                                }
                             }
+
+                            // 2 = 「已完成」页普通态：什么都不画。
+                            // 仍保留一个 0 尺寸占位，让 AnimatedContent 有
+                            // 一个「空态」可过渡（否则会退回 0 尺寸被裁切）。
+                            else -> Unit
                         }
                     }
                 },
