@@ -42,6 +42,8 @@ import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.rememberAnimatedTopBarTitle
 import top.yukonga.miuix.kmp.icon.symbol.Close1
+import com.ashcrest.omni.core.ui.component.BackInterceptorHost
+import com.ashcrest.omni.core.ui.component.TopBarStateContent
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
@@ -60,9 +62,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import androidx.compose.ui.state.ToggleableState
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.rememberNavigationEventState
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -250,8 +249,15 @@ private fun DownloadScreenContent(
 
     // 把「浮层是否打开」上报给外壳，让 `NavDisplay` 在浮层期间禁掉横滑返回。
     //
-    // 三个模态浮层任一打开都要拦：More 菜单、删除确认弹窗、多选工具栏
-    // 都不该让整页跟着横滑（否则菜单悬在原地、页面已经开始返回）。
+    // ## 多选态也必须禁用横滑
+    //
+    // 看起来「多选态允许横滑、由 BackInterceptorHost 取消选择」更自然，
+    // 但实测不可行：`NavDisplay` 的 `navSwipeDismiss` 在手势过程中就把
+    // `animatedTop` 推到中途了，等 `onCommit` 调 `onBack` 时才被拦截，
+    // 页面会**卡在半滑出的位置**（既没返回也没回弹）。
+    //
+    // 所以多选态从一开始就禁用横滑，返回走系统返回键 ——
+    // 那条路径由 `BackInterceptorHost` 在事件派发前拦截。
     ModalOverlayHost(active = moreMenuOpen || deleteDialogOpen || selectionMode)
 
     // 退出多选：清空选中并收起工具栏
@@ -272,30 +278,20 @@ private fun DownloadScreenContent(
     val (animatedTitle, animatedTitleAlpha) =
         rememberAnimatedTopBarTitle(titleTarget, animateOn = selectionMode)
 
-    // ---- 返回手势 / 返回键：优先退出多选，而不是直接返回上一级 ----
+    // ## 返回：弹窗 → 多选 → 上一级
     //
-    // 用 `NavigationBackHandler` 而不是 `BackHandler`：
-    // 项目其它地方（MainActivity）也用它，两者混用会让预测性返回的进度
-    // 派发到两个 handler 上，动画会闪。
+    // 用 `BackInterceptorHost` 而不是 `NavigationBackHandler`：后者只接
+    // 系统返回键，**接不到边缘横滑**（横滑由 NavDisplay 的 navSwipeDismiss
+    // 直接调 onBack，绕过所有 handler）。登记到外壳后两条路径统一处理。
     //
-    // `isBackEnabled = selectionMode || deleteDialogOpen` ——
-    // 只在「有可退出状态」时才拦截，否则事件继续往上走，
-    // 交给 NavDisplay 正常返回（不会把返回键吃掉）。
-    NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = selectionMode || deleteDialogOpen,
-        onBackCompleted = {
-            // 优先关弹窗，再退多选 —— 与用户的心理模型一致：
-            // 弹窗是最上层的临时浮层，返回应关掉它而不是连多选一起退。
-            if (deleteDialogOpen) {
-                deleteDialogOpen = false
-            } else {
-                exitSelection()
-            }
-        },
-    )
-
-    // 外部（ViewModel）筛选状态 → pager：只在真的换了目标时起一次动画。
+    // 顺序按心理模型：弹窗是最上层临时浮层先关它；再退多选；最后返回上一级。
+    BackInterceptorHost {
+        when {
+            deleteDialogOpen -> { deleteDialogOpen = false; true }
+            selectionMode -> { exitSelection(); true }
+            else -> false
+        }
+    }
     // 用一个本地记住的「已应用下标」做去重，避免 StateFlow 的重复发射把动画重启。
     val selectedIndex = filters.indexOf(state.filter).coerceAtLeast(0)
     val appliedFilter = remember(filterPagerState) { mutableIntStateOf(filterTabState.selectedPage) }
@@ -347,28 +343,21 @@ private fun DownloadScreenContent(
                 // 判定来自 rememberIsContentScrolled。
                 isContentScrolled = isContentScrolled,
                 navigationIcon = {
-                    // ## 玻璃外壳必须保持稳定，只让图标做过渡
+                    // 普通态：返回上一级；多选态：退出多选（icon 换 Close1）。
                     //
-                    // 早期把整个 `GlassIconButton` 放进 `AnimatedContent`，
-                    // 缩放动画会作用于玻璃材质本身 —— 圆形阴影被方形裁剪区域
-                    // 切掉、变身成方块（用户截图里的方形阴影）。
-                    //
-                    // 现在：`GlassIconButton` 常驻、不进动画；只有里面的 `Icon`
-                    // 做淡入淡出 + 轻微缩放。这样材质与阴影始终是完整圆形。
-                    GlassIconButton(
-                        onClick = { if (selectionMode) exitSelection() else onBack() },
-                    ) {
-                        AnimatedContent(
-                            targetState = selectionMode,
-                            transitionSpec = {
-                                (fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                                    scaleIn(initialScale = 0.8f)) togetherWith
-                                    (fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                                        scaleOut(targetScale = 0.8f))
-                            },
-                            contentAlignment = Alignment.Center,
-                            label = "downloadTopBarNavIcon",
-                        ) { inSelection ->
+                    // 动画交给 `TopBarStateContent`：它把进出场设为 None，
+                    // 只用手动 `graphicsLayer` 驱动 alpha/scale，并按阴影半径
+                    // 外扩绘制层（`outsets`）—— 这样玻璃按钮的圆形阴影
+                    // 不会在缩放过程中被裁成方块（此前把整个 GlassIconButton
+                    // 塞进 AnimatedContent 就会这样）。
+                    TopBarStateContent(
+                        selectionMode = selectionMode,
+                        contentAlignment = Alignment.CenterStart,
+                        label = "downloadTopBarNav",
+                    ) { inSelection ->
+                        GlassIconButton(
+                            onClick = { if (inSelection) exitSelection() else onBack() },
+                        ) {
                             Icon(
                                 imageVector = remember(inSelection) {
                                     (if (inSelection) {
@@ -388,36 +377,27 @@ private fun DownloadScreenContent(
                     // 当前页没有可见项时（如「进行中」Tab 为空）不显示全选 ——
                     // 否则会出现一个点了没有任何效果的空按钮（用户反馈）。
                     //
-                    // ## 与左上角一致：玻璃外壳不进动画
-                    //
-                    // 把 `GlassIconButton` 放进 `AnimatedContent` 会让圆形阴影
-                    // 被方形裁剪区切掉（用户截图）。这里用固定尺寸的 Box 作为
-                    // 外壳锚点，内部图标按状态切换，材质始终稳定。
+                    // 动画与左上角同款（`TopBarStateContent`），保证两侧节奏一致、
+                    // 玻璃阴影不被裁切。
                     val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
                     val allSelected = visibleKeys.isNotEmpty() &&
                         visibleKeys.all { selectedKeys[it] == true }
-                    val showSelectAll = selectionMode && visibleKeys.isNotEmpty()
+                    val canSelectAll = visibleKeys.isNotEmpty()
 
-                    if (showSelectAll) {
-                        GlassIconButton(
-                            onClick = {
-                                if (allSelected) {
-                                    selectedKeys.clear()
-                                } else {
-                                    visibleKeys.forEach { selectedKeys[it] = true }
-                                }
-                            },
-                        ) {
-                            AnimatedContent(
-                                targetState = true,
-                                transitionSpec = {
-                                    (fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                                        scaleIn(initialScale = 0.8f)) togetherWith
-                                        (fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                                            scaleOut(targetScale = 0.8f))
+                    TopBarStateContent(
+                        selectionMode = selectionMode && canSelectAll,
+                        contentAlignment = Alignment.CenterEnd,
+                        label = "downloadTopBarActions",
+                    ) { showSelectAll ->
+                        if (showSelectAll) {
+                            GlassIconButton(
+                                onClick = {
+                                    if (allSelected) {
+                                        selectedKeys.clear()
+                                    } else {
+                                        visibleKeys.forEach { selectedKeys[it] = true }
+                                    }
                                 },
-                                contentAlignment = Alignment.Center,
-                                label = "downloadSelectAllIcon",
                             ) {
                                 Icon(
                                     imageVector = remember {
@@ -432,20 +412,20 @@ private fun DownloadScreenContent(
                                     },
                                 )
                             }
-                        }
-                    } else if (!selectionMode) {
-                        GlassIconButton(
-                            onClick = { moreMenuOpen = true },
-                            modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-                        ) {
-                            Icon(
-                                imageVector = remember {
-                                    MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
-                                },
-                                contentDescription = "更多操作",
-                                tint = MiuixTheme.colorScheme.onSurface,
-                                modifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                            )
+                        } else {
+                            GlassIconButton(
+                                onClick = { moreMenuOpen = true },
+                                modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                                    },
+                                    contentDescription = "更多操作",
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                    modifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                                )
+                            }
                         }
                     }
                 },

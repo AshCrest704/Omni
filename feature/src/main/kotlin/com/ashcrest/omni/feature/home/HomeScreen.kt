@@ -55,6 +55,7 @@ import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
+import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.parser.core.TrackVariant
 import com.ashcrest.omni.core.ui.component.overScrollVertical
@@ -405,6 +406,9 @@ private fun BoxScope.QualityDropdownPopup(
     onSelect: (workId: String, variantId: String) -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
+    // 展开期间禁用横滑返回：`GlassDropdownPopup` 是自绘浮层，
+    // `NavDisplay` 不知道它开着，用户横滑会把整页拖走（同设置页下拉）。
+    ModalOverlayHost(active = state.show)
     // 直接从 `results` 里按 workId 查，而不是在 state 里缓存整条 item。
     //
     // 曾经的坑：面板用 `state.workId` 去 `results` 里查 item，而 `results` 是

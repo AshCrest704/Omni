@@ -43,11 +43,10 @@ import com.ashcrest.omni.core.ui.icon.FileFormatIcons
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.rememberNavigationEventState
 import com.ashcrest.omni.core.ui.component.rememberAnimatedTopBarTitle
 import top.yukonga.miuix.kmp.icon.symbol.Close1
+import com.ashcrest.omni.core.ui.component.BackInterceptorHost
+import com.ashcrest.omni.core.ui.component.TopBarStateContent
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import android.widget.Toast
@@ -237,22 +236,33 @@ private fun ConvertRecordsContent(
         }
     }
 
-    // 浮层期间禁用横滑返回（与下载页同一套机制）
+    // ## 浮层 / 多选态都禁用横滑返回
+    //
+    // 看起来「多选态允许横滑、由 BackInterceptorHost 取消选择」更自然，
+    // 但实测不可行：`NavDisplay` 的 `navSwipeDismiss` 在手势过程中就把
+    // `animatedTop` 推到中途了，等 `onCommit` 调 `onBack` 时才被拦截，
+    // 页面会**卡在半滑出的位置**（既没返回也没回弹）。
+    //
+    // 所以多选态必须从一开始就禁用横滑（`swipeDismiss = None`），
+    // 让返回走系统返回键 —— 那条路径由 `BackInterceptorHost` 拦截，
+    // 在事件派发**之前**就能决定，不会有半个动画。
     ModalOverlayHost(active = selectionMode || deleteDialogOpen)
 
     // 返回手势：优先退出多选，而不是直接返回上一级
-    NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = selectionMode || deleteDialogOpen,
-        onBackCompleted = {
-            if (deleteDialogOpen) {
-                deleteDialogOpen = false
-            } else {
-                exitSelection()
-            }
-        },
-    )
-
+    // ## 返回：弹窗 → 多选 → 上一级
+    //
+    // 用 `BackInterceptorHost` 而不是 `NavigationBackHandler`：后者只接
+    // 系统返回键，**接不到边缘横滑**（横滑由 NavDisplay 的 navSwipeDismiss
+    // 直接调 onBack，绕过所有 handler）。登记到外壳后两条路径统一处理。
+    //
+    // 顺序按心理模型：弹窗是最上层临时浮层先关它；再退多选；最后返回上一级。
+    BackInterceptorHost {
+        when {
+            deleteDialogOpen -> { deleteDialogOpen = false; true }
+            selectionMode -> { exitSelection(); true }
+            else -> false
+        }
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.surface,
@@ -273,23 +283,17 @@ private fun ConvertRecordsContent(
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = isContentScrolled,
                 navigationIcon = {
-                    // 玻璃外壳保持稳定，只让内部图标做过渡 —— 若把
-                    // `GlassIconButton` 放进 `AnimatedContent`，缩放会作用于
-                    // 材质本身，圆形阴影被方形裁剪区切成方块（用户截图）。
-                    GlassIconButton(
-                        onClick = { if (selectionMode) exitSelection() else onBack() },
-                    ) {
-                        AnimatedContent(
-                            targetState = selectionMode,
-                            transitionSpec = {
-                                (fadeIn(animationSpec = GlassMotion.fadeIn()) +
-                                    scaleIn(initialScale = 0.8f)) togetherWith
-                                    (fadeOut(animationSpec = GlassMotion.fadeOut()) +
-                                        scaleOut(targetScale = 0.8f))
-                            },
-                            contentAlignment = Alignment.Center,
-                            label = "recordTopBarNavIcon",
-                        ) { inSelection ->
+                    // 普通态返回上一级；多选态退出多选（Close1）。
+                    // 动画走 `TopBarStateContent`（进出场 None + 手动 graphicsLayer
+                    // + 阴影 outsets），避免玻璃阴影被裁成方块。
+                    TopBarStateContent(
+                        selectionMode = selectionMode,
+                        contentAlignment = Alignment.CenterStart,
+                        label = "recordTopBarNav",
+                    ) { inSelection ->
+                        GlassIconButton(
+                            onClick = { if (inSelection) exitSelection() else onBack() },
+                        ) {
                             Icon(
                                 imageVector = remember(inSelection) {
                                     (if (inSelection) {
@@ -308,31 +312,36 @@ private fun ConvertRecordsContent(
                 // （下载页同款逻辑：当前页没有可见项时不给空按钮）。
                 actions = {
                     val hasSelectable = state.tasks.isNotEmpty()
-                    val showSelectAll = selectionMode && hasSelectable
                     val allSelected = hasSelectable &&
                         state.tasks.all { selectedKeys[it.taskKey] == true }
 
-                    if (showSelectAll) {
-                        GlassIconButton(
-                            onClick = {
-                                if (allSelected) {
-                                    selectedKeys.clear()
-                                } else {
-                                    state.tasks.forEach { selectedKeys[it.taskKey] = true }
-                                }
-                            },
-                        ) {
-                            Icon(
-                                imageVector = remember {
-                                    MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                    TopBarStateContent(
+                        selectionMode = selectionMode && hasSelectable,
+                        contentAlignment = Alignment.CenterEnd,
+                        label = "recordTopBarActions",
+                    ) { showSelectAll ->
+                        if (showSelectAll) {
+                            GlassIconButton(
+                                onClick = {
+                                    if (allSelected) {
+                                        selectedKeys.clear()
+                                    } else {
+                                        state.tasks.forEach { selectedKeys[it.taskKey] = true }
+                                    }
                                 },
-                                contentDescription = if (allSelected) "取消全选" else "全选",
-                                tint = if (allSelected) {
-                                    MiuixTheme.colorScheme.primary
-                                } else {
-                                    MiuixTheme.colorScheme.onSurface
-                                },
-                            )
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
+                                    },
+                                    contentDescription = if (allSelected) "取消全选" else "全选",
+                                    tint = if (allSelected) {
+                                        MiuixTheme.colorScheme.primary
+                                    } else {
+                                        MiuixTheme.colorScheme.onSurface
+                                    },
+                                )
+                            }
                         }
                     }
                 },

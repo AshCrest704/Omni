@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.overScrollVertical
@@ -358,6 +359,18 @@ internal fun BoxScope.DropdownPopup(
     onSelect: (Int) -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
+
+    // ## 展开期间禁用横滑返回
+    //
+    // `GlassDropdownPopup` 是自绘浮层，`NavDisplay` 完全不知道它开着 ——
+    // 用户手指落在面板上横向一划，整页就开始返回、菜单悬在原地（用户反馈）。
+    //
+    // 这里把展开状态上报给外壳（`ModalOverlayHost` → `LocalModalOverlay`），
+    // 外壳据此把 `swipeDismiss` 切成 `None`。
+    //
+    // 放在 `DropdownPopup` 里而不是每个页面手写：全项目有十几处下拉，
+    // 逐处补必然漏。这里一处覆盖全部。
+    ModalOverlayHost(active = state.show)
 
     TopLayer {
         GlassDropdownPopup(

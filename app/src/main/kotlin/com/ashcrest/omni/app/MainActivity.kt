@@ -3,7 +3,9 @@ package com.ashcrest.omni.app
 import android.Manifest
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import com.ashcrest.omni.core.ui.component.LocalBackInterceptor
 import com.ashcrest.omni.core.ui.component.LocalModalOverlay
+import com.ashcrest.omni.core.ui.component.rememberBackInterceptorState
 import com.ashcrest.omni.core.ui.component.ModalOverlayState
 import android.os.Bundle
 import android.widget.Toast
@@ -348,7 +350,18 @@ private fun OmniRoot(
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val systemCornerRadius = rememberNavSystemCornerRadius()
     val canGoBack = backStack.size > 1
-    val onBack: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
+
+    // ---- 页面优先处理返回 ----
+    //
+    // 二级页有两条返回路径：系统返回键（页面可注册 NavigationBackHandler）
+    // 和边缘横滑（`NavDisplay` 的 navSwipeDismiss 直接调 onBack，绕过所有 handler）。
+    //
+    // 后者让「多选态横滑取消选择」无法在页面内实现 —— 所以这里提供一份
+    // 登记处，页面上报「我想拦截」，外壳的 onBack 先问一句再决定是否出栈。
+    val backInterceptor = rememberBackInterceptorState()
+    val onBack: () -> Unit = {
+        if (!backInterceptor.consume() && backStack.size > 1) backStack.removeLastOrNull()
+    }
 
     // ---- 返回事件处理 ----
     //
@@ -377,7 +390,10 @@ private fun OmniRoot(
         NavSwipeDirection.None
     }
 
-    CompositionLocalProvider(LocalModalOverlay provides modalOverlay) {
+    CompositionLocalProvider(
+        LocalModalOverlay provides modalOverlay,
+        LocalBackInterceptor provides backInterceptor,
+    ) {
         NavDisplay(
             backStack = backStack,
             onBack = onBack,
