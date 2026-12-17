@@ -196,7 +196,10 @@ private fun ConvertRecordsContent(
         selectedKeys.isEmpty() -> "请选择项目"
         else -> "已选择 ${selectedKeys.size} 项"
     }
-    val (animatedTitle, animatedTitleAlpha) = rememberAnimatedTopBarTitle(titleTarget)
+    // 只有「进入/退出多选」时播标题过渡；多选态内数量变化直接替换文本，
+// 否则每勾选一项标题都会淡出淡入地闪一下。
+    val (animatedTitle, animatedTitleAlpha) =
+        rememberAnimatedTopBarTitle(titleTarget, animateOn = selectionMode)
 
     // ---- 系统分享选中的**结果文件**（用户要求）----
     //

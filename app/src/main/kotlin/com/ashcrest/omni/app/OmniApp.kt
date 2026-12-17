@@ -13,8 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import javax.inject.Inject
 
@@ -74,47 +72,41 @@ class OmniApp : Application() {
     /**
      * 把「预测性返回手势」设置写入当前进程的 `ApplicationInfo`。
      *
-     * ## 为什么这里同步阻塞读 DataStore
+     * ## 为什么**不**在这里同步阻塞读 DataStore
      *
-     * 系统在**窗口创建时**读 `ApplicationInfo` 上的这个标志位，
-     * 而 `MainActivity` 的 `onCreate` 紧接着 `Application.onCreate` 执行。
-     * 如果这里改成 `appScope.launch { ... }` 异步读，DataStore 的首次读取
-     * （要打开文件）很可能晚于窗口创建 —— 结果就是「这次启动的设置没生效，
-     * 要等用户手动再切一次才好」，正是用户反馈的那种玄学。
+     * 早期实现用 `runBlocking { withTimeoutOrNull(500) { ... } }` 同步读，
+     * 理由是「系统在窗口创建时读这个标志位，异步读可能太晚」。
+     * 但实测冷启动 `Displayed` 达 6.35s、主线程 `Skipped 2047 frames`——
+     * 主线程被 DataStore 首读（打开文件 + 解析）阻塞是主要原因之一。
      *
-     * 所以用 [runBlocking] + 超时兜底：正常路径 DataStore 首读只有几毫秒
-     * （小文件、页缓存热的场景），代价可以忽略；超时则退回
-     * [PredictiveBackSwitch.DEFAULT_VALUE]，并记录实际写入值，
-     * 由 `MainActivity` 首帧对账后补写 + 重建一次。
+     * 现在的做法：
+     * 1. 立即用 [PredictiveBackSwitch.DEFAULT_VALUE] 写入（几微秒，纯反射）；
+     * 2. 后台协程读到真实设置后，若与默认值不同再补写一次。
+     *
+     * 竞态窗口是「首帧之前」，此期间系统按默认值（开启）派发返回手势。
+     * `MainActivity` 首帧本来就有对账逻辑（读设置 → 必要时重写），
+     * 所以用户实际感知不到差异 —— 换来的是主线程零阻塞。
      */
     private fun applyPredictiveBackSetting() {
         if (!PredictiveBackSwitch.isSupported) return
 
-        // DataStore 读失败（文件损坏 / IO 异常）不能拖垮启动，
-        // 失败时同样退回默认值，由 MainActivity 首帧对账。
-        val fromSettings = runCatching {
-            runBlocking {
-                withTimeoutOrNull(STARTUP_READ_TIMEOUT_MS) {
-                    settingsRepository.settings.first().predictiveBack
-                }
-            }
-        }.getOrElse { throwable ->
-            Timber.w(throwable, "预测性返回：读取设置失败，本次启动暂用默认值")
-            null
-        }
-
-        val enabled = fromSettings ?: PredictiveBackSwitch.DEFAULT_VALUE
-        if (fromSettings == null) {
-            Timber.w(
-                "预测性返回：未能读到设置（超时 %d ms 或读取失败），本次启动暂用默认值 %s",
-                STARTUP_READ_TIMEOUT_MS,
-                enabled,
-            )
-        }
-
-        val outcome = PredictiveBackSwitch.apply(applicationInfo, enabled)
-        // 交给 MainActivity 首帧消费：失败要明确告知用户，不能静默
+        // 1. 先按默认值写入，保证本次启动的手势行为立即可用
+        val outcome = PredictiveBackSwitch.apply(
+            applicationInfo,
+            PredictiveBackSwitch.DEFAULT_VALUE,
+        )
         PredictiveBackSwitch.recordStartupOutcome(outcome)
+
+        // 2. 后台校准：读到真实设置后按需补写
+        appScope.launch {
+            val real = runCatching {
+                settingsRepository.settings.first().predictiveBack
+            }.getOrNull() ?: return@launch
+            if (real == PredictiveBackSwitch.DEFAULT_VALUE) return@launch
+            // 仅在真实值与启动默认值不同时补写，避免无谓的反射调用
+            runCatching { PredictiveBackSwitch.apply(applicationInfo, real) }
+                .onSuccess { Timber.i("预测性返回：启动后校准为 %s", real) }
+        }
     }
 
     /**
@@ -143,13 +135,6 @@ class OmniApp : Application() {
     }
 
     private companion object {
-        /**
-         * 启动时读 DataStore 的超时上限。
-         *
-         * 这是 `Application.onCreate`，阻塞太久会拖慢冷启动（首帧）。
-         * 500ms 足够覆盖「DataStore 首次打开文件」的常规耗时；
-         * 超时就先按默认值走，`MainActivity` 首帧会补写。
-         */
-        const val STARTUP_READ_TIMEOUT_MS = 500L
+
     }
 }

@@ -267,7 +267,10 @@ private fun DownloadScreenContent(
         selectedKeys.isEmpty() -> "请选择项目"
         else -> "已选择 ${selectedKeys.size} 项"
     }
-    val (animatedTitle, animatedTitleAlpha) = rememberAnimatedTopBarTitle(titleTarget)
+    // 只有「进入/退出多选」时播标题过渡；多选态内数量变化直接替换文本，
+// 否则每勾选一项标题都会淡出淡入地闪一下。
+    val (animatedTitle, animatedTitleAlpha) =
+        rememberAnimatedTopBarTitle(titleTarget, animateOn = selectionMode)
 
     // ---- 返回手势 / 返回键：优先退出多选，而不是直接返回上一级 ----
     //
