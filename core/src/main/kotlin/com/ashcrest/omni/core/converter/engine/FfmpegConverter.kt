@@ -150,11 +150,19 @@ class FfmpegConverter @Inject constructor(
             TargetFormat.MP4, TargetFormat.MOV ->
                 addVideoEncodeArgs(this, request, probe, container = request.target)
 
-            TargetFormat.MKV, TargetFormat.TS ->
+            TargetFormat.MKV, TargetFormat.TS, TargetFormat.MTS ->
                 addRemuxOrEncodeArgs(this, request, probe, container = request.target)
 
-            TargetFormat.WEBM ->
+            TargetFormat.WEBM, TargetFormat.OGV ->
                 addWebmArgs(this, request, probe)
+
+            // AVI / FLV / WMV / M4V / 3GP / MPG / VOB / F4V / ASF：
+            // 统一走 H.264 重编码（这些容器的编码约束差异大，remux 收益低）
+            TargetFormat.AVI, TargetFormat.FLV, TargetFormat.WMV, TargetFormat.M4V,
+            TargetFormat.THREE_GP, TargetFormat.MPG, TargetFormat.VOB,
+            TargetFormat.F4V, TargetFormat.ASF,
+            ->
+                addVideoEncodeArgs(this, request, probe, container = request.target)
 
             TargetFormat.GIF ->
                 addGifArgs(this, request, probe)
@@ -163,12 +171,21 @@ class FfmpegConverter @Inject constructor(
                 addAnimatedWebpArgs(this, request, probe)
 
             // ---------------- 音频 ----------------
-            TargetFormat.MP3, TargetFormat.AAC, TargetFormat.M4A,
+            TargetFormat.MP3, TargetFormat.AAC, TargetFormat.M4A, TargetFormat.M4B,
             TargetFormat.FLAC, TargetFormat.WAV, TargetFormat.OGG, TargetFormat.OPUS,
+            TargetFormat.AIFF, TargetFormat.WMA, TargetFormat.AMR,
+            TargetFormat.AC3, TargetFormat.MKA, TargetFormat.AU, TargetFormat.CAF,
+            TargetFormat.WAVPACK,
             ->
                 addAudioArgs(this, request, probe)
 
-            // ---------------- 图片 ----------------
+            // ---------------- 图片（走 FFmpeg 编码器的那些）----------------
+            TargetFormat.BMP, TargetFormat.TIFF, TargetFormat.HEIF, TargetFormat.HEIC,
+            TargetFormat.AVIF, TargetFormat.JXL, TargetFormat.ICO, TargetFormat.TGA,
+            TargetFormat.PPM, TargetFormat.DDS,
+            ->
+                addImageEncodeArgs(this, request)
+
             TargetFormat.IMAGE_TO_PDF -> {
                 // 单图 → 单页 PDF
                 add("-c:v")
@@ -180,7 +197,7 @@ class FfmpegConverter @Inject constructor(
             }
 
             else -> {
-                // 图片目标走 ImageConverter，不该到这里
+                // JPG / PNG / WebP 走 ImageConverter，不该到这里
                 add("-c")
                 add("copy")
             }
@@ -348,6 +365,46 @@ class FfmpegConverter @Inject constructor(
     }
 
     /** 音频：按目标选编码器 */
+    /**
+     * 图片编码参数（FFmpeg 路径）。
+     *
+     * JPG / PNG / WebP 走 `ImageConverter`（Android Bitmap，更快）；
+     * 其余格式 FFmpeg 的编码器支持更全，这里按目标格式逐个给编码器。
+     *
+     * 统一加 `-frames:v 1`：源可能是视频/GIF，只取一帧作为图片。
+     */
+    private fun addImageEncodeArgs(
+        args: MutableList<String>,
+        request: ConvertRequest,
+    ) {
+        // 只输出一帧 —— 源若是视频/GIF，不指定会尝试输出多帧
+        args += listOf("-frames:v", "1")
+
+        when (request.target) {
+            TargetFormat.BMP -> args += listOf("-c:v", "bmp")
+            TargetFormat.TIFF -> args += listOf("-c:v", "tiff", "-compression_algo", "lzw")
+            // HEIF/HEIC：libheif 封装 HEVC 编码；ffmpeg-kit-full 含 libx265 之外的
+            // hevc 编码器，部分设备支持
+            TargetFormat.HEIF, TargetFormat.HEIC ->
+                args += listOf("-c:v", "libx265", "-pix_fmt", "yuv420p", "-f", "heif")
+            TargetFormat.AVIF ->
+                args += listOf("-c:v", "libaom-av1", "-crf", "28", "-f", "avif")
+            TargetFormat.JXL ->
+                args += listOf("-c:v", "libjxl", "-q:v", request.quality.toString())
+            TargetFormat.ICO -> args += listOf("-c:v", "bmp")
+            TargetFormat.TGA -> args += listOf("-c:v", "targa")
+            TargetFormat.PPM -> args += listOf("-c:v", "ppm")
+            TargetFormat.DDS -> args += listOf("-c:v", "dds")
+            else -> args += listOf("-c:v", "png")
+        }
+    }
+
+    /**
+     * 音频编码参数。
+     *
+     * 每个目标都给明确的编码器：FFmpeg 的默认容器编码器对少数格式会失败，
+     * 例如 MKA 默认可能选到不存在的编码。
+     */
     private fun addAudioArgs(
         args: MutableList<String>,
         request: ConvertRequest,
@@ -366,7 +423,7 @@ class FfmpegConverter @Inject constructor(
                 args += listOf("-c:a", "libmp3lame", "-q:a", q.toString())
             }
 
-            TargetFormat.M4A, TargetFormat.AAC -> {
+            TargetFormat.M4A, TargetFormat.M4B, TargetFormat.AAC -> {
                 args += listOf("-c:a", "aac", "-b:a", bitrate.toString())
                 if (request.target == TargetFormat.AAC) {
                     args += listOf("-f", "adts")
@@ -381,9 +438,13 @@ class FfmpegConverter @Inject constructor(
                 }
             }
 
-            TargetFormat.WAV -> {
-                args += listOf("-c:a", "pcm_s16le")
-            }
+            TargetFormat.WAV -> args += listOf("-c:a", "pcm_s16le")
+
+            TargetFormat.AIFF -> args += listOf("-c:a", "pcm_s16be")
+
+            TargetFormat.AU -> args += listOf("-c:a", "pcm_s16be", "-f", "au")
+
+            TargetFormat.CAF -> args += listOf("-c:a", "pcm_s16le", "-f", "caf")
 
             TargetFormat.OGG -> {
                 val q = (request.quality / 10).coerceIn(0, 10)
@@ -395,6 +456,17 @@ class FfmpegConverter @Inject constructor(
                 // Opus 只接受特定采样率，其余会被自动重采样
                 sampleRate?.let { args += listOf("-ar", normalizeOpusRate(it).toString()) }
             }
+
+            TargetFormat.WMA -> args += listOf("-c:a", "wmav2", "-b:a", bitrate.toString())
+
+            TargetFormat.AMR -> args += listOf("-c:a", "libopencore_amrnb", "-ar", "8000", "-b:a", "12200")
+
+            TargetFormat.AC3 -> args += listOf("-c:a", "ac3", "-b:a", bitrate.toString())
+
+            // MKA 只是容器，编码仍用 AAC（兼容性最好）
+            TargetFormat.MKA -> args += listOf("-c:a", "aac", "-b:a", bitrate.toString())
+
+            TargetFormat.WAVPACK -> args += listOf("-c:a", "wavpack")
 
             else -> args += listOf("-c:a", "aac", "-b:a", bitrate.toString())
         }
@@ -466,8 +538,9 @@ class FfmpegConverter @Inject constructor(
             // MKV 几乎能装任何编码
             TargetFormat.MKV -> true
 
-            // TS 只接受 H.264 / HEVC / MPEG-2
-            TargetFormat.TS -> v in setOf("h264", "hevc", "mpeg2video") || v.isBlank()
+            // TS / MTS 只接受 H.264 / HEVC / MPEG-2
+            TargetFormat.TS, TargetFormat.MTS ->
+                v in setOf("h264", "hevc", "mpeg2video") || v.isBlank()
 
             // MP4 接受 H.264 / HEVC / AV1，音频需 AAC
             TargetFormat.MP4, TargetFormat.MOV ->

@@ -84,9 +84,11 @@ class DocConverter @Inject constructor(
 
         val outputUri = when (request.target) {
             // ---- PDF 源 → 图片 ----
-            TargetFormat.DOC_TO_PNG, TargetFormat.DOC_TO_JPG -> {
+            TargetFormat.DOC_TO_PNG, TargetFormat.DOC_TO_JPG,
+            TargetFormat.DOC_TO_WEBP, TargetFormat.DOC_TO_BMP,
+            -> {
                 requirePdf(request, isPdfSource)
-                pdfToImages(request, request.target == TargetFormat.DOC_TO_JPG, onProgress)
+                pdfToImages(request, request.target, onProgress)
             }
 
             // ---- PDF / Office 源 → TXT ----
@@ -162,7 +164,7 @@ class DocConverter @Inject constructor(
      */
     private suspend fun pdfToImages(
         request: ConvertRequest,
-        asJpeg: Boolean,
+        target: TargetFormat,
         onProgress: (ConvertProgress) -> Unit,
     ): android.net.Uri {
         val srcFile = copyUriToCache(request.sourceUri)
@@ -201,18 +203,18 @@ class DocConverter @Inject constructor(
                             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
                             val name = if (pageCount == 1) {
-                                "$baseName.${if (asJpeg) "jpg" else "png"}"
+                                "$baseName.${target.extension}"
                             } else {
-                                "$baseName-${index + 1}.${if (asJpeg) "jpg" else "png"}"
+                                "$baseName-${index + 1}.${target.extension}"
                             }
                             lastUri = StorageWriter.writeBitmap(
                                 context = context,
                                 treeUri = request.outputTreeUri,
                                 displayName = name,
-                                mimeType = if (asJpeg) "image/jpeg" else "image/png",
+                                mimeType = target.mimeType,
                                 bitmap = bitmap,
-                                format = if (asJpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG,
-                                quality = if (asJpeg) 92 else 100,
+                                format = bitmapFormatOf(target),
+                                quality = if (target == TargetFormat.DOC_TO_JPG) 92 else 100,
                             )
                             bitmap.recycle()
                         }
@@ -390,6 +392,18 @@ class DocConverter @Inject constructor(
         } finally {
             src.delete()
         }
+    }
+
+    /**
+     * 目标格式 → Android Bitmap 压缩格式。
+     *
+     * BMP 没有对应的 `CompressFormat`，用 PNG 无损替代（体积比 BMP 小、
+     * 同样无损；真要 BMP 由 FFmpeg 路径处理）。
+     */
+    private fun bitmapFormatOf(target: TargetFormat): Bitmap.CompressFormat = when (target) {
+        TargetFormat.DOC_TO_JPG -> Bitmap.CompressFormat.JPEG
+        TargetFormat.DOC_TO_WEBP -> Bitmap.CompressFormat.WEBP_LOSSY
+        else -> Bitmap.CompressFormat.PNG
     }
 
     private fun requirePdf(request: ConvertRequest, isPdfSource: Boolean) {

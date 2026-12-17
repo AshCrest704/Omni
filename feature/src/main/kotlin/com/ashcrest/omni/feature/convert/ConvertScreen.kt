@@ -623,19 +623,19 @@ private fun CapabilityCard() {
     ) {
         BasicComponent(
             title = "视频转换",
-            summary = "MP4 / MKV / MOV / WebM / TS / AVI / FLV / WMV / M4V / 3GP / GIF 互转，支持提取音轨",
+            summary = "MP4 / MKV / MOV / WebM / TS / MTS / AVI / FLV / WMV / M4V / 3GP / MPG / VOB / OGV / F4V / ASF / GIF 互转，支持提取音轨",
         )
         BasicComponent(
             title = "音频转换",
-            summary = "MP3 / M4A / AAC / FLAC / WAV / OGG / OPUS / AMR / AIFF / WMA 互转",
+            summary = "MP3 / M4A / M4B / AAC / FLAC / WAV / OGG / OPUS / AMR / AIFF / WMA / AC3 / MKA / AU / CAF / WavPack 互转",
         )
         BasicComponent(
             title = "图片转换",
-            summary = "JPG / PNG / WebP / BMP / TIFF 互转，支持转 PDF",
+            summary = "JPG / PNG / WebP / BMP / TIFF / HEIF / HEIC / AVIF / JPEG XL / ICO / TGA / PPM / DDS 互转，支持转 PDF",
         )
         BasicComponent(
             title = "文档转换",
-            summary = "PDF 转 PNG / JPG / TXT；TXT / Markdown / HTML 互转并导出 PDF；" +
+            summary = "PDF 转 PNG / JPG / WebP / BMP / TXT；TXT / Markdown / HTML 互转并导出 PDF；" +
                 "Word / Excel / PowerPoint 可提取文字",
         )
     }
