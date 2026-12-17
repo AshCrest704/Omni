@@ -49,19 +49,21 @@ fun GlassSelectionToolbar(
     bottomSpacing: Dp = SelectionToolbarBottomSpacing,
     content: @Composable () -> Unit,
 ) {
-    // ## 布局：底部居中，但**不占满整屏**
+    // ## 布局：撑满父级，内容贴底居中
     //
-    // 早期根节点是 `fillMaxSize()` 的 Box，只为把工具栏摆到底部居中。
-    // 那个写法让这个容器覆盖整屏 —— 虽然 Compose 的纯布局节点本身不参与
-    // 命中测试，但它会让父级（Scaffold content）的测量/裁剪区域变得极大，
-    // 边缘手势更容易被 `AnimatedVisibility` 的裁剪层吃掉。
+    // 必须 `fillMaxSize()` —— 这个 Box 的作用是「给工具栏一个参考系」，
+    // 让 `Alignment.BottomCenter` 能把它推到父级底部。若改成
+    // `fillMaxWidth() + wrapContentSize`，容器高度会收缩成内容高度，
+    // 于是被父级按顶部对齐 → 工具栏飞到屏幕顶部（已踩过这个坑）。
     //
-    // 改为「底部一条」：`fillMaxWidth` + `wrapContentHeight` + 底部对齐，
-    // 容器只占工具栏本体高度 + 间距，语义与触摸区域都更准确。
+    // 关于「会不会挡住返回手势」：**不会**。Compose 的纯布局节点
+    // （没有 `pointerInput` / `clickable` 的 Box）不参与命中测试，
+    // 触摸会直接落到下面的内容上。早先怀疑它抢触摸是误判 ——
+    // 返回手势失灵的真因是 `BackInterceptor` 的 handler 被覆盖
+    // 与 `ModalOverlay` 计数泄漏，已在对应文件里修正。
     Box(
         modifier = modifier
-            .fillMaxWidth()
-            .wrapContentSize(Alignment.BottomCenter)
+            .fillMaxSize()
             .padding(bottom = bottomSpacing),
         contentAlignment = Alignment.BottomCenter,
     ) {
