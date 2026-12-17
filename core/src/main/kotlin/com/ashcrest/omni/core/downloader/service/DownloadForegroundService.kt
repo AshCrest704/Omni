@@ -123,8 +123,18 @@ class DownloadForegroundService : Service() {
                     progressMap[task.taskKey]?.total ?: task.totalBytes
                 }
                 val speed = progressMap.values.sumOf { it.speed }
+                // 标题优先显示文件名（对齐系统下载通知的观感）；
+                // 多任务时退回「正在下载 N 个任务」，避免标题过长被截断成省略号。
+                val title = if (total == 1) {
+                    tasks.first().fileName.substringAfterLast('/').ifBlank { "正在下载" }
+                } else {
+                    "正在下载"
+                }
 
-                notify(NOTIFICATION_ID, buildProgressNotification(total, aggregate, totalBytes, speed))
+                notify(
+                    NOTIFICATION_ID,
+                    buildProgressNotification(total, aggregate, totalBytes, speed, title),
+                )
             }
         }
     }
@@ -144,6 +154,7 @@ class DownloadForegroundService : Service() {
         downloaded: Long,
         total: Long,
         speed: Long,
+        title: String,
     ): Notification {
         val fraction = if (total > 0) (downloaded.toFloat() / total).coerceIn(0f, 1f) else 0f
         val percent = (fraction * 100).toInt()
@@ -164,7 +175,7 @@ class DownloadForegroundService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("正在下载")
+            .setContentTitle(title)
             .setContentText(text)
             .setProgress(100, percent, total <= 0)
             .setOngoing(true)

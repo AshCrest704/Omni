@@ -460,7 +460,9 @@ private fun SourceCard(
                 Text(
                     text = "选择一个要转换的文件",
                     style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    // 用 onSurface 而不是 onSurfaceVariantSummary：
+                    // 后者是「说明文字」级别的低对比度灰，作为主提示太暗淡（用户反馈）。
+                    color = MiuixTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -631,7 +633,7 @@ private fun CapabilityCard() {
         )
         BasicComponent(
             title = "图片转换",
-            summary = "JPG / PNG / WebP / BMP / TIFF / HEIF / HEIC / AVIF / JPEG XL / ICO / TGA / PPM / DDS 互转，支持转 PDF",
+            summary = "JPG / PNG / WebP / BMP / TIFF / HEIF / HEIC / AVIF / ICO / TGA / PPM / DDS 互转，支持转 PDF",
         )
         BasicComponent(
             title = "文档转换",

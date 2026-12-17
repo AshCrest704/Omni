@@ -33,6 +33,7 @@ import com.ashcrest.omni.core.converter.TargetFormat
 import com.ashcrest.omni.core.converter.FormatKind
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.ui.graphics.Color
+import com.ashcrest.omni.core.ui.util.openWithSystem
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import top.yukonga.miuix.kmp.icon.symbol.Start
@@ -47,6 +48,8 @@ import com.ashcrest.omni.core.ui.component.rememberAnimatedTopBarTitle
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import com.ashcrest.omni.core.ui.component.BackInterceptorHost
 import com.ashcrest.omni.core.ui.component.TopBarStateContent
+import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
+import com.ashcrest.omni.core.ui.component.GlassToolbarRow
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import android.widget.Toast
@@ -402,6 +405,8 @@ private fun ConvertRecordsContent(
                         val key = task.taskKey
                         val checked = selectedKeys[key] == true
                         ConvertRecordCard(
+                            // 删除/新增时淡入淡出 + 位移（key 已在 itemsIndexed 指定）
+                            modifier = Modifier.animateItem(),
                             task = task,
                             isFirst = index == 0,
                             isLast = index == state.tasks.lastIndex,
@@ -442,36 +447,18 @@ private fun ConvertRecordsContent(
 
 
             // 根本来不及播 —— 只能让内层 `AnimatedVisibility` 独自负责进出。
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = 32.dp),
-                contentAlignment = Alignment.BottomCenter,
+            // ---- 多选浮动工具栏 ----
+            //
+            // 与下载页共享 `GlassSelectionToolbar`：进出场动画、底部间距（24dp）、
+            // 内边距全部来自同一份实现 —— 此前两边各写 24/32dp 导致对不齐。
+            GlassSelectionToolbar(
+                visible = selectionMode && selectedKeys.isNotEmpty(),
             ) {
-                AnimatedVisibility(
-                    visible = selectionMode && selectedKeys.isNotEmpty(),
-                    enter = slideInVertically(
-                        initialOffsetY = { it },
-                        animationSpec = folmeSpring(damping = 0.85f, response = 0.32f),
-                    ) + fadeIn(
-                        animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                    ),
-                    exit = slideOutVertically(
-                        targetOffsetY = { it },
-                        animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                    ) + fadeOut(
-                        animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                    ),
+                GlassFloatingToolbar(
+                    backdrop = if (blurEnabled) backdrop else null,
+                    cornerRadius = 20.dp,
                 ) {
-                    GlassFloatingToolbar(
-                        backdrop = if (blurEnabled) backdrop else null,
-                        cornerRadius = 20.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    GlassToolbarRow {
                             ToolbarIcon(
                                 icon = MiuixIcons.Symbol.Share,
                                 label = "分享",
@@ -489,7 +476,6 @@ private fun ConvertRecordsContent(
                         }
                     }
                 }
-            }
 
             // ---- 批量删除确认弹窗（结构对齐下载页删除弹窗）----
             GlassDialog(
@@ -646,8 +632,11 @@ private fun ConvertRecordCard(
     checked: Boolean,
     onLongPress: () -> Unit,
     onToggleChecked: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val status = DownloadStatus.fromName(task.status)
+    // 缩略图点击预览需要 context（`ACTION_VIEW` 交给系统应用）
+    val context = LocalContext.current
 
     // ---- 产物信息：记录代表的是**转换结果**，不是源文件（用户要求）----
     //
@@ -679,7 +668,7 @@ private fun ConvertRecordCard(
     }
 
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = GroupGutter)
             // 整组只有首行上留白、尾行下留白 —— 多行拼起来像一张大卡
@@ -727,8 +716,15 @@ private fun ConvertRecordCard(
                 Box(
                     modifier = Modifier
                         .size(52.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
+                        .clip(RoundedCornerShape(12.dp))
+                        // ## 点击缩略图 → 系统应用打开
+                        //
+                        // 图片 → 相册全屏，视频/音频 → 播放器，文档 → 阅读器。
+                        // **多选态不触发**：那时点缩略图应当是勾选，由卡片统一处理。
+                        // 失败时 `openWithSystem` 会用 Toast 说明，不静默。
+                        .clickable(enabled = !selectionMode && task.outputUri.isNotBlank()) {
+                            openWithSystem(context, task.outputUri)
+                        },
                 ) {
                     if (isMedia && hasOutput && !previewFailed) {
                         AsyncImage(

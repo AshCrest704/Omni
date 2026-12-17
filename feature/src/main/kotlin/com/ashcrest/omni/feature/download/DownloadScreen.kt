@@ -44,6 +44,8 @@ import com.ashcrest.omni.core.ui.component.rememberAnimatedTopBarTitle
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import com.ashcrest.omni.core.ui.component.BackInterceptorHost
 import com.ashcrest.omni.core.ui.component.TopBarStateContent
+import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
+import com.ashcrest.omni.core.ui.component.GlassToolbarRow
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
@@ -373,16 +375,22 @@ private fun DownloadScreenContent(
                     }
                 },
                 actions = {
-                    // 普通态 More（批量操作菜单）；多选态 SelectAll（全选当前页可见项）。
-                    // 当前页没有可见项时（如「进行中」Tab 为空）不显示全选 ——
-                    // 否则会出现一个点了没有任何效果的空按钮（用户反馈）。
+                    // ## 三种状态
                     //
-                    // 动画与左上角同款（`TopBarStateContent`），保证两侧节奏一致、
-                    // 玻璃阴影不被裁切。
+                    // 1. **普通态**：`More` → 批量操作菜单（全部开始 / 全部暂停）
+                    // 2. **多选态**：`SelectAll` → 全选当前页可见项
+                    // 3. **「已完成」页普通态**：**完全隐藏**
+                    //
+                    // 第 3 条的原因：「已完成」页没有任何可开始/暂停的任务，
+                    // 那个 More 菜单点开全是空操作（用户反馈「按钮多余」）。
+                    // 但长按卡片进入多选后仍要能全选（清空记录/删除），
+                    // 所以只隐藏普通态的 More，不动多选态的 SelectAll。
                     val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
                     val allSelected = visibleKeys.isNotEmpty() &&
                         visibleKeys.all { selectedKeys[it] == true }
                     val canSelectAll = visibleKeys.isNotEmpty()
+                    // 「已完成」页普通态不显示任何按钮
+                    val hideInDoneTab = state.filter == DownloadViewModel.Filter.DONE && !selectionMode
 
                     TopBarStateContent(
                         selectionMode = selectionMode && canSelectAll,
@@ -412,7 +420,7 @@ private fun DownloadScreenContent(
                                     },
                                 )
                             }
-                        } else {
+                        } else if (!hideInDoneTab) {
                             GlassIconButton(
                                 onClick = { moreMenuOpen = true },
                                 modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
@@ -534,6 +542,9 @@ private fun DownloadScreenContent(
                             val key = task.entity.taskKey
                             val checked = selectedKeys[key] == true
                             TaskCard(
+                                // 删除/新增时淡入淡出 + 位移。`key` 已在 itemsIndexed 指定，
+                                // animateItem 才能区分「消失的那一项」与「剩下的项」。
+                                modifier = Modifier.animateItem(),
                                 task = task,
                                 selectionMode = selectionMode,
                                 checked = checked,
@@ -652,58 +663,19 @@ private fun DownloadScreenContent(
         //
         // 工具栏在屏幕底部，不会被 topBar 的 `bottomContent`（TabRow）遮挡。
                 // ---- 多选浮动工具栏（GlassFloatingToolbar）----
+                // ---- 多选浮动工具栏 ----
                 //
-                // 位置：底部居中。用 `AnimatedVisibility` 做进出场 ——
-                // Miuix 的 `GlassFloatingToolbar` 本身不带进出场动画，
-                // 需要外层包一层；滑入 + 淡入的组合与 Miuix 浮层动效语言一致。
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = 24.dp),
-                    contentAlignment = Alignment.BottomCenter,
+                // 进出场动画、底部间距、内边距全部由 `GlassSelectionToolbar`
+                // 统一提供（与转换记录页共享同一份实现，间距不会再对不齐）。
+                GlassSelectionToolbar(
+                    visible = selectionMode && selectedKeys.isNotEmpty(),
                 ) {
-                    AnimatedVisibility(
-                        visible = selectionMode && selectedKeys.isNotEmpty(),
-                        enter = slideInVertically(
-                            initialOffsetY = { it },
-                            animationSpec = folmeSpring(damping = 0.85f, response = 0.32f),
-                        ) + fadeIn(
-                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                        ),
-                        exit = slideOutVertically(
-                            targetOffsetY = { it },
-                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                        ) + fadeOut(
-                            animationSpec = folmeSpring(damping = 1f, response = 0.26f),
-                        ),
+                    GlassFloatingToolbar(
+                        backdrop = if (blurEnabled) backdrop else null,
+                        // `cornerRadius = 20.dp` 对齐 Miuix 官方示例（带文字时两端不宜过圆）
+                        cornerRadius = 20.dp,
                     ) {
-                        GlassFloatingToolbar(
-                            backdrop = if (blurEnabled) backdrop else null,
-                            // ## 尺寸严格对齐 Miuix 官方示例
-                            //
-                            // `GlassFloatingToolbarDemo.kt` 的写法：
-                            // ```kotlin
-                            // GlassFloatingToolbar(cornerRadius = 20.dp) {
-                            //     Row(Modifier.padding(8.dp),
-                            //         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            //         IconButton(...) { Icon(...) }
-                            //     }
-                            // }
-                            // ```
-                            //
-                            // 三个关键数值：
-                            // - `cornerRadius = 20.dp`（**不是** `GlassFloatingToolbarDefaults.CornerRadius`
-                            //   的 50dp —— 那个值只适合「无文字的纯图标条」，
-                            //   带文字时会显得两端过圆）
-                            // - 内容 `padding(8.dp)`
-                            // - 项间距 `spacedBy(8.dp)`
-                            cornerRadius = 20.dp,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                        GlassToolbarRow {
                                 // 分享：调系统分享面板。只在选中一项时可用 ——
                                 // 多文件分享需要 ACTION_SEND_MULTIPLE 与一堆 MIME 处理，
                                 // 这里保持简单：多选时禁用，避免分享出一个空 intent。
@@ -733,7 +705,6 @@ private fun DownloadScreenContent(
                             }
                         }
                     }
-                }
 
         // ---- 删除确认弹窗（GlassDialog）----
         //
@@ -951,6 +922,7 @@ private fun TaskCard(
     onRetry: () -> Unit,
     onLongPress: () -> Unit,
     onToggleChecked: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val entity = task.entity
 
@@ -971,7 +943,7 @@ private fun TaskCard(
     // / 涟漪），但**圆角为 0、无外边距** —— 让它与外层容器融为一体。
     // 涟漪仍会被裁剪到这一行的矩形内，效果正确。
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(start = GroupGutter, end = GroupGutter)
             // 整组只有首行上留白、尾行下留白
@@ -1139,7 +1111,7 @@ private fun TaskCard(
             Spacer(Modifier.height(3.dp))
             // 大小与速度：**同一行两端对齐**（设计稿排版）。
             //
-            // 左「190.7 MB/314.6 MB」、右「18.9 MB/s」，中间用 weight 撑开。
+            // 左「190.7 MB | 314.6 MB」、右「18.9 MB/s」，中间用 weight 撑开。
             // 速度只在真正下载中显示 —— 暂停/排队时右侧留空，
             // 不用 ` · ` 拼成一整行（那样两者会挤在一起，失去「左右分栏」的观感）。
             Row(
@@ -1164,7 +1136,7 @@ private fun TaskCard(
                             }
                         } else {
                             append(Formats.bytes(task.downloaded))
-                            append('/')
+                            append(" | ")
                             append(if (task.total > 0) Formats.bytes(task.total) else "--")
                         }
                     },

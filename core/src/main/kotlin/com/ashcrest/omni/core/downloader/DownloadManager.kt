@@ -8,6 +8,8 @@ import com.ashcrest.omni.core.common.text.MediaNames
 import com.ashcrest.omni.core.database.ConvertTaskDao
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.database.DownloadTaskDao
+import com.ashcrest.omni.core.downloader.service.DownloadForegroundService
+import com.ashcrest.omni.core.downloader.service.DownloadNotifier
 import com.ashcrest.omni.core.database.DownloadTaskEntity
 import com.ashcrest.omni.core.database.SYSTEM_TASK_PREFIX
 import com.ashcrest.omni.core.datastore.OmniSettings
@@ -226,6 +228,16 @@ class DownloadManager @Inject constructor(
         }
 
         dao.upsertAll(entities)
+        // ## 启动前台服务：Omni 下载器的进度通知与后台保活
+        //
+        // 只有走 Omni 自建下载器（非系统下载器）时才需要 ——
+        // 系统下载器由系统自己的 DownloadManager 处理通知，
+        // 我们再挂一个前台服务只会出现两条通知（用户明确要求不要）。
+        //
+        // 前台服务同时承担「后台下载」：Android 会杀普通后台进程，
+        // 但带常驻通知的前台服务不会被回收，下载能一直跑。
+        DownloadForegroundService.start(context)
+
         scheduleNext()
         return entities.size
     }
@@ -836,6 +848,20 @@ class DownloadManager @Inject constructor(
                     finishedAt = now,
                     outputUri = st.localUri,
                 )
+                // ## 系统下载器完成提示
+                //
+                // 系统下载器全程由系统 DownloadManager 处理，**我们不发任何
+                // 进度通知**（用户明确要求：不要有下载时的进度通知）。
+                // 但下载完成是用户关心的事件，这里补一条完成提示，
+                // 点开直达文件。
+                runCatching {
+                    DownloadNotifier.notifySystemDownloadComplete(
+                        context = context,
+                        taskKey = entity.taskKey,
+                        fileName = entity.fileName,
+                        localUri = st.localUri,
+                    )
+                }.onFailure { Timber.w(it, "系统下载完成提示发送失败") }
                 dao.updateProgress(
                     key = entity.taskKey,
                     downloaded = if (st.total > 0) st.total else st.downloaded,

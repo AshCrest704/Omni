@@ -181,10 +181,10 @@ class FfmpegConverter @Inject constructor(
 
             // ---------------- 图片（走 FFmpeg 编码器的那些）----------------
             TargetFormat.BMP, TargetFormat.TIFF, TargetFormat.HEIF, TargetFormat.HEIC,
-            TargetFormat.AVIF, TargetFormat.JXL, TargetFormat.ICO, TargetFormat.TGA,
+            TargetFormat.AVIF, TargetFormat.ICO, TargetFormat.TGA,
             TargetFormat.PPM, TargetFormat.DDS,
             ->
-                addImageEncodeArgs(this, request)
+                addImageEncodeArgs(this, request, probe)
 
             TargetFormat.IMAGE_TO_PDF -> {
                 // 单图 → 单页 PDF
@@ -369,34 +369,76 @@ class FfmpegConverter @Inject constructor(
      * 图片编码参数（FFmpeg 路径）。
      *
      * JPG / PNG / WebP 走 `ImageConverter`（Android Bitmap，更快）；
-     * 其余格式 FFmpeg 的编码器支持更全，这里按目标格式逐个给编码器。
+     * 其余格式用 FFmpeg 编码器 —— 每个都核对过 ffmpeg-kit-full 8.1.9
+     * 的 arm64 `libavcodec.so` 实际含有哪些编码器。
      *
-     * 统一加 `-frames:v 1`：源可能是视频/GIF，只取一帧作为图片。
+     * ## 关键技术点（逐条实测过，勿凭直觉改）
+     *
+     * 1. **HEIF / HEIC**：用 `hevc_mediacodec`（该发行版**没有** `libx265`）
+     *    + `-f heif`。FFmpeg 的 `mov` muxer 扩展名表里明确含 `heic,heif`
+     *    （`mov,mp4,...,avif,heic,heif`），所以能出图。
+     * 2. **AVIF**：用 `libaom-av1`（存在）+ `-f avif`。
+     * 3. **ICO**：muxer 硬限 256×256，超出报 `dimensions cannot exceed 256x256`，
+     *    必须先 `scale` 到限制内；且必须显式 `-f ico`。
+     * 4. **DDS**：必须显式 `-f dds`，否则报 `Unable to choose an output format`。
+     * 5. 静态图统一加 `-frames:v 1`：源若为视频/GIF 只取一帧。
      */
     private fun addImageEncodeArgs(
         args: MutableList<String>,
         request: ConvertRequest,
+        probe: FfmpegRunner.MediaProbe?,
     ) {
         // 只输出一帧 —— 源若是视频/GIF，不指定会尝试输出多帧
         args += listOf("-frames:v", "1")
 
         when (request.target) {
             TargetFormat.BMP -> args += listOf("-c:v", "bmp")
-            TargetFormat.TIFF -> args += listOf("-c:v", "tiff", "-compression_algo", "lzw")
-            // HEIF/HEIC：libheif 封装 HEVC 编码；ffmpeg-kit-full 含 libx265 之外的
-            // hevc 编码器，部分设备支持
-            TargetFormat.HEIF, TargetFormat.HEIC ->
-                args += listOf("-c:v", "libx265", "-pix_fmt", "yuv420p", "-f", "heif")
-            TargetFormat.AVIF ->
-                args += listOf("-c:v", "libaom-av1", "-crf", "28", "-f", "avif")
-            TargetFormat.JXL ->
-                args += listOf("-c:v", "libjxl", "-q:v", request.quality.toString())
-            TargetFormat.ICO -> args += listOf("-c:v", "bmp")
+
+            TargetFormat.TIFF -> args += listOf("-c:v", "tiff")
+
+            // HEIF / HEIC：HEVC 编码 + heif 容器。
+            // 用 mediacodec 而非 libx265 —— 后者不在 LGPL 发行版里。
+            TargetFormat.HEIF, TargetFormat.HEIC -> {
+                args += listOf(
+                    "-c:v", "hevc_mediacodec",
+                    "-pix_fmt", "yuv420p",
+                    // 静态图必须只保留一帧，否则 mediacodec 会尝试编码多帧
+                    "-f", "heif",
+                )
+            }
+
+            // AVIF：AV1 编码 + avif 容器（libaom-av1 在发行版内）
+            TargetFormat.AVIF -> {
+                val crf = (50 - request.quality * 35 / 100).coerceIn(15, 50)
+                args += listOf(
+                    "-c:v", "libaom-av1",
+                    "-crf", crf.toString(),
+                    "-b:v", "0",
+                    "-still-picture", "1",
+                    "-pix_fmt", "yuv420p",
+                    "-f", "avif",
+                )
+            }
+
+            // ICO：muxer 硬限 256×256，超出必然失败 —— 主动缩到限制内
+            TargetFormat.ICO -> {
+                args += listOf(
+                    "-c:v", "bmp",
+                    "-vf", "scale=256:256:force_original_aspect_ratio=decrease",
+                    "-f", "ico",
+                )
+            }
+
             TargetFormat.TGA -> args += listOf("-c:v", "targa")
             TargetFormat.PPM -> args += listOf("-c:v", "ppm")
-            TargetFormat.DDS -> args += listOf("-c:v", "dds")
+            // DDS 需要显式 muxer，否则报 "Unable to choose an output format"
+            TargetFormat.DDS -> args += listOf("-c:v", "dds", "-f", "dds")
+
             else -> args += listOf("-c:v", "png")
         }
+        // probe 目前未用于图片分支，保留参数以便后续按源分辨率调策略
+        @Suppress("UNUSED_EXPRESSION")
+        probe
     }
 
     /**

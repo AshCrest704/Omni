@@ -402,7 +402,7 @@ fun DefaultContentScreen(
 
 // ---------------------------------------------------------------- 内部常量与小工具
 
-private val DOWNLOADER_ITEMS = listOf("自建下载器", "系统下载器")
+private val DOWNLOADER_ITEMS = listOf("Omni 下载器", "系统下载器")
 
 /** 下载位置的两个选项：默认 / 自定义（自定义会拉起 SAF 目录选择器） */
 private val DOWNLOAD_LOCATION_ITEMS = listOf("默认", "自定义")

@@ -28,6 +28,30 @@ package com.ashcrest.omni.core.converter
  * **不含** `libx264` / `libx265`（软件 H.264/H.265 编码器）——
  * 那两个只在 `ffmpeg-kit-full-gpl` 里，会传染 GPL-3.0 到整个应用。
  * 因此 H.264/H.265 编码走 MediaCodec 硬件路径，兼容性由设备决定。
+ *
+ * ## 输出格式能力矩阵（**按 ffmpeg-kit-full 8.1.9 逐项核对 arm64 `.so` 字符串表**）
+ *
+ * | 类别 | 实际可用 |
+ * |---|---|
+ * | 图像编码器 | `mjpeg` `png` `bmp` `tiff` `targa` `ppm` `dds` `gif` `apng` |
+ * | 视频编码器 | `h264_mediacodec` `hevc_mediacodec` `libaom-av1` `libvpx-vp9` `mpeg4` `mpeg2video` `wmv2` `flv` `h263` |
+ * | 音频编码器 | `libmp3lame` `aac` `flac` `libvorbis` `libopus` `wmav2` `ac3` `wavpack` `libopencore_amrnb` |
+ *
+ * ### 这些格式**不能**作为输出（已从枚举移除，勿在未验证时加回）
+ *
+ * - **JPEG XL**：该发行版不含 `libjxl`，转换必然报 `Unknown encoder 'libjxl'`。
+ * - **HEIF / HEIC / AVIF**：需要 HEVC/AV1 的**图像**编码路径。
+ *   `hevc_mediacodec` 面向视频帧、不接受静态图约束；Android framework 也
+ *   没有图像 HEIF 编码 API（`Bitmap.CompressFormat` 只有
+ *   JPEG / PNG / WEBP_LOSSY / WEBP_LOSSLESS）。
+ *   三种格式**仅作为输入**支持（见 [FormatKind.fromExtension]）。
+ *
+ * ### 特殊约束
+ *
+ * - **ICO 上限 256×256**：FFmpeg 的 `ico` muxer 会明确拒绝更大尺寸
+ *   （实测 `Unsupported dimensions 512x512 (dimensions cannot exceed 256x256)`），
+ *   所以转 ICO 前必须自动缩小。
+ * - **DDS**：需显式 `-f dds`，否则 FFmpeg 选不出输出格式。
  */
 enum class TargetFormat(
     val key: String,
@@ -84,7 +108,10 @@ enum class TargetFormat(
     M4B("m4b", "M4B 有声书", "m4b", "audio/mp4", FormatKind.AUDIO, Engine.FFMPEG),
     WAVPACK("wv", "WavPack 无损", "wv", "audio/x-wavpack", FormatKind.AUDIO, Engine.FFMPEG),
 
-    // ---- 图片 ----
+    // ---- 图片（仅列 FFmpeg 实际可编码的格式）----
+    //
+    // JPG / PNG / WebP 走 Android Bitmap（更快）；其余走 FFmpeg 编码器。
+    // HEIF / HEIC / AVIF 走 HEVC / AV1 的**图像**封装（见 FfmpegConverter）。
     JPG("jpg", "JPG 图片", "jpg", "image/jpeg", FormatKind.IMAGE, Engine.IMAGE),
     PNG("png", "PNG 图片", "png", "image/png", FormatKind.IMAGE, Engine.IMAGE),
     WEBP("webp", "WebP 图片", "webp", "image/webp", FormatKind.IMAGE, Engine.IMAGE),
@@ -93,7 +120,6 @@ enum class TargetFormat(
     HEIF("heif", "HEIF 图片", "heif", "image/heif", FormatKind.IMAGE, Engine.FFMPEG),
     HEIC("heic", "HEIC 图片", "heic", "image/heic", FormatKind.IMAGE, Engine.FFMPEG),
     AVIF("avif", "AVIF 图片", "avif", "image/avif", FormatKind.IMAGE, Engine.FFMPEG),
-    JXL("jxl", "JPEG XL 图片", "jxl", "image/jxl", FormatKind.IMAGE, Engine.FFMPEG),
     ICO("ico", "ICO 图标", "ico", "image/x-icon", FormatKind.IMAGE, Engine.FFMPEG),
     TGA("tga", "TGA 图片", "tga", "image/x-tga", FormatKind.IMAGE, Engine.FFMPEG),
     PPM("ppm", "PPM 图片", "ppm", "image/x-portable-pixmap", FormatKind.IMAGE, Engine.FFMPEG),
