@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    kotlin("jvm") version "2.5.0"
 }
 
 // ---------------------------------------------------------------------------
@@ -61,8 +62,10 @@ val keystorePropsFile: File = run {
         fromEnv != null && fromEnv.exists() -> fromEnv
         File("D:/Android/Key/omni-signing.properties").exists() ->
             File("D:/Android/Key/omni-signing.properties")
+
         File("D:/Android/Key/keystore.properties").exists() ->
             File("D:/Android/Key/keystore.properties")
+
         else -> File("D:/Android/Key/omni-signing.properties")
     }
 }
@@ -90,6 +93,7 @@ val debugKeystorePropsFile: File = run {
         fromEnv != null && fromEnv.exists() -> fromEnv
         File("D:/Android/Key/debug-keystore.properties").exists() ->
             File("D:/Android/Key/debug-keystore.properties")
+
         else -> File("D:/Android/Key/debug-keystore.properties")
     }
 }
@@ -194,8 +198,6 @@ android {
         // 若本项目仍是 17，调用 rememberNavBackStack 会报
         // "Cannot inline bytecode built with JVM target 21 into ... JVM target 17"。
         // AGP 9 + JDK 25 工具链下 21 是安全的目标版本。
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
     }
 
     buildFeatures {
@@ -303,6 +305,7 @@ dependencies {
     ksp(libs.kotlin.metadata.jvm)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(kotlin("test"))
 }
 
 // ---------------------------------------------------------------------------
@@ -324,7 +327,7 @@ val apkRoot = "D:/Android/Apk"
  * 从根上避免 CI 因「本地发布脚本」失败。
  */
 val isMaintainerMachine = System.getProperty("os.name").startsWith("Windows", ignoreCase = true) &&
-    !gradle.startParameter.projectProperties.containsKey("skipApkPublish")
+        !gradle.startParameter.projectProperties.containsKey("skipApkPublish")
 
 fun publishApk(variant: String, bumpVersion: Boolean = true) {
     val kind = if (variant == "release") "Release" else "Debug"
@@ -378,4 +381,7 @@ if (isMaintainerMachine) {
 
     tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy("publishReleaseApk") }
     tasks.matching { it.name == "assembleDebug" }.configureEach { finalizedBy("publishDebugApk") }
+}
+kotlin {
+    jvmToolchain(25)
 }

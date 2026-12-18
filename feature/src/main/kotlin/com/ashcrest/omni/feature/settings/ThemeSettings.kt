@@ -481,7 +481,7 @@ private fun UiScaleDialog(
         onDismissRequest = onDismiss,
         backdrop = backdrop,
         title = "界面缩放",
-        summary = "输入 80 – 130 之间的百分比",
+        summary = "全局显示比例 (80% - 130%)",
     ) {
         GlassTextField(
             state = textState,
