@@ -115,12 +115,12 @@ object FileFormatIcons {
         "rar" to R.drawable.ic_file_7z,
         "gz" to R.drawable.ic_file_gz,
         // 数据类：没有专属图标，借用结构化文件图标
-        "json" to R.drawable.ic_file_unknown_data,
-        "jsonl" to R.drawable.ic_file_unknown_data,
-        "ndjson" to R.drawable.ic_file_unknown_data,
-        "yaml" to R.drawable.ic_file_unknown_data,
-        "yml" to R.drawable.ic_file_unknown_data,
-        "toml" to R.drawable.ic_file_unknown_data,
+        "json" to R.drawable.ic_file_unknown,
+        "jsonl" to R.drawable.ic_file_unknown,
+        "ndjson" to R.drawable.ic_file_unknown,
+        "yaml" to R.drawable.ic_file_unknown,
+        "yml" to R.drawable.ic_file_unknown,
+        "toml" to R.drawable.ic_file_unknown,
         "tsv" to R.drawable.ic_file_csv,
         // 字幕类：文本图标
         "srt" to R.drawable.ic_file_txt,

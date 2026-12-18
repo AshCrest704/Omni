@@ -106,7 +106,16 @@ fun GlassToolbarRow(content: @Composable RowScope.() -> Unit) {
 /**
  * 工具栏距屏幕底部的间距。
  *
- * **以下载页的 24dp 为准**（用户指定）。记录页原先写 32dp，
- * 导致同一交互在两个页面位置不一致。
+ * ## 必须为 0：间距由 `GlassFloatingToolbar` 自带的 `outSidePadding` 提供
+ *
+ * `GlassFloatingToolbarDefaults.OutSidePadding = PaddingValues(12.dp, 8.dp)` ——
+ * 也就是说组件**自己**已经留了水平 12dp、垂直 8dp 的外扩空间。
+ *
+ * 早期这里又叠了 24dp 的 `Modifier.padding(bottom = ...)`，导致工具栏
+ * 离屏幕底部的距离比 Miuix 官方示例高一截（用户对比截图指出）。
+ * 现在把额外间距归零，位置完全由组件自身的 padding 决定，
+ * 与官方 `GlassFloatingToolbarDemo` 一致。
+ *
+ * 若将来确实需要抬高工具栏（例如避开底栏），改这个值而不是加在新的地方。
  */
-val SelectionToolbarBottomSpacing: Dp = 24.dp
+val SelectionToolbarBottomSpacing: Dp = 0.dp

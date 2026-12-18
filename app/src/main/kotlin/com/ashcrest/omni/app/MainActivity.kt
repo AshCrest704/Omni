@@ -43,9 +43,6 @@ import com.ashcrest.omni.feature.settings.DefaultContentScreen
 import com.ashcrest.omni.feature.settings.ThemeSettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -365,26 +362,42 @@ private fun OmniRoot(
         if (!backInterceptor.consume() && backStack.size > 1) backStack.removeLastOrNull()
     }
 
-    // ---- 返回事件处理 ----
-    //
-    // NavigationBackHandler 始终注册：系统若派发 predictive back 事件，
-    // 它会收到进度并交给 NavDisplay 渲染预览；系统未派发时它静默不工作。
-    // 不能因为 predictiveBack == false 就不注册 —— 那样返回事件会落到
-    // Activity 默认处理（退出应用）。
-    NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = canGoBack,
-        onBackCompleted = onBack,
-    )
-
     // 预测性返回被用户关闭时，framework 不再派发 OnBackInvokedCallback，
-    // `NavigationBackHandler` 收不到事件 —— 必须走 OnBackPressedDispatcher
-    // 的旧路径，否则系统返回手势在二级页完全无效。
+    // `NavDisplay` 内部的预测性返回处理器收不到事件 —— 这时才需要
+    // 一个走 `OnBackPressedDispatcher` 的旧式 `BackHandler` 兜底。
+    // 两者互斥（只在该开关关闭时注册），不会出现双 handler 竞争。
     if (!predictiveBackEnabled) {
-        BackHandler(enabled = canGoBack) {
+        // 直接在 lambda 里读 `backStack.size`：`canGoBack` 是组合期的局部 val，
+        // 一旦 `if` 分支本身不依赖它，后续 stack 变化不会让这里的代码重新执行，
+        // `enabled` 就会永远停在首次注册时的 false（实测踩过）。
+        BackHandler(enabled = backStack.size > 1) {
             onBack()
         }
     }
+    // ---- 返回事件处理 ----
+    //
+    // ## 对齐 Miuix 官方 example：**不在外层注册** `NavigationBackHandler`
+    //
+    // `NavDisplay` **内部已经注册了** `PredictiveBackHandlerWithSessions`
+    // （`miuix-nav/.../NavDisplay.kt`，`enabled = backStack.size > 1`），
+    // 它在手势过程中驱动 `animatedTop`、完成时调 `onBack`。
+    //
+    // 早期本文件在外面又注册了一个 `NavigationBackHandler`，于是
+    // **两个 handler 争抢同一个 `OnBackInvokedCallback`** ——
+    // 谁最后注册谁生效，而 Compose 的重组顺序不保证稳定，
+    // 表现就是「系统返回手势偶尔完全没反应」（用户多次反馈）。
+    //
+    // 官方 example 的写法（`AppContent.kt` 的 `AppNavHost`）只有：
+    // ```kotlin
+    // NavDisplay(backStack = backStack, onBack = { navigator.pop() })
+    // ```
+    // 返回完全交给 `NavDisplay`，外层不再插手。这里对齐同一种结构。
+    //
+    // ## 预测性返回被关闭时的兜底
+    //
+    // 用户关掉「预测性返回手势」后，framework 不再派发 `OnBackInvokedCallback`，
+    // `NavDisplay` 内部的 handler 收不到事件 —— 这时才需要一个走
+    // `OnBackPressedDispatcher` 的旧式 `BackHandler`。两者互斥，不会竞争。
 
     // 模态浮层标志：页面内部打开 More 菜单 / 删除确认弹窗时，横滑返回应当禁用。
     //
