@@ -20,7 +20,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -75,16 +74,34 @@ class HeifConverter @Inject constructor(
         val bitmap = decodeBitmap(request.sourceUri.toUri())
             ?: throw IOException("无法解码该图片，可能格式不受支持")
 
-        val (muxer, outputFile) = try {
-            // HEIF 供应商编码器普遍要求 16 对齐
-            val width = align16(bitmap.width)
-            val height = align16(bitmap.height)
-            val aligned = if (width != bitmap.width || height != bitmap.height) {
-                val scaled = Bitmap.createScaledBitmap(bitmap, width, height, true)
-                if (scaled != bitmap) bitmap.recycle()
-                scaled
+        val tempFile = File(context.cacheDir, "heif-${System.nanoTime()}.${request.target.extension}")
+        try {
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+            // ## 必须先读编码器能力，再决定尺寸
+            //
+            // `createVideoFormat` 传的宽高如果超出编码器 `VideoCapabilities`
+            // 的范围，`configure()` 会直接抛 `IllegalArgumentException`（消息还是空的）。
+            // 模拟器上的 `c2.android.hevc.encoder` 只支持 **2×2–512×512**、
+            // 码率上限 10 Mbps —— 一张 1080×2400 的截图必炸。
+            //
+            // 所以：按实际能力等比缩小到支持范围内，码率也夹到能力区间。
+            val videoCaps = runCatching {
+                codec.codecInfo
+                    .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+                    .videoCapabilities
+            }.getOrNull()
+
+            val (width, height) = fitToCodecCapabilities(bitmap.width, bitmap.height, videoCaps)
+            val scaled = if (width != bitmap.width || height != bitmap.height) {
+                val s = Bitmap.createScaledBitmap(bitmap, width, height, true)
+                if (s != bitmap) bitmap.recycle()
+                s
             } else {
                 bitmap
+            }
+            if (width != bitmap.width || height != bitmap.height) {
+                Timber.i("HEIF：%d×%d 超出编码器上限，已缩放到 %d×%d",
+                    bitmap.width, bitmap.height, width, height)
             }
 
             onProgress(ConvertProgress.Running(0.2f, "HEVC 编码"))
@@ -98,60 +115,116 @@ class HeifConverter @Inject constructor(
                     MediaFormat.KEY_COLOR_FORMAT,
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface,
                 )
-                setInteger(MediaFormat.KEY_BIT_RATE, heifBitrate(width, height))
+                setInteger(MediaFormat.KEY_BIT_RATE, heifBitrate(width, height, videoCaps))
                 setInteger(MediaFormat.KEY_FRAME_RATE, 30)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                setInteger(MediaFormat.KEY_LATENCY, 0)
             }
 
-            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_HEVC)
-            val tempFile = File(context.cacheDir, "heif-${System.nanoTime()}.${request.target.extension}")
             val mux = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_HEIF)
-
-            encodeSingleFrame(codec, mux, format, aligned, tempFile, onProgress)
-        } catch (e: MediaCodec.CodecException) {
-            throw IOException("设备 HEVC 编码器不支持该尺寸（${bitmap.width}×${bitmap.height}）：${e.message}")
+            try {
+                encodeSingleFrame(codec, mux, format, scaled, onProgress)
+            } catch (e: MediaCodec.CodecException) {
+                throw IOException(
+                    "设备 HEVC 编码器不支持该尺寸（${bitmap.width}×${bitmap.height}）：${e.message}",
+                )
+            } catch (e: IllegalArgumentException) {
+                throw IOException(
+                    "设备 HEVC 编码器无法编码该图片（${bitmap.width}×${bitmap.height}）：${e.message ?: "参数不被支持"}",
+                )
+            }
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
         }
 
         try {
+            // ## 产物校验：必须真的是 HEIF，否则就是假文件
+            //
+            // `MediaMuxer.MUXER_OUTPUT_HEIF` 只是**请求**用 HEIF 容器，
+            // 实际是否支持由设备的 `MPEG4Writer` 决定。实测模拟器
+            // （API 37）上它落到了 MP4 分支，写出 `ftypmp42 / isom / mp42` ——
+            // 那是一个普通 MP4，扩展名改成 `.heic` 也打不开，
+            // 系统相册会报 "Not a valid HEIC/HEIF/AVIF major brand"。
+            //
+            // 与其产出坏文件让用户以为是自己的图有问题，不如在这里
+            // 明确失败并说明原因。
+            val brand = readFtypBrand(tempFile)
+            if (brand != null && !isHeifBrand(brand)) {
+                throw IOException(
+                    "当前设备的系统封装器不支持 HEIF 容器（产出的是 $brand），无法生成 HEIC/HEIF",
+                )
+            }
+
             onProgress(ConvertProgress.Running(0.9f, "写入文件"))
             val outputName = buildOutputName(request)
             val uri = StorageWriter.writeFile(
                 context = context,
                 treeUri = request.outputTreeUri,
-                temp = outputFile,
+                temp = tempFile,
                 displayName = outputName,
                 mimeType = request.target.mimeType,
             )
             onProgress(ConvertProgress.Running(1f, "完成"))
             ConvertProgress.Done(uri.toString(), outputName)
         } finally {
-            ignoreFailure { muxer.stop() }
-            ignoreFailure { outputFile.delete() }
+            ignoreFailure { tempFile.delete() }
         }
     }
 
     /**
-     * 编码一帧并封装。
+     * 读 ISOBMFF 的 `ftyp` box，返回 major brand（如 `heic` / `mif1` / `mp42`）。
      *
-     * @return (muxer, 产物文件) —— muxer 交给调用方 stop（在写盘之后）
+     * 文件结构：`[size:4][type:4][majorBrand:4][minorVersion:4][compatible:...]`。
+     * 读不到返回 null（由调用方按「无法校验」处理）。
+     */
+    private fun readFtypBrand(file: File): String? = runCatching {
+        if (file.length() < 12L) return@runCatching null
+        file.inputStream().use { ins ->
+            val head = ByteArray(12)
+            if (ins.read(head) < 12) return@runCatching null
+            val type = String(head, 4, 4, Charsets.US_ASCII)
+            if (type != "ftyp") return@runCatching null
+            String(head, 8, 4, Charsets.US_ASCII)
+        }
+    }.getOrNull()
+
+    /** HEIF 家族的 major brand（见 ISO/IEC 23008-12） */
+    private fun isHeifBrand(brand: String): Boolean =
+        brand in setOf("heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1", "avif", "avis")
+
+    /**
+     * 编码一帧并封装，**结束时必须已经 `mux.stop()`**。
+     *
+     * ## Surface 输入不能 `dequeueInputBuffer`
+     *
+     * `MediaCodec` 一旦用 `createInputSurface()` 配置，输入缓冲区由 Surface
+     * 的 BufferQueue 直接送给编码器，**不能**再调 `dequeueInputBuffer` ——
+     * 实测直接抛：
+     *
+     * ```
+     * IllegalStateException: dequeueInputBuffer can't be used with input surface
+     * ```
+     *
+     * 送 EOS 唯一正确的方式是 `signalEndOfInputStream()`。
+     *
+     * ## `mux.stop()` 必须在写盘之前
+     *
+     * `MediaMuxer` 的索引（`moov`/`meta`）在 `stop()` 时才写入。早期调用方
+     * 先把 `tempFile` 拷给 `StorageWriter`、之后才 `stop()`，等于拷走了
+     * 一个没有索引的半成品 —— 文件会打不开。现在 `stop()` 放在本函数的
+     * `finally` 里，返回时文件已经完整。
      */
     private fun encodeSingleFrame(
         codec: MediaCodec,
         mux: MediaMuxer,
         format: MediaFormat,
         bitmap: Bitmap,
-
-        tempFile: File,
         onProgress: (ConvertProgress) -> Unit,
-    ): Pair<MediaMuxer, File> {
+    ) {
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         val surface = codec.createInputSurface()
         codec.start()
 
-        val muxerStarted = booleanArrayOf(false)
+        var muxerStarted = false
         var trackIndex = -1
         val info = MediaCodec.BufferInfo()
 
@@ -164,11 +237,8 @@ class HeifConverter @Inject constructor(
                 surface.unlockCanvasAndPost(canvas)
             }
 
-            // 送 EOS
-            val eosIndex = codec.dequeueInputBuffer(10_000)
-            if (eosIndex >= 0) {
-                codec.queueInputBuffer(eosIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-            }
+            // 送 EOS：Surface 输入只能用 signalEndOfInputStream
+            codec.signalEndOfInputStream()
 
             onProgress(ConvertProgress.Running(0.5f, "编码中"))
 
@@ -180,12 +250,12 @@ class HeifConverter @Inject constructor(
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         trackIndex = mux.addTrack(codec.outputFormat)
                         mux.start()
-                        muxerStarted[0] = true
+                        muxerStarted = true
                     }
                     MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                     else -> if (outIndex >= 0) {
                         val buffer: ByteBuffer? = codec.getOutputBuffer(outIndex)
-                        if (buffer != null && info.size > 0 && trackIndex >= 0 && muxerStarted[0]) {
+                        if (buffer != null && info.size > 0 && trackIndex >= 0 && muxerStarted) {
                             // 跳过 codec-specific（csd-0），HEIF 不需要
                             if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
                                 mux.writeSampleData(trackIndex, buffer, info)
@@ -198,17 +268,17 @@ class HeifConverter @Inject constructor(
                     }
                 }
             }
-            if (!muxerStarted[0]) {
+            if (!muxerStarted) {
                 throw IOException("HEVC 编码器未产出有效数据，请重试")
             }
+            onProgress(ConvertProgress.Running(0.8f, "封装 HEIF"))
         } finally {
             ignoreFailure { surface.release() }
             ignoreFailure { codec.stop() }
             ignoreFailure { codec.release() }
+            // `stop()` 写出容器索引；必须在调用方拷贝文件之前完成。
+            if (muxerStarted) ignoreFailure { mux.stop() }
         }
-
-        onProgress(ConvertProgress.Running(0.8f, "封装 HEIF"))
-        return mux to tempFile
     }
 
     private fun decodeBitmap(uri: Uri): Bitmap? = runCatching {
@@ -221,9 +291,49 @@ class HeifConverter @Inject constructor(
 
     private fun align16(v: Int): Int = ((v + 15) / 16) * 16
 
-    /** HEIF 静态图的合理码率：约 0.12 bit/pixel，保真优先 */
-    private fun heifBitrate(w: Int, h: Int): Int =
-        (w.toLong() * h * 0.12).toInt().coerceIn(1_000_000, 40_000_000)
+    /**
+     * 把 (srcW × srcH) 等比缩到编码器 `VideoCapabilities` 支持的范围内，
+     * 并按编码器要求的对齐粒度取整。
+     *
+     * 有些设备的 HEVC 编码器能力很小（模拟器的 `c2.android.hevc.encoder`
+     * 只有 512×512），不缩放就会在 `configure()` 直接抛异常。
+     * 拿不到能力信息时退回「16 对齐、不缩放」的保守路径。
+     */
+    private fun fitToCodecCapabilities(
+        srcW: Int,
+        srcH: Int,
+        caps: MediaCodecInfo.VideoCapabilities?,
+    ): Pair<Int, Int> {
+        if (caps == null) return align16(srcW) to align16(srcH)
+
+        val maxW = runCatching { caps.supportedWidths.upper }.getOrDefault(Int.MAX_VALUE)
+        val maxH = runCatching { caps.supportedHeights.upper }.getOrDefault(Int.MAX_VALUE)
+        val minW = runCatching { caps.supportedWidths.lower }.getOrDefault(2).coerceAtLeast(2)
+        val minH = runCatching { caps.supportedHeights.lower }.getOrDefault(2).coerceAtLeast(2)
+        val alignW = runCatching { caps.widthAlignment }.getOrDefault(16).coerceAtLeast(2)
+        val alignH = runCatching { caps.heightAlignment }.getOrDefault(16).coerceAtLeast(2)
+
+        // 等比缩放：只缩不放
+        val scale = minOf(1.0, maxW.toDouble() / srcW, maxH.toDouble() / srcH)
+        var w = (srcW * scale).toInt().coerceAtMost(maxW)
+        var h = (srcH * scale).toInt().coerceAtMost(maxH)
+
+        // 向下取整到对齐粒度（不能向上，否则可能又超出上限）
+        w = (w / alignW) * alignW
+        h = (h / alignH) * alignH
+        w = w.coerceAtLeast(((minW + alignW - 1) / alignW) * alignW)
+        h = h.coerceAtLeast(((minH + alignH - 1) / alignH) * alignH)
+
+        // 极端情况下按能力上限兜底
+        return w.coerceAtMost(maxW) to h.coerceAtMost(maxH)
+    }
+
+    /** HEIF 静态图的合理码率：约 0.12 bit/pixel，并夹到编码器允许的区间内 */
+    private fun heifBitrate(w: Int, h: Int, caps: MediaCodecInfo.VideoCapabilities?): Int {
+        val wanted = (w.toLong() * h * 0.12).toInt().coerceIn(1_000_000, 40_000_000)
+        val range = runCatching { caps?.bitrateRange }.getOrNull() ?: return wanted
+        return wanted.coerceIn(range.lower.coerceAtLeast(1), range.upper)
+    }
 
     private fun buildOutputName(request: ConvertRequest): String {
         val base = request.sourceName.substringBeforeLast('.', request.sourceName)
