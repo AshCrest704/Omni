@@ -266,7 +266,6 @@ class MainActivity : ComponentActivity() {
                     OmniRoot(
                         blurEnabled = blurEnabled,
                         edgeBackGesture = edgeBack,
-                predictiveBackEnabled = predictiveBack != false,
                     )
                 }
             }
@@ -344,7 +343,6 @@ class MainActivity : ComponentActivity() {
 private fun OmniRoot(
     blurEnabled: Boolean,
     edgeBackGesture: Boolean,
-    predictiveBackEnabled: Boolean,
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val systemCornerRadius = rememberNavSystemCornerRadius()
@@ -358,21 +356,47 @@ private fun OmniRoot(
     // 后者让「多选态横滑取消选择」无法在页面内实现 —— 所以这里提供一份
     // 登记处，页面上报「我想拦截」，外壳的 onBack 先问一句再决定是否出栈。
     val backInterceptor = rememberBackInterceptorState()
+    // ## 去重守卫：两条返回路径可能在同一帧都调到这里
+    //
+    // 预测性返回**开启**时走 `OnBackInvokedCallback`（`NavDisplay` 内部处理器），
+    // **关闭**时走 `OnBackPressedDispatcher`（下面的 `BackHandler`）。
+    // 正常情况下二者互斥，但系统在开关切换的瞬间、或 ROM 同时派发时，
+    // 可能出现「同一帧内两条路径都触发」—— 那会连退两级页面。
+    //
+    // 用一个很短的时间窗去重：200ms 内的重复返回只认第一次。
+    // 人手不可能在 200ms 内连按两次返回，所以不会误吞真实操作。
+    val lastBackAt = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     val onBack: () -> Unit = {
-        if (!backInterceptor.consume() && backStack.size > 1) backStack.removeLastOrNull()
+        val now = android.os.SystemClock.elapsedRealtime()
+        val previous = lastBackAt.get()
+        if (now - previous > 200L) {
+            lastBackAt.set(now)
+            if (!backInterceptor.consume() && backStack.size > 1) backStack.removeLastOrNull()
+        }
     }
 
-    // 预测性返回被用户关闭时，framework 不再派发 OnBackInvokedCallback，
-    // `NavDisplay` 内部的预测性返回处理器收不到事件 —— 这时才需要
-    // 一个走 `OnBackPressedDispatcher` 的旧式 `BackHandler` 兜底。
-    // 两者互斥（只在该开关关闭时注册），不会出现双 handler 竞争。
-    if (!predictiveBackEnabled) {
-        // 直接在 lambda 里读 `backStack.size`：`canGoBack` 是组合期的局部 val，
-        // 一旦 `if` 分支本身不依赖它，后续 stack 变化不会让这里的代码重新执行，
-        // `enabled` 就会永远停在首次注册时的 false（实测踩过）。
-        BackHandler(enabled = backStack.size > 1) {
-            onBack()
-        }
+    // ---- 旧式返回路径兜底 ----
+    //
+    // 系统有两条派发路径，取决于 `ApplicationInfo.isOnBackInvokedCallbackEnabled`：
+    //
+    // | 开关 | 派发机制 | 谁来处理 |
+    // |---|---|---|
+    // | 开 | `OnBackInvokedCallback` | `NavDisplay` 内部的 `PredictiveBackHandlerWithSessions` |
+    // | 关 | `OnBackPressedDispatcher` | **本 `BackHandler`** |
+    //
+    // ## 为什么不再按 `predictiveBackEnabled` 条件注册
+    //
+    // 该值来自 DataStore 的**异步**首读，且 `MainActivity` 首帧还会因
+    // 对账触发 `recreate()`。条件注册意味着「读到的值」与「系统实际
+    // 派发方式」之间存在一段窗口：只要两者不一致，就没有任何 handler
+    // 接得住返回事件 —— 这正是「偶尔完全失灵」的来源。
+    //
+    // 现在**无条件注册**。它在 predictive 开启时不会抢事件：
+    // 那时 framework 根本不走 `OnBackPressedDispatcher`，本 handler
+    // 收不到回调，`NavDisplay` 的处理器独占。
+    // `enabled` 直接读 `backStack.size`，保证随栈深度实时翻转。
+    BackHandler(enabled = backStack.size > 1) {
+        onBack()
     }
     // ---- 返回事件处理 ----
     //
