@@ -6,7 +6,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
-    kotlin("jvm") version "2.5.0"
 }
 
 // ---------------------------------------------------------------------------

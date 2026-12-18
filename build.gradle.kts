@@ -1,8 +1,8 @@
 // Omni
 //
 // 工具链基线：
-//   Gradle 9.9.3 / AGP 9.5.3 / Kotlin 2.4.21（AGP 9 内置 Kotlin 编译，不再应用
-//   org.jetbrains.kotlin.android —— 见 https://kotl.in/gradle/agp-built-in-kotlin）
+//   Gradle 9.9.4 / AGP 9.5.3 / Kotlin 2.5.0（AGP 9 内置 Kotlin 编译，不再应用
+//   org.jetbrains.kotlin.android / kotlin("jvm") —— 见 https://kotl.in/gradle/agp-built-in-kotlin）
 //
 // 硬性约束见 PROMPT.md 第 1 节：minSdk 36 / targetSdk 37 / compileSdk 37.2 / 仅中文 / arm64-v8a
 plugins {

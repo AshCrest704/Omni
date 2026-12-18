@@ -57,7 +57,7 @@ jobs:
         uses: actions/checkout@v5
 
       # 项目要求 JDK 25：gradle.properties 指向本地 jdk/25，
-      # AGP 9.5.3 + Gradle 9.9.3 的工具链基线也是 25。
+      # AGP 9.5.3 + Gradle 9.9.4 的工具链基线也是 25。
       - name: Set up JDK 25
         uses: actions/setup-java@v5
         with:
