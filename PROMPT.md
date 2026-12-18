@@ -71,7 +71,7 @@
 |---|---|
 | OS | Windows 11 amd64 |
 | JDK | `D:\Android\DevelopmentEnvironment\jdk\25`（OpenJDK 25.0.5.1 Microsoft） |
-| Gradle | 9.9.3（`D:\Android\DevelopmentEnvironment\gradle\9.9.3`） |
+| Gradle | 9.9.4（工程 Wrapper；本机仍用 `D:\Android\DevelopmentEnvironment\gradle\9.9.3` 构建） |
 | Gradle 用户目录 | `GRADLE_USER_HOME=D:\Android\DevelopmentEnvironment\gradle-home` |
 | Android SDK | `D:\Android\DevelopmentEnvironment\sdk` |
 | 已装平台 | `android-36`、`android-37.0`、`android-37.0-2`、`android-37.2` |
@@ -80,10 +80,10 @@
 
 | 工具链版本 | 值 |
 |---|---|
-| Gradle | 9.9.3 |
+| Gradle | 9.9.4 |
 | AGP | 9.5.3（内置 Kotlin 编译，**不应用** `org.jetbrains.kotlin.android`） |
 | Kotlin | 2.5.0 |
-| KSP | 2.3.15（当前最新，无 2.5.0 对应版本） |
+| KSP | 2.3.16（当前最新；无 2.5.0 对应版本） |
 | Hilt | 2.61 |
 | Miuix | 0.9.5-rc06 |
 
@@ -125,7 +125,7 @@ while maximum supported version is 2.4.0.
 To support newer versions, update the kotlin-metadata-jvm library.
 ```
 
-**这不是 KSP 的问题。** KSP 当前最新就是 2.3.15（基于 Kotlin 2.3.20），
+**这不是 KSP 的问题。** KSP 当前最新是 2.3.16（基于 Kotlin 2.3.20），
 Maven Central 上不存在 2.5.0 版本的 KSP —— 不需要（也无法）升级 KSP。
 
 解决办法是显式把 `kotlin-metadata-jvm` 提升到与 Kotlin 同版本，
