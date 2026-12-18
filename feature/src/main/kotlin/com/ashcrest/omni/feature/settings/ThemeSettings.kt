@@ -272,7 +272,7 @@ fun ThemeSettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ThemeModePreview(
-                    title = "浅色",
+                    title = "浅色模式",
                     dark = false,
                     wide = isWideScreen,
                     useMonet = settings.useMonet,
@@ -285,7 +285,7 @@ fun ThemeSettingsScreen(
                     modifier = Modifier.weight(1f),
                 )
                 ThemeModePreview(
-                    title = "深色",
+                    title = "深色模式",
                     dark = true,
                     wide = isWideScreen,
                     useMonet = settings.useMonet,
