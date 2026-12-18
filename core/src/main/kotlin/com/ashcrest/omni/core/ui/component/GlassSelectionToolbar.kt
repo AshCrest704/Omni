@@ -10,12 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import androidx.compose.ui.unit.dp
@@ -27,7 +28,29 @@ import androidx.compose.ui.unit.dp
  *
  * 下载页与转换记录页的工具栏**长得一样、动画一样、位置也该一样**，
  * 但之前各写一份，底部间距 24dp / 32dp 对不齐（用户截图指出）。
- * 抽出来后只有一个常量 [BottomSpacing]，以后改一处两边同步。
+ * 抽出来后只有一个常量 [SelectionToolbarBottomSpacing]，以后改一处两边同步。
+ *
+ * ## 底部间距：必须**自己**扣系统导航栏 inset
+ *
+ * Miuix 官方 example 把工具栏放进 `Scaffold` 的 `floatingToolbar` 槽位，
+ * 由 `ScaffoldLayout` 负责定位，它内部做的是
+ * （`Scaffold.kt` L288-300）：
+ *
+ * ```kotlin
+ * availableHeight = layoutHeight - topBarHeight - topInset - bottomInset
+ * position = alignment.align(size, availableHeight, ...)   // 在可用高度内居底
+ * y = topBarHeight + topInset + position.y - FloatingToolbarSpacing   // 再让出 4dp
+ * ```
+ *
+ * 也就是说官方**自动扣掉了 `bottomInset`（系统手势条/导航栏高度）**，
+ * 再额外留 4dp。本项目是在 `Scaffold` 的 **content** 里用
+ * `Box + Alignment.BottomCenter` 自己摆的，content 区域本身不扣导航栏 ——
+ * 于是工具栏直接贴底、几乎压在手势条上（用户对比截图指出）。
+ *
+ * 这里补回官方的那两层：`WindowInsets.navigationBars` 的底部高度 +
+ * `FloatingToolbarSpacing`(4dp)。这样不需要把整块内容搬进
+ * `floatingToolbar` 槽位（那条路要求把 `GlassDialog` 一起迁走，
+ * 会牵动已有的层级修复），效果等价。
  *
  * ## 为什么外层要自己包 `AnimatedVisibility`
  *
@@ -49,6 +72,19 @@ fun GlassSelectionToolbar(
     bottomSpacing: Dp = SelectionToolbarBottomSpacing,
     content: @Composable () -> Unit,
 ) {
+    // ## 补上官方 `Scaffold` 帮我们扣掉的那层底部 inset
+    //
+    // 官方走 `floatingToolbar` 槽位，`ScaffoldLayout` 会扣 `bottomInset`
+    // 再让出 4dp；本项目在 content 里手工摆放，content 本身不扣导航栏，
+    // 于是工具栏贴底压在手势条上。
+    //
+    // 这里直接读 `WindowInsets.navigationBars` 的底部高度补回来。
+    // 用 `getBottom(density)` 而不是转成 dp：它是**当前真实**的手势条高度，
+    // 随设备/横竖屏/三键导航而变化。
+    val density = LocalDensity.current
+    val navBarBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+    val totalBottomSpacing = navBarBottom + bottomSpacing
+
     // ## 布局：撑满父级，内容贴底居中
     //
     // 必须 `fillMaxSize()` —— 这个 Box 的作用是「给工具栏一个参考系」，
@@ -59,12 +95,12 @@ fun GlassSelectionToolbar(
     // 关于「会不会挡住返回手势」：**不会**。Compose 的纯布局节点
     // （没有 `pointerInput` / `clickable` 的 Box）不参与命中测试，
     // 触摸会直接落到下面的内容上。早先怀疑它抢触摸是误判 ——
-    // 返回手势失灵的真因是 `BackInterceptor` 的 handler 被覆盖
-    // 与 `ModalOverlay` 计数泄漏，已在对应文件里修正。
+    // 返回手势失灵的真因是 `BackHandler` 的 `enabled` 冻结在首次注册值，
+    // 已在 `MainActivity` 里修正。
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(bottom = bottomSpacing),
+            .padding(bottom = totalBottomSpacing),
         contentAlignment = Alignment.BottomCenter,
     ) {
         AnimatedVisibility(
@@ -104,18 +140,17 @@ fun GlassToolbarRow(content: @Composable RowScope.() -> Unit) {
 }
 
 /**
- * 工具栏距屏幕底部的间距。
+ * 工具栏在系统底部 inset **之上**的额外间距。
  *
- * ## 必须为 0：间距由 `GlassFloatingToolbar` 自带的 `outSidePadding` 提供
+ * 这个值对应 Miuix `Scaffold` 内部的 `FloatingToolbarSpacing = 4.dp`
+ * （`Scaffold.kt` L472，`private val`），含义是「工具栏底边再往上让 4dp」。
  *
- * `GlassFloatingToolbarDefaults.OutSidePadding = PaddingValues(12.dp, 8.dp)` ——
- * 也就是说组件**自己**已经留了水平 12dp、垂直 8dp 的外扩空间。
+ * 注意它**不是**全部间距：真正的底部距离 = 系统导航栏/手势条高度（由
+ * [GlassSelectionToolbar] 里的 `WindowInsets.navigationBars` 实时读取）
+ * - 本值。两者相加才与官方 `floatingToolbar` 槽位的效果一致。
  *
- * 早期这里又叠了 24dp 的 `Modifier.padding(bottom = ...)`，导致工具栏
- * 离屏幕底部的距离比 Miuix 官方示例高一截（用户对比截图指出）。
- * 现在把额外间距归零，位置完全由组件自身的 padding 决定，
- * 与官方 `GlassFloatingToolbarDemo` 一致。
- *
- * 若将来确实需要抬高工具栏（例如避开底栏），改这个值而不是加在新的地方。
+ * 历史教训：早期这里写 24dp / 32dp，后来又误改成 0 —— 前者偏高、
+ * 后者直接贴底压住手势条。正确做法是「系统 inset + 4dp」，
+ * 既不写死也不归零。
  */
-val SelectionToolbarBottomSpacing: Dp = 0.dp
+val SelectionToolbarBottomSpacing: Dp = 4.dp
