@@ -13,7 +13,7 @@
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.4-02303A?logo=gradle&logoColor=white)
 ![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc06-4F6BED)
 
-[下载 APK](https://github.com/AshCrest704/Omni/releases) · [功能](#你能用它做什么) · [快速开始](#快速开始) · [转换格式](#4-转换成什么) · [已知限制](#需要知道的事)
+[下载 APK](https://github.com/AshCrest704/Omni/releases) · [功能](#你能用它做什么) · [快速开始](#快速开始) · [转换格式](#4-转换成什么)
 
 </div>
 
