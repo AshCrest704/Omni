@@ -42,9 +42,14 @@ import javax.inject.Singleton
  *
  * ## 能力（打包 FFmpeg 后）
  *
- * - 视频：MP4 / MKV / MOV / WebM / TS / GIF / 动态 WebP
- * - 音频：MP3 / M4A / AAC / FLAC / WAV / OGG / OPUS
- * - 图片：JPG / PNG / WebP
+ * - 视频：MP4 / MKV / MOV / WebM / TS / MTS / AVI / FLV / WMV / M4V / 3GP / MPG / VOB / OGV / F4V / ASF / GIF / 动态 WebP
+ * - 音频：MP3 / M4A / M4B / AAC / FLAC / WAV / OGG / OPUS / AIFF / WMA / AMR / AC3 / MKA / AU / CAF / WavPack
+ * - 图片：JPG / PNG / WebP / BMP / TIFF / HEIF / HEIC / AVIF / ICO / TGA / PPM / DDS（另可转 PDF）
+ * - 文档：PDF / TXT / Markdown / HTML / OOXML 文字提取
+ * - 数据：JSON / JSON Lines / YAML / TOML / XML / CSV / TSV
+ * - 字幕：SRT / WebVTT / ASS / LRC / 纯文字稿
+ * - 压缩包：ZIP / TAR / TAR.GZ
+ * - 字体：TTF / OTF / WOFF（WOFF 与 TTF/OTF 互转）
  *
  * 唯一的能力缺口是 **软件 H.264/H.265 编码**（`libx264`/`libx265` 在
  * `ffmpeg-kit-full-gpl` 里，会传染 GPL-3.0）。H.264/H.265 走 MediaCodec

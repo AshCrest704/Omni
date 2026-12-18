@@ -159,15 +159,20 @@ class ConvertViewModel @Inject constructor(
      *
      * | 源 | 可选目标 |
      * |---|---|
-     * | pdf | PDF 源可转 → PNG / JPG（逐页渲染）、纯文本 |
-     * | txt / md / html | → PDF（`StaticLayout` 排版）、Markdown、HTML |
-     * | doc / docx / xls / ppt 等 | 仅提示不支持（需 LibreOffice 级排版引擎）|
+     * | pdf | → PNG / JPG（逐页渲染）、TXT |
+     * | txt / md / html | → PDF、Markdown、HTML（排除自身） |
+     * | docx / xlsx / pptx | 提取文字 → TXT / PDF |
+     * | doc / xls / ppt 等旧格式 | 仅提示不支持（需 LibreOffice 级排版引擎）|
      *
-     * 最后一条是刻意保留的边界：Office 二进制格式解析不是本项目的职责，
-     * 硬做只会得到一堆乱码。UI 会把它们归到「文档格式暂不支持转换」。
+     * 最后一条是刻意保留的边界：旧版 Office 二进制格式解析不是本项目的职责，
+     * 硬做只会得到一堆乱码。UI 会给出「该文档类型暂不支持转换」的提示。
      *
-     * 于是：mp4 → MP4/MKV/MOV/WebM/TS/GIF/动态WebP + MP3/M4A/AAC/FLAC/WAV/OGG/OPUS；
-     * jpg → JPG/PNG/WebP/PDF；mp3 → MP3/M4A/AAC/FLAC/WAV/OGG/OPUS；
+     * 数据 / 字幕 / 压缩包 / 字体按各自引擎的可达性在同大类内互转。
+     *
+     * 于是：mp4 → MP4/MKV/MOV/WebM/TS/MTS/AVI/FLV/WMV/M4V/3GP/MPG/VOB/OGV/F4V/ASF/GIF/动态WebP
+     * + MP3/M4A/AAC/FLAC/WAV/OGG/OPUS 等音频目标（提取音轨）；
+     * jpg → PNG/WebP/BMP/TIFF/HEIF/HEIC/AVIF/ICO/TGA/PPM/DDS/PDF；
+     * mp3 → M4A/AAC/FLAC/WAV/OGG/OPUS 等音频目标；
      * pdf → PNG/JPG/TXT；txt/md/html → PDF/MD/HTML。
      */
     fun targetsFor(source: SourceFile): List<TargetFormat> {

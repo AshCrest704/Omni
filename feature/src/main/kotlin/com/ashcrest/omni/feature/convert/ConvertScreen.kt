@@ -110,14 +110,15 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * ## 格式识别（核心行为）
  *
  * 过滤逻辑全部收敛到 [ConvertViewModel.targetsFor]：
- * 大类必须匹配 + 视频源额外允许提取音轨 + 排除自我转换。
- * 因此上传 mp4 **绝不会**看到 PDF，上传 jpg 只会看到 JPG/PNG/WebP/PDF。
+ * 大类必须匹配 + 视频源额外允许提取音轨 + 文档源按扩展名给出子集 + 排除自我转换。
+ * 因此上传 mp4 **绝不会**看到 PDF；上传 jpg 只会看到同族图片目标与 PDF；
+ * 数据 / 字幕 / 压缩包 / 字体只在大类内部互转。
  *
  * ## 能力说明必须显式呈现
  *
- * 本项目不打包 GPL 版 FFmpeg，转换能力有明确边界。
- * 页面上必须如实说明「视频只能换容器 / 走硬件编码」，
- * 否则用户会认为功能残缺而不是技术取舍。
+ * 本项目不打包 GPL 版 FFmpeg，H.264/H.265 只能走硬件编码。
+ * 「关于转换能力」卡片必须按引擎实际支持如实列出各类可转换格式，
+ * 避免用户把技术取舍误认为功能残缺。
  */
 @Composable
 fun ConvertScreen(
@@ -373,8 +374,8 @@ fun ConvertScreen(
             } else if (state.source != null) {
                 // 选了文件但一个目标都没有：如实告知，并针对文档类型给出具体原因
                 //
-                // 文档（PDF / docx / txt …）不是「识别失败」，而是**引擎不支持**：
-                // 转换走 FFmpeg，它只懂媒体格式。这里说清楚，避免用户以为选错了。
+                // 文档页已接入 Engine.DOC，这条分支只会命中尚未支持转换的文档
+                // （旧版 doc / xls / ppt 等二进制 Office 格式），不是「识别失败」。
                 item(key = "no_target") {
                     val kind = state.source?.kind
                     Card(
@@ -386,13 +387,13 @@ fun ConvertScreen(
                     ) {
                         BasicComponent(
                             title = if (kind == FormatKind.DOCUMENT) {
-                                "文档格式暂不支持转换"
+                                "该文档类型暂不支持转换"
                             } else {
                                 "暂无可转换的目标格式"
                             },
                             summary = if (kind == FormatKind.DOCUMENT) {
-                                "当前引擎负责音视频与图片转换，文档排版不在能力范围内。" +
-                                    "可以选择图片 / 视频 / 音频文件来转换。"
+                                "目前支持 PDF、TXT / Markdown / HTML 与 .docx / .xlsx / .pptx" +
+                                    "（Office 仅提取文字），旧版 doc / xls / ppt 等格式暂不支持。"
                             } else {
                                 "该文件类型（${kind?.safeLabel}）当前没有可用的输出格式"
                             },
@@ -469,7 +470,7 @@ private fun SourceCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "支持视频、音频、图片，以及 PDF / 文本 / Markdown",
+                    text = "支持视频、音频、图片、文档、数据、字幕、压缩包与字体",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -628,11 +629,11 @@ private fun CapabilityCard() {
     ) {
         BasicComponent(
             title = "视频转换",
-            summary = "MP4 / MKV / MOV / WebM / TS / MTS / AVI / FLV / WMV / M4V / 3GP / MPG / VOB / OGV / F4V / ASF / GIF 互转，支持提取音轨",
+            summary = "MP4 / MKV / MOV / WebM / TS / MTS / AVI / FLV / WMV / M4V / 3GP / MPG / VOB / OGV / F4V / ASF / GIF / 动态 WebP 互转，可提取音轨",
         )
         BasicComponent(
             title = "音频转换",
-            summary = "MP3 / M4A / M4B / AAC / FLAC / WAV / OGG / OPUS / AMR / AIFF / WMA / AC3 / MKA / AU / CAF / WavPack 互转",
+            summary = "MP3 / M4A / M4B / AAC / FLAC / WAV / OGG / OPUS / AIFF / WMA / AMR / AC3 / MKA / AU / CAF / WavPack 互转",
         )
         BasicComponent(
             title = "图片转换",
@@ -640,8 +641,24 @@ private fun CapabilityCard() {
         )
         BasicComponent(
             title = "文档转换",
-            summary = "PDF 转 PNG / JPG / WebP / BMP / TXT；TXT / Markdown / HTML 互转并导出 PDF；" +
-                "Word / Excel / PowerPoint 可提取文字",
+            summary = "PDF 转 PNG / JPG / TXT；TXT / Markdown / HTML 互转并导出 PDF；" +
+                ".docx / .xlsx / .pptx 可提取文字并导出 TXT / PDF",
+        )
+        BasicComponent(
+            title = "数据转换",
+            summary = "JSON / JSON Lines / YAML / TOML / XML / CSV / TSV 互转",
+        )
+        BasicComponent(
+            title = "字幕转换",
+            summary = "SRT / WebVTT / ASS / LRC 互转，可导出纯文字稿",
+        )
+        BasicComponent(
+            title = "压缩包转换",
+            summary = "ZIP / TAR / TAR.GZ 互转（解压后重新打包），GZ 可解压转存；7z / RAR 等格式暂不支持",
+        )
+        BasicComponent(
+            title = "字体转换",
+            summary = "WOFF 与 TTF / OTF 无损互转；TTF ↔ OTF 需重建轮廓，暂不支持",
         )
     }
 }
