@@ -157,6 +157,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // 本 Activity 的窗口创建前，系统所见的预测性返回标志位快照。
+        // 必须在 setContent 之前读取：DataStore 的校准协程可能随后改写
+        // ApplicationInfo，届时再读到的只是「最新写入值」，无法反映窗口创建时的真实状态。
+        val windowPredictiveBack = PredictiveBackSwitch.lastAppliedValue
 
         setContent {
             val shell: ShellViewModel = hiltViewModel()
@@ -227,10 +231,9 @@ class MainActivity : ComponentActivity() {
                 val previous = appliedPredictiveBack
                 if (previous == null) {
                     appliedPredictiveBack = current
-                    // 对账：启动时若因读取超时用了默认值，会和真值不一致。
-                    // 这里补写一次并重建，避免「设置显示关闭、系统仍在派发」。
-                    val appliedAtStartup = PredictiveBackSwitch.lastAppliedValue
-                    if (appliedAtStartup != null && appliedAtStartup != current) {
+                    // 对账：本窗口创建时的标志位若与持久化真值不一致，
+                    // 补写一次并重建，避免「设置显示关闭、系统仍在按开启派发」。
+                    if (windowPredictiveBack != null && windowPredictiveBack != current) {
                         reportOutcome(PredictiveBackSwitch.apply(applicationInfo, current))
                         recreateWithoutTransition()
                     }

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -40,7 +39,7 @@ import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.util.openWithSystem
 import com.ashcrest.omni.core.ui.component.GroupGutter
-import com.ashcrest.omni.core.ui.component.rememberAnimatedTopBarTitle
+import com.ashcrest.omni.core.ui.component.rememberSelectionTopBarTitle
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import com.ashcrest.omni.core.ui.component.BackInterceptorHost
 import com.ashcrest.omni.core.ui.component.TopBarStateContent
@@ -76,8 +75,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
@@ -87,8 +84,6 @@ import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Share
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
@@ -101,7 +96,6 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -110,7 +104,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import kotlinx.coroutines.launch
@@ -125,6 +118,12 @@ import top.yukonga.miuix.kmp.icon.symbol.Edit
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.ashcrest.omni.core.ui.component.RenameDialog
+import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
+import com.ashcrest.omni.core.ui.component.GlassToolbarAction
+import com.ashcrest.omni.core.ui.component.ShareFile
+import com.ashcrest.omni.core.ui.component.localFileExists
+import com.ashcrest.omni.core.ui.component.shareFiles
+import com.ashcrest.omni.core.ui.component.shareText
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -285,17 +284,8 @@ private fun DownloadScreenContent(
         selectedKeys.clear()
     }
 
-    // 顶栏标题三态 + 淡出→换字→淡入过渡：
-    // 多选态有选中项「已选择 X 项」，一项没选「请选择项目」，普通态「下载」。
-    val titleTarget = when {
-        !selectionMode -> "下载"
-        selectedKeys.isEmpty() -> "请选择项目"
-        else -> "已选择 ${selectedKeys.size} 项"
-    }
-    // 只有「进入/退出多选」时播标题过渡；多选态内数量变化直接替换文本，
-// 否则每勾选一项标题都会淡出淡入地闪一下。
     val (animatedTitle, animatedTitleAlpha) =
-        rememberAnimatedTopBarTitle(titleTarget, animateOn = selectionMode)
+        rememberSelectionTopBarTitle("下载", selectionMode, selectedKeys.size)
 
     // ## 返回：弹窗 → 多选 → 上一级
     //
@@ -720,7 +710,7 @@ private fun DownloadScreenContent(
                         cornerRadius = 20.dp,
                     ) {
                         GlassToolbarRow {
-                                ToolbarAction(
+                                GlassToolbarAction(
                                     icon = MiuixIcons.Symbol.Edit,
                                     label = "重命名",
                                     enabled = selectedKeys.size == 1,
@@ -730,18 +720,18 @@ private fun DownloadScreenContent(
                                 // 多文件分享需要 ACTION_SEND_MULTIPLE 与一堆 MIME 处理，
                                 // 这里保持简单：多选时禁用，避免分享出一个空 intent。
                                 val shareEnabled = selectedKeys.size == 1
-                                ToolbarAction(
+                                GlassToolbarAction(
                                     icon = MiuixIcons.Symbol.Share,
                                     label = "分享",
                                     enabled = shareEnabled,
                                     onClick = {
-                                        val key = selectedKeys.keys.firstOrNull() ?: return@ToolbarAction
+                                        val key = selectedKeys.keys.firstOrNull() ?: return@GlassToolbarAction
                                         val task = state.tasks.firstOrNull { it.entity.taskKey == key }
-                                            ?: return@ToolbarAction
+                                            ?: return@GlassToolbarAction
                                         shareTask(context, task)
                                     },
                                 )
-                                ToolbarAction(
+                                GlassToolbarAction(
                                     icon = MiuixIcons.Symbol.Delete,
                                     label = "删除",
                                     enabled = selectedKeys.isNotEmpty(),
@@ -771,104 +761,28 @@ private fun DownloadScreenContent(
         // - `GlassTransformPopup` / `GlassFloatingToolbar` 是 `BoxScope` 浮层，
         //   没有 popup 宿主也能画，放在 `TopLayer` 里才能盖住 TabRow；
         // - `GlassDialog` 走 `MiuixPopupHost`，必须留在 `Scaffold` 的内容作用域内。
-                GlassDialog(
+                DeleteTasksDialog(
                     show = deleteDialogOpen,
-                    onDismissRequest = { deleteDialogOpen = false },
+                    count = selectedKeys.size,
                     backdrop = if (blurEnabled) backdrop else null,
-                    title = "删除",
-                    // title / summary 都是居中显示
-                    content = {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                // 文案随选中数量变化：
-                                // 单个 → 「确定要删除该文件吗？」
-                                // 多个 → 「确定要删除所选的 N 个文件吗？」
-                                text = if (selectedKeys.size > 1) {
-                                    "确定要删除所选的${selectedKeys.size}个文件吗？"
-                                } else {
-                                    "确定要删除该文件吗？"
-                                },
-                                style = MiuixTheme.textStyles.body1,
-                                // 用主文字色而非 `onSurfaceVariantSummary`（次级色太暗淡），
-                                // 这是删除确认的核心问句，必须清晰可读。
-                                color = MiuixTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.Center,
-                            )
-                            Spacer(Modifier.height(16.dp))
-
-                            // 「同时删除本地文件」：整行可点，但**不需要压暗效果**
-                            // —— `clickable` 的 indication 传 null，
-                            // 整行可点但不显示任何按压叠加层；
-                            // 勾选框自身 onClick 置 null，点击交给整行统一处理。
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(
-                                        interactionSource = null,
-                                        indication = null,
-                                        onClick = { deleteWithLocalFiles = !deleteWithLocalFiles },
-                                    )
-                                    .padding(vertical = 8.dp),
-                            ) {
-                                MiuixCheckbox(
-                                    state = if (deleteWithLocalFiles) {
-                                        ToggleableState.On
-                                    } else {
-                                        ToggleableState.Off
-                                    },
-                                    onClick = null,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "同时删除本地文件",
-                                    style = MiuixTheme.textStyles.body1,
-                                )
-                            }
-    
-                            Spacer(Modifier.height(20.dp))
-    
-                            // 两个按钮：左「取消」（中性），右「删除」（红色）
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                GlassDialogButton(
-                                    onClick = { deleteDialogOpen = false },
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(text = "取消", style = MiuixTheme.textStyles.button)
-                                }
-                                GlassDialogButton(
-                                    onClick = {
-                                        val keys = selectedKeys.keys.toList()
-                                        deleteDialogOpen = false
-                                        exitSelection()
-                                        viewModel.deleteTasks(keys, deleteWithLocalFiles) { count ->
-                                            scope.launch {
-                                                Toast.makeText(
-                                                    context,
-                                                    if (count > 0) "已删除 $count 个任务" else "删除失败",
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                            }
-                                        }
-                                    },
-                                    // `Destructive` 角色会自动把文字与底色换成红色
-                                    // ，不需要手写 colors。
-                                    role = GlassDialogButtonRole.Destructive,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text(text = "删除", style = MiuixTheme.textStyles.button)
-                                }
+                    deleteWithLocalFiles = deleteWithLocalFiles,
+                    onToggleDeleteLocalFiles = { deleteWithLocalFiles = it },
+                    onDismiss = { deleteDialogOpen = false },
+                    onConfirm = {
+                        val keys = selectedKeys.keys.toList()
+                        deleteDialogOpen = false
+                        exitSelection()
+                        viewModel.deleteTasks(keys, deleteWithLocalFiles) { count ->
+                            scope.launch {
+                                Toast.makeText(
+                                    context,
+                                    if (count > 0) "已删除 $count 个任务" else "删除失败",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                             }
                         }
                     },
                 )
-
                 // ---- 重命名弹窗 ----
                 RenameDialog(
                     show = renameDialogOpen,
@@ -1280,130 +1194,29 @@ private fun TaskCard(
  */
 private val ProgressBarHeight = 6.dp
 
-/**
- * 浮动工具栏里的一个操作项：图标 + 文字，竖排。
- *
- * `enabled = false` 时整体降透明度并吃掉点击 —— 用于「分享」在
- * 多选超过一项时不可用（`ACTION_SEND` 只接受单个 URI）。
- */
-@Composable
-private fun ToolbarAction(
-    icon: VariableSymbol,
-    label: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    val tint = if (enabled) {
-        MiuixTheme.colorScheme.onSurface
-    } else {
-        MiuixTheme.colorScheme.onSurface.copy(alpha = 0.35f)
-    }
-    // ## 纯图标按钮
-    //
-    // 尺寸取 **Miuix `IconButtonDefaults` 的精确值**（不是目测估计）：
-    // - `MinWidth = MinHeight = 40.dp`（触摸区 / 可见区）
-    // - `CornerRadius = 40.dp`（即圆形）
-    // - 图标 24dp
-    //
-    // 之前用 48dp + 26dp 图标，实际比官方大了一圈 ——
-    // 这就是 `GlassFloatingToolbar` 长宽高与 Miuix 不一致的根源。
-    // Miuix 的 `GlassFloatingToolbarDemo` 直接放 `IconButton`，
-    // 所以工具栏内部按钮的视觉尺寸就是 40dp。
-    //
-    // ## `clickable` 必须在 `padding` **之后**（踩过的坑）
-    //
-    // 早期写成 `.clip().clickable().padding()` —— `clickable` 作用在 padding
-    // **之外**的 0 尺寸区域，实际只有内容能点，触摸目标极小，
-    // 表现就是「点了没反应」。
-    //
-    // 正确顺序：先 `size`（固定触摸区）→ 再 `clip`（涟漪裁剪）
-    // → 再 `clickable`（整个 size 区域可点）。
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = remember(icon) {
-                icon.toImageVector(weight = SymbolWeights.Regular, defaultSize = 24.dp)
-            },
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(24.dp),
-        )
-    }
-}
 
 /**
  * 调起系统分享面板分享该任务的文件。
  *
- * 优先用**已落盘的 content URI**（`outputUri`）—— 那是 MediaStore 里的真实条目，
- * 其它应用能直接读。若还没落盘（任务未完成），退回分享**下载链接**，
- * 让接收方自己去取 —— 这比什么都不分享更有用。
+ * 优先用已落盘的 content URI（`outputUri`）；文件已不存在时提示并返回。
+ * 若还没落盘（任务未完成），退化为分享源链接。
  */
 private fun shareTask(context: Context, task: DownloadViewModel.TaskUi) {
     val entity = task.entity
-
-    // ## 本地文件已不存在时用系统 Toast 提示
-    //
-    // 记录还在数据库里，但用户可能在文件管理器里删掉了落盘文件，
-    // 或者存储卡被卸载。此时如果照常拉起分享面板，
-    // 接收方会拿到一个**打不开的 uri** —— 表现为「分享成功」但对方报错。
-    //
-    // 所以先校验存在性，缺失就直接 Toast 并返回，不发 intent。
     if (entity.outputUri.isNotBlank()) {
         val uri = Uri.parse(entity.outputUri)
         if (!localFileExists(context, uri)) {
             Toast.makeText(context, "该资源不存在", Toast.LENGTH_SHORT).show()
             return
         }
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = MediaStoreWriter.resolveMime(null, entity.fileName)
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        runCatching {
-            context.startActivity(Intent.createChooser(intent, "分享"))
-        }.onFailure {
-            Toast.makeText(context, "没有可用的分享目标", Toast.LENGTH_SHORT).show()
-        }
+        shareFiles(
+            context = context,
+            files = listOf(ShareFile(uri, MediaStoreWriter.resolveMime(null, entity.fileName))),
+        )
         return
     }
-
-    // 还没落盘：退化为分享源链接（纯文本），这是有效的分享内容
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, entity.url)
-    }
-    runCatching {
-        context.startActivity(Intent.createChooser(intent, "分享"))
-    }.onFailure {
-        Toast.makeText(context, "没有可用的分享目标", Toast.LENGTH_SHORT).show()
-    }
+    shareText(context, entity.url)
 }
-
-/**
- * 判断一个 uri 指向的本地文件是否仍存在。
- *
- * 两类 uri 各用各的判定方式：
- * - `content://`（MediaStore）→ 用 `openAssetFileDescriptor` 探测，能打开即存在；
- *   不要用 `query` 判 null，部分 ROM 对已删除条目仍返回游标。
- * - `file://` / 绝对路径 → 直接 `File.exists()`。
- *
- * 任何异常都当作「不存在」—— 权限失效（SAF 授权被撤销）时
- * 分享同样会失败，提前拦住体验更好。
- */
-private fun localFileExists(context: Context, uri: Uri): Boolean = runCatching {
-    if (uri.scheme == "content") {
-        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
-    } else {
-        val path = uri.path ?: return@runCatching false
-        java.io.File(path).exists()
-    }
-}.getOrDefault(false)
-
 /**
  * 任务组首/尾行的圆角。
  *

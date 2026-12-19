@@ -119,6 +119,7 @@
             android:configChanges="uiMode|density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|mcc|mnc|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen"
             android:launchMode="singleTop"
             android:resizeableActivity="true"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Omni">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -76,3 +76,23 @@ fun rememberAnimatedTopBarTitle(
 
     return displayed.value to { alpha.value }
 }
+
+/**
+ * 多选页的顶栏标题：普通态显示 [baseTitle]；多选态显示「已选择 N 项」，
+ * 一项没选时显示「请选择项目」。
+ *
+ * 只有进入 / 退出多选时才播淡出淡入过渡，多选态内数量变化直接替换文本。
+ */
+@Composable
+fun rememberSelectionTopBarTitle(
+    baseTitle: String,
+    selectionMode: Boolean,
+    selectedCount: Int,
+): Pair<String, () -> Float> {
+    val target = when {
+        !selectionMode -> baseTitle
+        selectedCount == 0 -> "请选择项目"
+        else -> "已选择 $selectedCount 项"
+    }
+    return rememberAnimatedTopBarTitle(target, animateOn = selectionMode)
+}

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +49,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.datastore.ThemeMode
 import com.ashcrest.omni.core.ui.component.GroupGutter
+import com.ashcrest.omni.core.ui.component.TextInputDialog
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
 import com.ashcrest.omni.core.ui.theme.MonetAccent
@@ -62,10 +62,6 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -476,51 +472,28 @@ private fun UiScaleDialog(
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit,
 ) {
-    GlassDialog(
+    TextInputDialog(
         show = show,
-        onDismissRequest = onDismiss,
         backdrop = backdrop,
         title = "界面缩放",
         summary = "全局显示比例 (80% - 130%)",
-    ) {
-        GlassTextField(
-            state = textState,
-            modifier = Modifier.fillMaxWidth(),
-            inputTransformation = PercentDigitsOnly,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            trailingIcon = {
-                Text(
-                    text = "%",
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                )
-            },
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            GlassDialogButton(
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("取消", style = MiuixTheme.textStyles.button)
-            }
-            GlassDialogButton(
-                onClick = {
-                    val percent = textState.text.toString().toFloatOrNull() ?: currentPercent()
-                    onConfirm(percent)
-                },
-                modifier = Modifier.weight(1f),
-                role = GlassDialogButtonRole.Primary,
-            ) {
-                Text("确定", style = MiuixTheme.textStyles.button)
-            }
-        }
-    }
+        textState = textState,
+        inputTransformation = PercentDigitsOnly,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        trailingIcon = {
+            Text(
+                text = "%",
+                modifier = Modifier.padding(horizontal = 16.dp),
+                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+            )
+        },
+        onDismiss = onDismiss,
+        onConfirm = {
+            val percent = textState.text.toString().toFloatOrNull() ?: currentPercent()
+            onConfirm(percent)
+        },
+    )
 }
-
 /**
  * 只允许 1–3 位数字。
  *
