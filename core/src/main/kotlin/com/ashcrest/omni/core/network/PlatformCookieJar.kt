@@ -1,9 +1,9 @@
 package com.ashcrest.omni.core.network
 
+import java.util.concurrent.ConcurrentHashMap
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 平台 Cookie 容器。

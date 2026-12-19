@@ -49,14 +49,14 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.datastore.ThemeMode
 import com.ashcrest.omni.core.ui.component.GroupGutter
-import com.ashcrest.omni.core.ui.component.TextInputDialog
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
+import com.ashcrest.omni.core.ui.component.TextInputDialog
 import com.ashcrest.omni.core.ui.theme.MonetAccent
 import com.ashcrest.omni.core.ui.theme.MonetColorSpecOption
 import com.ashcrest.omni.core.ui.theme.parsePaletteStyle
 import com.ashcrest.omni.core.ui.theme.rememberIllustrationColors
-import top.yukonga.miuix.kmp.anim.folmeSpring
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SliderDefaults
@@ -69,13 +69,12 @@ import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
-import kotlin.math.roundToInt
 
 /** 界面缩放下限 */
-private const val MinUiScale = 0.8f
+private const val MIN_UI_SCALE = 0.8f
 
 /** 界面缩放上限 */
-private const val MaxUiScale = 1.3f
+private const val MAX_UI_SCALE = 1.3f
 
 /** 悬浮底栏样式落盘值；与 core/ui 的 BottomBarStyle.DEFAULT.storage 对齐 */
 private const val BOTTOM_BAR_DEFAULT = "Glass"
@@ -176,7 +175,7 @@ fun ThemeSettingsScreen(
 
     fun commitScale(percent: Float) {
         val clamped = percent.roundToInt()
-            .coerceIn((MinUiScale * 100f).roundToInt(), (MaxUiScale * 100f).roundToInt())
+            .coerceIn((MIN_UI_SCALE * 100f).roundToInt(), (MAX_UI_SCALE * 100f).roundToInt())
         scaleDraft = clamped.toFloat()
         viewModel.setUiScale(clamped / 100f)
     }
@@ -397,9 +396,9 @@ fun ThemeSettingsScreen(
                 SliderPreference(
                     title = "界面缩放",
                     summary = "调整全局显示比例",
-                    value = scaleDraft.coerceIn(MinUiScale * 100f, MaxUiScale * 100f),
+                    value = scaleDraft.coerceIn(MIN_UI_SCALE * 100f, MAX_UI_SCALE * 100f),
                     onValueChange = { value -> scaleDraft = value },
-                    valueRange = (MinUiScale * 100f)..(MaxUiScale * 100f),
+                    valueRange = (MIN_UI_SCALE * 100f)..(MAX_UI_SCALE * 100f),
                     // 行尾先显示当前百分比，箭头（由 onClick != null 自动追加）排在它右边
                     endActions = {
                         Text(

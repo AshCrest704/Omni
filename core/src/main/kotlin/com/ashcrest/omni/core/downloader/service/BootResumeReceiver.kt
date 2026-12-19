@@ -5,12 +5,12 @@ import android.content.Context
 import android.content.Intent
 import com.ashcrest.omni.core.downloader.DownloadManager
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import javax.inject.Inject
 
 /**
  * 开机 / 应用更新后恢复未完成的下载。

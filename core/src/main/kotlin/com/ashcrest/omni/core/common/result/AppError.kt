@@ -43,18 +43,13 @@ data class AppError(
         // ---- 4xx 下载 ----
         const val DOWNLOAD_FAILED = 400
         const val DOWNLOAD_DISK_FULL = 401
-        const val DOWNLOAD_SOURCE_GONE = 402
-        const val DOWNLOAD_CANCELLED = 403
 
         // ---- 5xx 转换 ----
         const val CONVERT_UNSUPPORTED = 500
         const val CONVERT_FAILED = 501
-        const val CONVERT_SOURCE_MISSING = 502
-        const val CONVERT_CODEC_UNAVAILABLE = 503
 
         // ---- 9xx 系统与权限 ----
         const val PERMISSION_DENIED = 900
-        const val STORAGE_UNAVAILABLE = 901
         const val UNKNOWN = 999
 
         fun invalidInput(detail: String = "链接或参数不合法"): AppError =

@@ -7,11 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.ashcrest.omni.core.converter.ConvertManager
 import com.ashcrest.omni.core.converter.ConvertRequest
 import com.ashcrest.omni.core.converter.FormatKind
-import com.ashcrest.omni.core.converter.engine.OfficeText
 import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.converter.engine.OfficeText
 import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,7 +23,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import javax.inject.Inject
 
 /**
  * 转格式 ViewModel。

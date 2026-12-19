@@ -55,7 +55,7 @@ import androidx.compose.ui.platform.LocalConfiguration
  * 分屏 / 小窗会直接体现为很小的值；设置里的「界面缩放」只改 `LocalDensity`，
  * 不影响它，所以判定不会随缩放漂移。
  */
-private const val MinWindowHeightForProgressiveBlurDp = 200
+private const val MIN_WINDOW_HEIGHT_FOR_PROGRESSIVE_BLUR_DP = 200
 
 /**
  * 是否允许使用 `GlassTopAppBar` 的渐进式模糊。
@@ -80,6 +80,6 @@ fun rememberAllowProgressiveBlur(): Boolean {
 /** 纯函数形式，便于单测与在非 Composable 处复用。 */
 internal fun allowProgressiveBlur(screenHeightDp: Int): Boolean {
     // screenHeightDp <= 0 属于异常 / 未就绪状态，此时不做判断（宁可开，也不要在正常窗口下误关）
-    val tooShort = screenHeightDp in 1 until MinWindowHeightForProgressiveBlurDp
+    val tooShort = screenHeightDp in 1 until MIN_WINDOW_HEIGHT_FOR_PROGRESSIVE_BLUR_DP
     return !tooShort
 }

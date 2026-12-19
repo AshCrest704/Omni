@@ -1,22 +1,23 @@
 package com.ashcrest.omni.feature.home
 
-import com.ashcrest.omni.core.common.result.ignoreFailure
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ashcrest.omni.core.common.media.MediaType
-import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.core.common.platform.Platform
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.common.url.Urls
 import com.ashcrest.omni.core.datastore.OmniSettings
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.downloader.DownloadManager
 import com.ashcrest.omni.core.downloader.DownloadPlanner
+import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.parser.core.MediaInfo
 import com.ashcrest.omni.parser.core.MediaInfoJson
 import com.ashcrest.omni.parser.core.ParseResult
 import com.ashcrest.omni.parser.core.ParserRegistry
 import com.ashcrest.omni.parser.core.TrackVariant
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import javax.inject.Inject
 
 /**
  * 首页 ViewModel。

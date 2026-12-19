@@ -6,11 +6,11 @@ import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.parser.core.IParser
 import com.ashcrest.omni.parser.core.MediaInfo
 import com.ashcrest.omni.parser.core.ParseResult
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * 抖音解析器。

@@ -24,13 +24,11 @@ import androidx.core.content.getSystemService
  */
 enum class MemoryTier(
     val label: String,
-    /** 建议的下载缓冲上限（字节） */
-    val suggestedBufferBytes: Long,
 ) {
-    TIER_6G("6GB", 512L * 1024 * 1024),
-    TIER_8G("8GB", 768L * 1024 * 1024),
-    TIER_12G("12GB+", 1024L * 1024 * 1024),
-    UNKNOWN("未知", 512L * 1024 * 1024),
+    TIER_6G("6GB"),
+    TIER_8G("8GB"),
+    TIER_12G("12GB+"),
+    UNKNOWN("未知"),
     ;
 
     companion object {

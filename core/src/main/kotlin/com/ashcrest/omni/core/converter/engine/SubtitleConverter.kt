@@ -27,7 +27,6 @@ object SubtitleConverter {
     /** 支持的字幕扩展名 */
     val SUPPORTED = listOf("srt", "vtt", "ass", "ssa", "lrc")
 
-    fun isSubtitle(ext: String): Boolean = ext.lowercase() in SUPPORTED
 
     /**
      * 转换字幕文件。

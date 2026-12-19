@@ -60,8 +60,6 @@ enum class TargetFormat(
     val mimeType: String,
     val kind: FormatKind,
     val engine: Engine,
-    /** 该目标需要重编码吗（false = 可 remux，快且无损） */
-    val reEncode: Boolean = true,
 ) {
     // ---- 视频容器 ----
     MP4("mp4", "MP4 视频", "mp4", "video/mp4", FormatKind.VIDEO, Engine.FFMPEG),

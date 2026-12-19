@@ -8,10 +8,10 @@ import com.ashcrest.omni.parser.core.ParseSupport.at
 import com.ashcrest.omni.parser.core.ParseSupport.long
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
-import kotlinx.serialization.json.JsonObject
-import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.serialization.json.JsonObject
+import timber.log.Timber
 
 /**
  * 抖音 URL 解析与作品定位。

@@ -14,10 +14,10 @@ import com.ashcrest.omni.parser.core.ParseSupport.int
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
 import com.ashcrest.omni.parser.core.TrackVariant
-import kotlinx.serialization.json.JsonObject
-import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.serialization.json.JsonObject
+import timber.log.Timber
 
 /**
  * 即梦 AI（剪映）解析器。

@@ -1,6 +1,5 @@
 package com.ashcrest.omni.core.converter.engine
 
-import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.content.Context
 import androidx.core.net.toUri
 import com.arthenica.ffmpegkit.FFmpegKit
@@ -8,15 +7,16 @@ import com.arthenica.ffmpegkit.FFmpegKitConfig
 import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import timber.log.Timber
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /**
  * FFmpeg 命令行执行器。

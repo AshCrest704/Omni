@@ -16,10 +16,10 @@ import com.ashcrest.omni.parser.core.ParseSupport.long
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
 import com.ashcrest.omni.parser.core.TrackVariant
-import kotlinx.serialization.json.JsonObject
-import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.serialization.json.JsonObject
+import timber.log.Timber
 
 /**
  * 哔哩哔哩解析器。
@@ -399,4 +399,3 @@ private fun JsonObject.arrayFrom(vararg keys: String): List<kotlinx.serializatio
     }
     return emptyList()
 }
-

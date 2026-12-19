@@ -25,11 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
+import kotlin.math.floor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlin.math.floor
 
 /**
  * OS2 / OS3 动态着色器背景。
@@ -141,7 +141,7 @@ internal fun isInDarkTheme(): Boolean {
 @Composable
 internal fun shouldShowSplitPane(): Boolean {
     val configuration = LocalConfiguration.current
-    return configuration.screenWidthDp >= SplitPaneBreakpointDp
+    return configuration.screenWidthDp >= SPLIT_PANE_BREAKPOINT_DP
 }
 
-private const val SplitPaneBreakpointDp = 600
+private const val SPLIT_PANE_BREAKPOINT_DP = 600

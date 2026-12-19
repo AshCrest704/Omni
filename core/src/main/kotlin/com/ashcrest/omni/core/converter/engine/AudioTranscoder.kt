@@ -13,15 +13,15 @@ import com.ashcrest.omni.core.converter.Engine
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 音频转码引擎（MediaCodec）。

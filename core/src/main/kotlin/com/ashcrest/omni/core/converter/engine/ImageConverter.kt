@@ -2,21 +2,21 @@ package com.ashcrest.omni.core.converter.engine
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.core.net.toUri
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
-import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.FormatKind
+import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.IOException
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 图片格式转换引擎。

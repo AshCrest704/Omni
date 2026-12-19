@@ -9,12 +9,12 @@ import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import timber.log.Timber
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /**
  * FFmpeg 转换器。

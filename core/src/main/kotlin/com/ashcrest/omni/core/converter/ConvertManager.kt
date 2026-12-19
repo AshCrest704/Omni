@@ -1,22 +1,25 @@
 package com.ashcrest.omni.core.converter
 
-import com.ashcrest.omni.core.database.ConvertTaskDao
-import com.ashcrest.omni.core.database.ConvertTaskEntity
-import com.ashcrest.omni.core.database.DownloadStatus
+import android.content.Context
 import com.ashcrest.omni.core.common.media.normalizeRenamedFileName
 import com.ashcrest.omni.core.common.media.renameStoredFile
+import com.ashcrest.omni.core.converter.engine.ArchiveConverterEngine
 import com.ashcrest.omni.core.converter.engine.AudioTranscoder
 import com.ashcrest.omni.core.converter.engine.DocConverter
 import com.ashcrest.omni.core.converter.engine.FfmpegConverter
-import com.ashcrest.omni.core.converter.engine.HeifConverter
 import com.ashcrest.omni.core.converter.engine.FfmpegRunner
+import com.ashcrest.omni.core.converter.engine.HeifConverter
 import com.ashcrest.omni.core.converter.engine.ImageConverter
-import com.ashcrest.omni.core.converter.engine.TextFormatConverter
-import com.ashcrest.omni.core.converter.engine.ArchiveConverterEngine
 import com.ashcrest.omni.core.converter.engine.MuxerConverter
+import com.ashcrest.omni.core.converter.engine.TextFormatConverter
+import com.ashcrest.omni.core.database.ConvertTaskDao
+import com.ashcrest.omni.core.database.ConvertTaskEntity
+import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.datastore.SettingsRepository
-import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,9 +27,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * 转换管理器。

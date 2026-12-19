@@ -9,20 +9,20 @@ import android.os.ParcelFileDescriptor
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
-import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
+import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlin.coroutines.coroutineContext
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * 文档转换引擎：PDF ↔ 文本 / 图片。
@@ -327,7 +327,7 @@ class DocConverter @Inject constructor(
             pageNo++
             lineIndex = last
             if (layout.lineCount == 0) break
-            if (pageNo > MaxPdfPages) throw IOException("文档过长（超过 $MaxPdfPages 页），请拆分后再转")
+            if (pageNo > MAX_PDF_PAGES) throw IOException("文档过长（超过 $MAX_PDF_PAGES 页），请拆分后再转")
         }
 
         return StorageWriter.writePdf(context, request.outputTreeUri, displayName) { out ->
@@ -446,6 +446,6 @@ class DocConverter @Inject constructor(
 
     private companion object {
         /** 文本转 PDF 的页数上限：防止超长文档把内存吃光 */
-        const val MaxPdfPages = 500
+        const val MAX_PDF_PAGES = 500
     }
 }

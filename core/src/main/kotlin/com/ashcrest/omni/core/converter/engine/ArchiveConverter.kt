@@ -48,7 +48,6 @@ object ArchiveConverter {
     /** 单包最大条目数：防止「海量小文件」把 inode 耗尽 */
     const val MAX_ENTRIES = 20_000
 
-    fun isArchive(ext: String): Boolean = normalize(ext) in SUPPORTED
 
     /** `tar.gz` 这类双扩展名要整体识别，不能只看最后一段 */
     fun normalize(ext: String): String {

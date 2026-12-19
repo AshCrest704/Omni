@@ -9,21 +9,21 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import androidx.core.net.toUri
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
-import com.ashcrest.omni.core.common.result.ignoreFailure
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import timber.log.Timber
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /**
  * HEIF / HEIC 图片输出：**全 framework 管线**，不依赖 FFmpeg。

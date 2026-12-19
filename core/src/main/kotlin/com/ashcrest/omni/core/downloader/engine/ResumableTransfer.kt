@@ -1,12 +1,6 @@
 package com.ashcrest.omni.core.downloader.engine
 
 import com.ashcrest.omni.core.network.HttpClients
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.Request
-import timber.log.Timber
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -14,6 +8,12 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import timber.log.Timber
 
 /**
  * 可断点续传的传输器。

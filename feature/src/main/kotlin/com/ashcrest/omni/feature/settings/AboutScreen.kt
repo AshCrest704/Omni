@@ -5,11 +5,11 @@
 
 package com.ashcrest.omni.feature.settings
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -60,9 +60,8 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
@@ -78,6 +77,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -300,7 +300,7 @@ private fun AboutContent(
                         // 与 spacer 的口径完全一致，所以 logo 与列表严格同速上移
                         translationY = -(logoHeightPx.toFloat() +
                             with(density) { LogoListGap.toPx() }) *
-                            scrollProgressProvider() * LogoScrollFactor
+                            scrollProgressProvider() * LOGO_SCROLL_FACTOR
                     },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -426,13 +426,13 @@ private fun AboutContent(
                 ) {
                     LinkRow(
                         title = "项目主页",
-                        summary = OmniProjectUrl.removePrefix("https://"),
-                        onClick = { uriHandler.openUri(OmniProjectUrl) },
+                        summary = OMNI_PROJECT_URL.removePrefix("https://"),
+                        onClick = { uriHandler.openUri(OMNI_PROJECT_URL) },
                     )
                     LinkRow(
                         title = "问题反馈",
                         summary = "报告 bug 或提出建议",
-                        onClick = { uriHandler.openUri("$OmniProjectUrl/issues") },
+                        onClick = { uriHandler.openUri("$OMNI_PROJECT_URL/issues") },
                     )
                 }
             }
@@ -558,7 +558,7 @@ private data class LicenseItem(
 )
 
 /** 项目主页。改仓库地址时只需改这一处（关于页的两条链接都从它派生）。 */
-private const val OmniProjectUrl = "https://github.com/AshCrest704/Omni"
+private const val OMNI_PROJECT_URL = "https://github.com/AshCrest704/Omni"
 
 private val LogoSpacerKey = "logoSpacer"
 
@@ -579,7 +579,7 @@ private val LogoTopGap = 52.dp
  * 取 `1f` 而不是 `<1f` 的视差系数，是因为图标在进度 0.5 就完全淡出了：
  * 若再减速，用户看到的位移会更短，又会回到「几乎钉在原地」的观感。
  */
-private const val LogoScrollFactor = 1f
+private const val LOGO_SCROLL_FACTOR = 1f
 
 /** 关于页顶部图标容器的边长。 */
 private val AppIconSize = 88.dp
@@ -650,4 +650,3 @@ private fun loadAppIcon(context: Context, sizePx: Int): ImageBitmap? = runCatchi
     drawable.draw(Canvas(bitmap))
     bitmap.asImageBitmap()
 }.getOrNull()
-

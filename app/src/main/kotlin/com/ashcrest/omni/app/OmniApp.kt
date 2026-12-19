@@ -8,13 +8,13 @@ import com.ashcrest.omni.core.downloader.service.BootResumeReceiver
 import com.ashcrest.omni.core.system.MemoryPressure
 import com.ashcrest.omni.core.system.MemoryPressureMonitor
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import javax.inject.Inject
 
 /**
  * 应用入口。

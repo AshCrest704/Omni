@@ -6,14 +6,14 @@ import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.database.DownloadTaskEntity
 import com.ashcrest.omni.core.downloader.DownloadManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
-import javax.inject.Inject
+import kotlinx.coroutines.withContext
 
 /**
  * 下载任务中心 ViewModel。

@@ -1,7 +1,7 @@
 package com.ashcrest.omni.core.downloader.engine
 
-import okhttp3.Response
 import java.io.IOException
+import okhttp3.Response
 
 /**
  * HTTP Range 语义判定。

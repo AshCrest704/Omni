@@ -218,7 +218,7 @@ fun rememberSidebarStartInset(): Dp = LocalSidebarStartInset.current()
  */
 @Composable
 fun rememberTopAppBarExpandable(): Boolean =
-    LocalConfiguration.current.screenWidthDp < WideScreenBreakpointDp
+    LocalConfiguration.current.screenWidthDp < WIDE_SCREEN_BREAKPOINT_DP
 
 /**
  * 宽屏断点：窗口宽度达到此值改用侧边导航栏。
@@ -226,7 +226,7 @@ fun rememberTopAppBarExpandable(): Boolean =
  * 与 `MainShell` 里的判断保持同一个数字（600dp 是通用断点，
  * 放在 core/ui 是因为顶栏与页面都要用它。
  */
-private const val WideScreenBreakpointDp = 600
+private const val WIDE_SCREEN_BREAKPOINT_DP = 600
 
 /**
  * 让内容避开横屏缺口 / 侧边导航栏，**并**避开宽屏侧边栏（若启用）。

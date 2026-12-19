@@ -1,9 +1,9 @@
 package com.ashcrest.omni.core.network
 
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import okhttp3.OkHttpClient
 
 /**
  * 全局 HTTP 客户端矩阵。
@@ -80,7 +80,7 @@ class HttpClients @Inject constructor(
      *
      * 手动跟跳才能拿到每一跳的 Location 与 Set-Cookie，
      * 也才能在「落点」而非「起点」上判定终止域
-     * （见 `ShortLinkSpec` 的注释：这是 Arca 的线上故障根因）。
+     * （终止域判定只能对落点生效，不能对起点生效）。
      */
     val noRedirect: OkHttpClient by lazy {
         base.newBuilder()

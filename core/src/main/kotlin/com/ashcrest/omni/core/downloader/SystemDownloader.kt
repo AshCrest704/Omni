@@ -1,6 +1,5 @@
 package com.ashcrest.omni.core.downloader
 
-import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.app.DownloadManager as AndroidDownloadManager
 import android.content.Context
 import android.net.Uri
@@ -11,15 +10,16 @@ import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.media.OmniPaths
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.common.text.MediaNames
 import com.ashcrest.omni.core.datastore.OmniSettings
 import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
 import com.ashcrest.omni.core.network.PlatformHeaders
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
-import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import timber.log.Timber
 
 /**
  * 系统下载器（`android.app.DownloadManager`）的封装。

@@ -17,12 +17,12 @@ import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
 import com.ashcrest.omni.parser.core.ParseSupport.strings
 import com.ashcrest.omni.parser.core.TrackVariant
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import timber.log.Timber
 
 /**
  * 快手解析器。
@@ -681,4 +681,3 @@ private fun JsonObject.arrayFrom(vararg keys: String): List<JsonElement> {
     }
     return emptyList()
 }
-

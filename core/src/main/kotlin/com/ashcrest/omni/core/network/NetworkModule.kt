@@ -1,9 +1,9 @@
 package com.ashcrest.omni.core.network
 
 import dagger.Module
+import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import dagger.Provides
 import javax.inject.Singleton
 
 /**

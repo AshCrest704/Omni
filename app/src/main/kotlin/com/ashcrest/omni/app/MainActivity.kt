@@ -1,12 +1,6 @@
 package com.ashcrest.omni.app
 
 import android.Manifest
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
-import com.ashcrest.omni.core.ui.component.LocalBackInterceptor
-import com.ashcrest.omni.core.ui.component.LocalModalOverlay
-import com.ashcrest.omni.core.ui.component.rememberBackInterceptorState
-import com.ashcrest.omni.core.ui.component.ModalOverlayState
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -33,6 +27,10 @@ import com.ashcrest.omni.BuildConfig
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.datastore.ThemeMode
 import com.ashcrest.omni.core.system.NotificationPermission
+import com.ashcrest.omni.core.ui.component.LocalBackInterceptor
+import com.ashcrest.omni.core.ui.component.LocalModalOverlay
+import com.ashcrest.omni.core.ui.component.ModalOverlayState
+import com.ashcrest.omni.core.ui.component.rememberBackInterceptorState
 import com.ashcrest.omni.core.ui.theme.OmniTheme
 import com.ashcrest.omni.core.ui.theme.OmniThemeMode
 import com.ashcrest.omni.feature.convert.ConvertRecordsScreen
@@ -43,6 +41,7 @@ import com.ashcrest.omni.feature.settings.DefaultContentScreen
 import com.ashcrest.omni.feature.settings.ThemeSettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -55,7 +54,6 @@ import top.yukonga.miuix.kmp.nav.core.rememberNavBackStack
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
-import javax.inject.Inject
 
 /**
  * 应用外壳 ViewModel：只负责主题与外观相关设置。
@@ -349,7 +347,6 @@ private fun OmniRoot(
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
     val systemCornerRadius = rememberNavSystemCornerRadius()
-    val canGoBack = backStack.size > 1
 
     // ---- 页面优先处理返回 ----
     //

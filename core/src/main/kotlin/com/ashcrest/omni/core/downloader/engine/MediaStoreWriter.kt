@@ -1,6 +1,5 @@
 package com.ashcrest.omni.core.downloader.engine
 
-import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -8,10 +7,11 @@ import android.provider.MediaStore
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
 import com.ashcrest.omni.core.common.media.OmniPaths
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.common.text.MediaNames
-import timber.log.Timber
 import java.io.File
 import java.io.IOException
+import timber.log.Timber
 
 /**
  * 下载产物的落盘。

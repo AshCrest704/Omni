@@ -31,7 +31,6 @@ object FontConverter {
 
     val SUPPORTED = listOf("ttf", "otf", "woff")
 
-    fun isFont(ext: String): Boolean = ext.lowercase() in SUPPORTED
 
     /** 目标是否可达：只有 WOFF 参与包装/拆包 */
     fun canConvert(fromExt: String, toExt: String): Boolean {

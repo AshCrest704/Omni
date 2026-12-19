@@ -2,9 +2,9 @@ package com.ashcrest.omni.app
 
 import android.content.pm.ApplicationInfo
 import android.os.Build
+import java.lang.reflect.InvocationTargetException
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import timber.log.Timber
-import java.lang.reflect.InvocationTargetException
 
 /**
  * 预测性返回手势的运行时开关。

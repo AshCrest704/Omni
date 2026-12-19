@@ -1,6 +1,5 @@
 package com.ashcrest.omni.core.downloader.service
 
-import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import com.ashcrest.omni.core.common.result.ignoreFailure
 
 /**
  * 下载相关的独立通知（与前台服务的常驻通知分开）。

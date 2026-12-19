@@ -1,9 +1,9 @@
 package com.ashcrest.omni.core.downloader
 
 import com.ashcrest.omni.core.common.media.MediaType
+import com.ashcrest.omni.core.common.media.OmniPaths
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.text.MediaNames
-import com.ashcrest.omni.core.common.media.OmniPaths
 import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
 import com.ashcrest.omni.parser.core.MediaInfo
 import com.ashcrest.omni.parser.core.TrackVariant

@@ -27,10 +27,6 @@ enum class Vendor(
     OTHER("其他"),
     ;
 
-    /** 是否为国产 ROM（金标联盟成员，需额外的后台保活引导） */
-    val isChineseOem: Boolean
-        get() = this in setOf(XIAOMI, OPPO, VIVO, HONOR, HUAWEI, MEIZU)
-
     companion object {
 
         /** 缓存：系统属性读取有 IPC 开销，不要每次调用都读 */

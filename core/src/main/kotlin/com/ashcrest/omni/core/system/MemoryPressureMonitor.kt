@@ -1,11 +1,11 @@
 package com.ashcrest.omni.core.system
 
-import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import timber.log.Timber
 
 /**

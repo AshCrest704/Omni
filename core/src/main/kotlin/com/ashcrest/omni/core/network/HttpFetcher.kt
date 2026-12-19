@@ -1,6 +1,11 @@
 package com.ashcrest.omni.core.network
 
 import com.ashcrest.omni.core.common.result.ignoreFailure
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -10,11 +15,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
-import java.io.IOException
-import javax.inject.Inject
-import javax.inject.Singleton
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * 统一的请求/响应封装。
@@ -40,7 +40,6 @@ data class HttpResponse(
 
 }
 
-class HttpException(val code: Int, message: String) : IOException(message)
 
 /**
  * 统一请求构造与执行。

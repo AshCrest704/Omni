@@ -6,10 +6,10 @@
 package com.ashcrest.omni.core.ui.component.effect
 
 import androidx.compose.ui.graphics.Brush
-import top.yukonga.miuix.kmp.material.RuntimeShader
-import top.yukonga.miuix.kmp.material.asBrush
 import kotlin.math.cos
 import kotlin.math.sin
+import top.yukonga.miuix.kmp.material.RuntimeShader
+import top.yukonga.miuix.kmp.material.asBrush
 
 /**
  * 把 OS2 / OS3 的 AGSL 着色器包装成可 `drawRect` 的 [Brush]。

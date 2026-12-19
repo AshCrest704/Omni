@@ -7,9 +7,9 @@ import androidx.compose.runtime.setValue
 import com.ashcrest.omni.core.common.url.Urls
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 
 /**
  * 剪贴板监听。

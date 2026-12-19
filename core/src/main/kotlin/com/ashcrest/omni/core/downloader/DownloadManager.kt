@@ -1,18 +1,13 @@
 package com.ashcrest.omni.core.downloader
 
 import android.content.Context
-import kotlinx.coroutines.withContext
 import android.net.Uri
-import com.ashcrest.omni.core.common.text.MediaNames
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.media.normalizeRenamedFileName
 import com.ashcrest.omni.core.common.media.renameStoredFile
-import com.ashcrest.omni.core.downloader.engine.convertWebpToJpeg
-import com.ashcrest.omni.core.database.ConvertTaskDao
+import com.ashcrest.omni.core.common.text.MediaNames
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.database.DownloadTaskDao
-import com.ashcrest.omni.core.downloader.service.DownloadForegroundService
-import com.ashcrest.omni.core.downloader.service.DownloadNotifier
 import com.ashcrest.omni.core.database.DownloadTaskEntity
 import com.ashcrest.omni.core.database.SYSTEM_TASK_PREFIX
 import com.ashcrest.omni.core.datastore.OmniSettings
@@ -22,7 +17,14 @@ import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
 import com.ashcrest.omni.core.downloader.engine.NetworkProbe
 import com.ashcrest.omni.core.downloader.engine.ResumableTransfer
 import com.ashcrest.omni.core.downloader.engine.SmartScheduling
+import com.ashcrest.omni.core.downloader.engine.convertWebpToJpeg
+import com.ashcrest.omni.core.downloader.service.DownloadForegroundService
+import com.ashcrest.omni.core.downloader.service.DownloadNotifier
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,21 +32,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * 下载管理器。
@@ -67,7 +66,6 @@ import javax.inject.Singleton
 class DownloadManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dao: DownloadTaskDao,
-    private val convertDao: ConvertTaskDao,
     private val settingsRepository: SettingsRepository,
     private val transfer: ResumableTransfer,
     private val networkProbe: NetworkProbe,
