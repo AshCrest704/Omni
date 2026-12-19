@@ -5,7 +5,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 
@@ -79,17 +78,6 @@ class ModalOverlayState {
  */
 val LocalModalOverlay = staticCompositionLocalOf<ModalOverlayState?> { null }
 
-/**
- * 由**外壳**（`MainActivity` 的 `NavDisplay` 外层）提供一份状态容器。
- */
-@Composable
-fun ModalOverlayProvider(content: @Composable () -> Unit) {
-    val state = remember { ModalOverlayState() }
-    androidx.compose.runtime.CompositionLocalProvider(
-        LocalModalOverlay provides state,
-        content = content,
-    )
-}
 
 /**
  * 由**页面**调用：把「当前是否有模态浮层」同步给外壳。

@@ -139,7 +139,7 @@ class ZuiyouParser @Inject constructor(
         val videoNode = node.at("video", "videos").obj() ?: return null
         val variants = buildList {
             videoNode.at("play_addr").obj()?.at("url_list").strings()
-                ?.firstOrNull()
+                .firstOrNull()
                 ?.let { url ->
                     add(
                         TrackVariant(

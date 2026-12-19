@@ -2,9 +2,7 @@ package com.ashcrest.omni.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ashcrest.omni.core.datastore.DownloaderKind
 import com.ashcrest.omni.core.datastore.OmniSettings
-import com.ashcrest.omni.core.datastore.QualityPreference
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.datastore.ThemeMode
 import com.ashcrest.omni.core.system.BackgroundGuide

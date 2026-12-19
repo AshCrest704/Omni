@@ -112,7 +112,7 @@ class PipixiaParser @Inject constructor(
 
         // 图集
         val images = node.at("image_list").arr()
-            .mapNotNull { it.obj()?.at("url_list").strings()?.firstOrNull() }
+            .mapNotNull { it.obj()?.at("url_list").strings().firstOrNull() }
             .map { https(it) }
             .filter { it.isNotBlank() }
 

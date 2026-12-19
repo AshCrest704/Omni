@@ -1,5 +1,6 @@
 package com.ashcrest.omni.core.downloader.service
 
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -263,7 +264,7 @@ class DownloadForegroundService : Service() {
                 setClassName(context, DownloadForegroundService::class.java.name)
                 action = ACTION_STOP
             }
-            runCatching { context.startService(intent) }
+            ignoreFailure { context.startService(intent) }
         }
     }
 }

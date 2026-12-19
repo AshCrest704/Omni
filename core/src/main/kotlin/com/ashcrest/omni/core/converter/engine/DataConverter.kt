@@ -615,7 +615,7 @@ object DataConverter {
                 val quote = src.getOrNull(pos)
                 if (quote != '"' && quote != '\'') fail("属性值缺少引号")
                 pos++
-                val end = src.indexOf(quote!!, pos)
+                val end = src.indexOf(quote, pos)
                 if (end < 0) fail("属性值未闭合")
                 attrs["@$aName"] = Node.Str(src.substring(pos, end))
                 pos = end + 1

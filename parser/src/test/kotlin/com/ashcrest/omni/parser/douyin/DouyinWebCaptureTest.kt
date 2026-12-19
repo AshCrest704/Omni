@@ -6,7 +6,6 @@ import com.ashcrest.omni.parser.core.ParseSupport.arr
 import com.ashcrest.omni.parser.core.ParseSupport.at
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

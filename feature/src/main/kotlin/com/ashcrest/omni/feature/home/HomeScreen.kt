@@ -30,6 +30,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -40,13 +41,14 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.media.MediaType
@@ -137,7 +139,8 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val clipboardScope = rememberCoroutineScope()
     // 系统 Toast 需要 Context（下载入队 / 完成提示）
     val context = LocalContext.current
     // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换）
@@ -253,11 +256,16 @@ fun HomeScreen(
                         onInputChange = viewModel::onInputChange,
                         onClear = viewModel::clear,
                         onPaste = {
-                            val text = clipboard.getText()?.text.orEmpty()
-                            if (text.isBlank()) {
-                                viewModel.onInputChange("")
-                            } else {
-                                viewModel.paste(text)
+                            clipboardScope.launch {
+                                val entry = clipboard.getClipEntry()
+                                val text = entry?.clipData
+                                    ?.takeIf { it.itemCount > 0 }
+                                    ?.getItemAt(0)?.text?.toString().orEmpty()
+                                if (text.isBlank()) {
+                                    viewModel.onInputChange("")
+                                } else {
+                                    viewModel.paste(text)
+                                }
                             }
                         },
                         onParse = viewModel::parse,
@@ -677,7 +685,7 @@ private fun ResultSection(
                 val meta = buildList {
                     if (media.durationMs > 0) add("时长 ${Formats.duration(media.durationMs)}")
                     if (media.images.isNotEmpty()) add("图片 ${media.images.size} 张")
-                    item.sizeBytes?.takeIf { it > 0 }?.let { add(Formats.bytes(it)) }
+                    item.sizeBytes.takeIf { it > 0 }?.let { add(Formats.bytes(it)) }
                 }
                 if (meta.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))

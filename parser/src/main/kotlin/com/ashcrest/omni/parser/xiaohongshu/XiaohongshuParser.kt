@@ -146,7 +146,7 @@ class XiaohongshuParser @Inject constructor(
         val liveVideos = note.at("imageList").arr().map { item ->
             item.obj()?.at("stream").obj()
                 ?.at("h264").arr()
-                ?.firstOrNull()?.obj()
+                .firstOrNull()?.obj()
                 ?.str("masterUrl").orEmpty()
         }
 

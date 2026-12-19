@@ -1,12 +1,11 @@
 package com.ashcrest.omni.feature.convert
 
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import com.ashcrest.omni.feature.settings.DropdownPopup
 import com.ashcrest.omni.feature.settings.DropdownSettingRow
 import com.ashcrest.omni.feature.settings.rememberDropdownState
-import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
@@ -33,9 +32,6 @@ import androidx.compose.foundation.background
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.viewinterop.AndroidView
-import android.widget.VideoView
-import top.yukonga.miuix.kmp.icon.symbol.Pause
 import top.yukonga.miuix.kmp.icon.symbol.Start
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Alignment
@@ -50,7 +46,6 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.painterResource
 import com.ashcrest.omni.core.ui.icon.FileFormatIcons
@@ -201,7 +196,7 @@ fun ConvertScreen(
         if (uri != null) {
             // Photo Picker 返回的 URI 自带读权限，但**不保证**跨进程重启有效；
             // 能持久化就持久化，失败也不影响本次会话使用。
-            runCatching {
+            ignoreFailure {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -215,7 +210,7 @@ fun ConvertScreen(
         contract = VendorGalleryPickContract("video/*"),
     ) { uri ->
         if (uri != null) {
-            runCatching {
+            ignoreFailure {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -229,7 +224,7 @@ fun ConvertScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            runCatching {
+            ignoreFailure {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,

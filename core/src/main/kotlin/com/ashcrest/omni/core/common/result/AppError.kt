@@ -75,11 +75,6 @@ data class AppError(
         fun parseStructure(cause: Throwable? = null): AppError =
             AppError(PARSE_STRUCTURE_CHANGED, "平台接口已变更，暂时无法解析，请等待应用更新", cause)
 
-        fun noMedia(detail: String = "该链接下没有可下载的内容"): AppError =
-            AppError(PARSE_NO_MEDIA, detail)
-
-        fun needLogin(detail: String = "该内容需要登录后才能访问"): AppError =
-            AppError(PARSE_NEED_LOGIN, detail)
 
         fun download(detail: String, cause: Throwable? = null): AppError =
             AppError(DOWNLOAD_FAILED, detail, cause)
@@ -90,8 +85,6 @@ data class AppError(
         fun convert(detail: String, cause: Throwable? = null): AppError =
             AppError(CONVERT_FAILED, detail, cause)
 
-        fun unsupportedConvert(detail: String): AppError =
-            AppError(CONVERT_UNSUPPORTED, detail)
 
         fun permission(detail: String = "缺少必要权限，请在系统设置中授予"): AppError =
             AppError(PERMISSION_DENIED, detail)

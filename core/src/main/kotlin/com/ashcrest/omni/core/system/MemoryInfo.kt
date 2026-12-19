@@ -69,21 +69,6 @@ class MemoryInfoReader(private val context: Context) {
         info.totalMem
     }.getOrDefault(0L)
 
-    /** 当前可用内存（字节） */
-    fun availableMemBytes(): Long = runCatching {
-        val am = activityManager ?: return 0L
-        val info = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(info)
-        info.availMem
-    }.getOrDefault(0L)
-
-    /** 本机是否处于低内存状态 */
-    fun isLowMemory(): Boolean = runCatching {
-        val am = activityManager ?: return false
-        val info = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(info)
-        info.lowMemory
-    }.getOrDefault(false)
 
     fun tier(): MemoryTier = MemoryTier.fromTotalMem(totalMemBytes())
 }

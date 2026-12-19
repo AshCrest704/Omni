@@ -2,7 +2,6 @@ package com.ashcrest.omni.parser.core
 
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.media.QualityLabel
-import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.url.Urls
 import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.core.network.HttpResponse

@@ -122,7 +122,6 @@ class SettingsRepository @Inject constructor(
      */
     suspend fun setNotificationAsked(value: Boolean) = put(Keys.NOTIFICATION_ASKED, value)
 
-    suspend fun setAutoReadClipboard(value: Boolean) = put(Keys.AUTO_CLIPBOARD, value)
 
     // ---- 外观 ----
 
@@ -148,7 +147,6 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setEdgeBackGesture(value: Boolean) = put(Keys.EDGE_BACK, value)
 
-    suspend fun setPagerInterceptionMode(value: String) = put(Keys.PAGER_MODE, value)
 
     suspend fun setBottomBarStyle(value: String) = put(Keys.BOTTOM_BAR, value)
 
@@ -156,9 +154,7 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setConvertOutputTreeUri(uri: String) = put(Keys.CONVERT_TREE, uri)
 
-    suspend fun setConvertKeepSource(value: Boolean) = put(Keys.CONVERT_KEEP_SOURCE, value)
 
-    suspend fun setConvertConcurrency(value: Int) = put(Keys.CONVERT_CONCURRENCY, value.coerceIn(1, 4))
 
     private suspend fun <T> put(key: Preferences.Key<T>, value: T) {
         store.edit { it[key] = value }

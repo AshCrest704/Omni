@@ -1,5 +1,6 @@
 package com.ashcrest.omni.core.system
 
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -89,7 +90,7 @@ object MemoryPressureMonitor {
     /** 注销 */
     fun unregister(context: Context, receiver: BroadcastReceiver?) {
         if (receiver == null) return
-        runCatching { context.unregisterReceiver(receiver) }
+        ignoreFailure { context.unregisterReceiver(receiver) }
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.ashcrest.omni.core.downloader
 
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.app.DownloadManager as AndroidDownloadManager
 import android.content.Context
 import android.net.Uri
@@ -175,7 +176,7 @@ class SystemDownloader @Inject constructor(
 
     /** 取消一个系统下载任务（尽力而为）。 */
     fun remove(id: Long) {
-        runCatching {
+        ignoreFailure {
             context.getSystemService(AndroidDownloadManager::class.java)?.remove(id)
         }
     }

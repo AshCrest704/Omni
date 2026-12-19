@@ -120,7 +120,7 @@ class XParser @Inject constructor(
         if (videoDetail != null) {
             val variants = videoDetail.at("video_info").obj()
                 ?.at("variants").arr()
-                ?.mapNotNull { node -> node.obj()?.let(::videoVariant) }
+                .mapNotNull { node -> node.obj()?.let(::videoVariant) }
                 ?.let(::sortVariants)
                 .orEmpty()
 

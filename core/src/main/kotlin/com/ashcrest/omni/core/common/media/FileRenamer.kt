@@ -89,25 +89,3 @@ fun normalizeRenamedFileName(input: String, originalName: String): String? {
     val truncated = com.ashcrest.omni.core.common.text.MediaNames.truncateByUtf8Bytes(candidate, 200)
     return truncated.takeIf { it.isNotBlank() }
 }
-
-/** 读取文件当前的显示名（用于重命名对话框的初始值） */
-fun displayNameOf(context: Context, uriString: String, fallback: String): String {
-    if (uriString.isBlank()) return fallback
-    val uri = Uri.parse(uriString)
-    val name = runCatching {
-        when (uri.scheme) {
-            "content" -> context.contentResolver.query(
-                uri,
-                arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
-                null,
-                null,
-                null,
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0) else null
-            }
-            "file", null -> File(uri.path ?: return fallback).name
-            else -> null
-        }
-    }.getOrNull()
-    return name?.takeIf { it.isNotBlank() } ?: fallback
-}

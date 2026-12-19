@@ -14,7 +14,6 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
-import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -123,7 +122,7 @@ class FfmpegRunner @Inject constructor(
                 { statistics ->
                     if (durationUs > 0 && statistics.time > 0) {
                         // statistics.time 单位是毫秒
-                        val fraction = (statistics.time.toDouble() * 1000.0) / durationUs.toDouble()
+                        val fraction = (statistics.time * 1000.0) / durationUs.toDouble()
                         report(fraction.toFloat())
                     }
                 },
@@ -162,21 +161,6 @@ class FfmpegRunner @Inject constructor(
         }
 
         return null
-    }
-
-    /**
-     * 探测媒体信息。
-     *
-     * @return 时长（微秒）；探测失败返回 0
-     */
-    suspend fun probeDurationUs(uri: String): Long = withContext(Dispatchers.IO) {
-        val safPath = toSafPath(uri) ?: return@withContext 0L
-        runCatching {
-            val session = FFprobeKit.getMediaInformation(safPath)
-            val info = session.mediaInformation ?: return@runCatching 0L
-            val durationSeconds = info.duration?.toDoubleOrNull() ?: return@runCatching 0L
-            (durationSeconds * 1_000_000).toLong()
-        }.onFailure { Timber.w(it, "FFprobe 探测时长失败") }.getOrDefault(0L)
     }
 
     /**

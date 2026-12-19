@@ -1,7 +1,6 @@
 package com.ashcrest.omni.core.converter.engine
 
 import java.io.File
-import java.io.InputStream
 import java.util.zip.ZipInputStream
 
 /**

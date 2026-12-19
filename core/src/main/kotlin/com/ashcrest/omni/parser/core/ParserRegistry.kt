@@ -2,7 +2,6 @@ package com.ashcrest.omni.parser.core
 
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.url.Urls
-import com.ashcrest.omni.core.network.HttpFetcher
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull

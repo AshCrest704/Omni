@@ -1,11 +1,11 @@
 package com.ashcrest.omni.feature.home
 
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.core.common.platform.Platform
-import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.common.url.Urls
 import com.ashcrest.omni.core.datastore.OmniSettings
 import com.ashcrest.omni.core.datastore.SettingsRepository
@@ -221,7 +221,7 @@ class HomeViewModel @Inject constructor(
                         error = if (items.isEmpty()) "未解析到可下载的内容" else null,
                     )
                     // 写入解析缓存（30 分钟 TTL），下次同一链接秒出结果
-                    runCatching { writeCache(raw, result.items) }
+                    ignoreFailure { writeCache(raw, result.items) }
                     // 结果先上屏，再回来补「文件大小」——不阻塞解析主流程
                     probeSizes(items)
                 }

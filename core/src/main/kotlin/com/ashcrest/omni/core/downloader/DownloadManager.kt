@@ -3,7 +3,6 @@ package com.ashcrest.omni.core.downloader
 import android.content.Context
 import kotlinx.coroutines.withContext
 import android.net.Uri
-import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.common.text.MediaNames
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.media.normalizeRenamedFileName
@@ -32,12 +31,10 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -46,7 +43,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -405,7 +401,7 @@ class DownloadManager @Inject constructor(
                             var publishMime = result.contentType
                             if (task.mediaType == MediaType.IMAGE.name) {
                                 val isWebp = MediaNames.extensionOf(publishName) == "webp" ||
-                                    result.contentType?.contains("webp", ignoreCase = true) == true
+                                    result.contentType.contains("webp", ignoreCase = true)
                                 if (isWebp) {
                                     val jpeg = convertWebpToJpeg(result.file)
                                     if (jpeg != null) {

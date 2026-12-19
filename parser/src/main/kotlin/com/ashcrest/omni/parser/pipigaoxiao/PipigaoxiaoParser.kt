@@ -104,7 +104,7 @@ class PipigaoxiaoParser @Inject constructor(
         val durationMs = node.int("duration").toLong() * 1000
 
         val images = node.at("image_list").arr()
-            .mapNotNull { it.obj()?.at("url_list").strings()?.firstOrNull() }
+            .mapNotNull { it.obj()?.at("url_list").strings().firstOrNull() }
             .map { https(it) }
             .filter { it.isNotBlank() }
 

@@ -1,9 +1,9 @@
 package com.ashcrest.omni.core.downloader.engine
 
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
-import android.os.Build
 import android.provider.MediaStore
 import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
@@ -132,7 +132,7 @@ class MediaStoreWriter(private val context: Context) {
             } ?: throw IOException("无法写入文件")
         } catch (t: Throwable) {
             // 失败必须回滚，否则下载目录会留下 0 字节的幽灵文件
-            runCatching { context.contentResolver.delete(uri, null, null) }
+            ignoreFailure { context.contentResolver.delete(uri, null, null) }
             throw t
         }
 

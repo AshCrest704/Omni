@@ -23,29 +23,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 二级页骨架（过渡期兼容入口）。
- *
- * **已废弃**：新代码请直接用 [SettingsPage]。
- *
- * 保留它只为让尚未迁移的页面继续编译。
- * （原先唯一的使用者 `ConvertSettingsScreen` 已删除 —— 它的「输出位置」
- * 移到了设置主页的「转换格式后保存到」下拉行。）
- *
- * 所有调用点迁移完成后，删掉这个函数。
- */
-@Deprecated(
-    message = "直接用 SettingsPage",
-    replaceWith = ReplaceWith("SettingsPage(title, list, onBack = onBack)"),
-)
-@Composable
-private fun SecondaryPage(
-    title: String,
-    onBack: () -> Unit,
-    content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
-) {
-    SettingsPage(title = title, onBack = onBack, list = content)
-}
 
 /** 后台与权限 */
 @Composable
@@ -57,7 +34,7 @@ fun BackgroundSettingsScreen(
     // remember 一次即可，不值得为它加 ViewModel 字段或 Flow。
     val identity = remember { DeviceIdentity.read() }
 
-    SecondaryPage(title = "后台与权限", onBack = onBack) {
+    SettingsPage(title = "后台与权限", onBack = onBack) {
         // 「设备代号」单独一张卡，放在设备信息之上 ——
         // 代号是排障时最常被问到的一项（提 issue / 对 ROM 适配都靠它）。
         item(key = "codename") {

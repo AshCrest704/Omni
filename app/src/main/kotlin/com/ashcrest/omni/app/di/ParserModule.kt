@@ -3,7 +3,6 @@ package com.ashcrest.omni.app.di
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.parser.bilibili.BilibiliParser
-import com.ashcrest.omni.parser.core.IParser
 import com.ashcrest.omni.parser.core.ParserRegistry
 import com.ashcrest.omni.parser.doubao.DoubaoParser
 import com.ashcrest.omni.parser.douyin.DouyinParser

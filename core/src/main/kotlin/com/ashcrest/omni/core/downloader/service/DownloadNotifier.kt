@@ -1,5 +1,6 @@
 package com.ashcrest.omni.core.downloader.service
 
+import com.ashcrest.omni.core.common.result.ignoreFailure
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -74,7 +75,7 @@ object DownloadNotifier {
             .apply { contentIntent?.let { setContentIntent(it) } }
             .build()
 
-        runCatching {
+        ignoreFailure {
             manager.notify(COMPLETE_NOTIFICATION_ID, notification)
         }
     }

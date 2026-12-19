@@ -1,7 +1,5 @@
 package com.ashcrest.omni.core.converter
 
-import com.ashcrest.omni.core.common.result.AppError
-import com.ashcrest.omni.core.common.result.AppResult
 import com.ashcrest.omni.core.database.ConvertTaskDao
 import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.database.DownloadStatus
@@ -24,8 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap

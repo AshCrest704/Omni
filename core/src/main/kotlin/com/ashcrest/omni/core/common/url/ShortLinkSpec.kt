@@ -26,7 +26,6 @@ data class ShortLinkSpec(
     /** 最多跟跳次数，防止环形重定向 */
     val maxRedirects: Int = 6,
 ) {
-    fun isShortHost(host: String?): Boolean = Urls.hostMatchesAny(host, shortHosts)
 
     fun isStopHost(host: String?): Boolean = Urls.hostMatchesAny(host, stopHosts)
 }

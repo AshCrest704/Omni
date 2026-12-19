@@ -146,7 +146,7 @@ class MuxerConverter @Inject constructor(
             ignoreFailure { muxer?.release() }
             ignoreFailure { extractor.release() }
             // 临时文件必须清掉，否则缓存目录会累积几百 MB 的残渣
-            runCatching { tempFile?.delete() }
+            ignoreFailure { tempFile?.delete() }
         }
     }
 
