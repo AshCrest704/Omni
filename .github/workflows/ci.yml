@@ -2,32 +2,19 @@ name: Android CI
 
 # 公开 CI：跑单元测试 + 构建并签名 Debug / Release 两个 APK 作为产物。
 #
-# ## 签名
-#
-# 两个变体都使用**与本地一致的固定密钥**签名，所以 CI 产物可以直接安装、
-# 也能覆盖本地安装的同名应用：
-#   - release → `AshCrest.jks`（正式发布密钥）
-#   - debug   → `AndroidDebug.jks`（调试密钥，与 release 不同）
+# 签名：
+#   release → AshCrest.jks（正式发布密钥）
+#   debug   → AndroidDebug.jks（调试密钥）
+# 与本地维护机使用同一套密钥，CI 产物可直接安装并覆盖本地安装的包。
 #
 # 密钥来自仓库 Secrets（Base64 编码的 keystore + properties 文本），
-# 在 runner 上解码到临时目录，构建完即随 runner 销毁。**密钥不进仓库、不进缓存。**
+# 在 runner 上解码到 $RUNNER_TEMP，构建完即随 runner 销毁。密钥不进仓库、不进缓存。
 #
-# 需要的 Secrets（可选；缺失时回退为 AGP 默认 debug 密钥，不阻断构建）：
+# 需要的 Secrets（4 个，均需配置；缺失时回退为 AGP 默认 debug 密钥，不阻断构建）：
 #   RELEASE_KEYSTORE_BASE64        AshCrest.jks 的 base64
 #   RELEASE_SIGNING_PROPERTIES     keystore.properties 的 base64
 #   DEBUG_KEYSTORE_BASE64          AndroidDebug.jks 的 base64
 #   DEBUG_SIGNING_PROPERTIES       debug-keystore.properties 的 base64
-#
-# ## 关于警告治理
-#
-# 早期版本每次运行都会刷出一大堆 warning，逐条处理如下：
-#
-# | 警告 | 原因 | 处理 |
-# |---|---|---|
-# | `Node.js 20 is deprecated` | 各 action 的旧版本仍用 Node 20 | 升级到最新 major（v5 / v4.1+ / v4） |
-# | `Cache service responded with 400` | `setup-gradle` v3 的缓存后端不稳 | 升级到 v4，并把 cache 的 key 命名交给它自己管 |
-# | `Failed to save cache entry … our services aren't available` | 同上，GitHub 缓存后端临时故障 | 关闭 `save`，只读不写（`cache-read-only: true`） |
-# | `缺少 RELEASE_* Secrets` | 仓库未配置 Secrets | 改为 `notice` 级别，不再刷 warning |
 #
 # 触发条件：push 到 main / develop，以及所有 PR。
 
@@ -52,36 +39,20 @@ jobs:
     timeout-minutes: 90
 
     steps:
-      # v5：改用 Node 24，消除 `Node.js 20 is deprecated` 警告
+      # 以下 action 均使用 Node 24 运行时版本，避免 Node 20 弃用警告。
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
-      # 项目要求 JDK 25：gradle.properties 指向本地 jdk/25，
-      # AGP 9.5.3 + Gradle 9.9.4 的工具链基线也是 25。
+      # 项目要求 JDK 25：AGP 9.5.3 + Gradle 9.9.4 的工具链基线。
       - name: Set up JDK 25
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
 
-      # setup-gradle v4：用 Gradle 官方推荐的缓存方案。
-      #
-      # ## 不要设 `cache-read-only: true`（踩过的坑，CI Run #21 挂了）
-      #
-      # 之前为了消除「Failed to save cache entry」警告设了 `cache-read-only: true`，
-      # 结果 CI 在 21 秒内就 `FAILURE: ResourceExceptions.getFailed` ——
-      # 只读模式不改写 Gradle 的依赖缓存，但**也不会回源下载缺失的依赖**，
-      # 于是在冷缓存状态下所有依赖解析全部失败。
-      #
-      # 现在用默认配置（可读写）+ `save-if`：
-      # - 只有 `main` 分支的 push 才保存缓存，PR 不写（避免污染主缓存 key）；
-      # - 缓存后端的偶发 400/503 由 GitHub 自己重试，action 会降级为 warning，
-      #   但不会再阻断构建。
+      # setup-gradle v6：缓存开关默认由 action 自己按分支决定（默认分支写、PR 只读）。
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          # 只在默认分支保存缓存；PR / 其它分支只读已有缓存
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+        uses: gradle/actions/setup-gradle@v6
 
       # 兜底检查：签名文件与密钥属性绝不能进仓库。
       - name: Guard against committed signing material
@@ -93,9 +64,7 @@ jobs:
           fi
           echo "OK: 未发现签名文件。"
 
-      # 把 Secrets 里的密钥解码到 runner 临时目录（$RUNNER_TEMP），
-      # 通过环境变量告诉 Gradle 去哪读。缺 Secrets 时用 `notice` 而不是
-      # `warning` —— 这是「该仓库没配 Secrets」的正常状态，不是构建问题。
+      # 把 Secrets 里的密钥解码到 runner 临时目录，通过环境变量告诉 Gradle 去哪读。
       - name: Decode signing material
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -165,10 +134,7 @@ jobs:
         run: ./gradlew assembleRelease --console=plain --stacktrace -PskipApkPublish
 
       # 把产物改成带版本号的可读文件名（与本地发布命名一致）。
-      #
-      # **debug 与 release 分开放**：早期两者都放 `out/` 根下，导致
-      # release 的 glob `out/Omni-*.apk` 把 `Omni-x.y.z(N)-debug.apk` 也匹配进去，
-      # release artifact 里混入两个 APK（体积翻倍）。分目录后从结构上杜绝。
+      # debug 与 release 分目录，避免 release 的 glob 把 debug APK 也匹配进去。
       - name: Rename APK artifacts
         if: always()
         run: |
@@ -187,7 +153,7 @@ jobs:
           echo "--- debug ---"; ls -lh out/debug/
           echo "--- release ---"; ls -lh out/release/
 
-      # 打印签名指纹，方便确认 CI 产物用的是哪个密钥。
+      # 打印签名指纹，确认 CI 产物用的是哪个密钥。
       - name: Verify APK signatures
         if: always()
         run: |
@@ -201,7 +167,7 @@ jobs:
 
       - name: Upload test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: unit-test-reports
           path: |
@@ -212,7 +178,7 @@ jobs:
 
       - name: Upload debug APK
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Omni-debug-apk
           path: out/debug/*.apk
@@ -221,7 +187,7 @@ jobs:
 
       - name: Upload release APK
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Omni-release-apk
           path: out/release/*.apk
