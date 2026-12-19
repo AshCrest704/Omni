@@ -194,8 +194,6 @@ fun GlassToolbarAction(
  * [GlassSelectionToolbar] 里的 `WindowInsets.navigationBars` 实时读取）
  * - 本值。两者相加才与官方 `floatingToolbar` 槽位的效果一致。
  *
- * 历史教训：早期这里写 24dp / 32dp，后来又误改成 0 —— 前者偏高、
- * 后者直接贴底压住手势条。正确做法是「系统 inset + 4dp」，
- * 既不写死也不归零。
+ * 底部距离 = 系统导航栏高度 + 本值（4dp），既不写死也不归零。
  */
 val SelectionToolbarBottomSpacing: Dp = 4.dp

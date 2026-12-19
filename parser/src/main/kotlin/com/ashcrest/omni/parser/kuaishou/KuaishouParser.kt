@@ -115,7 +115,7 @@ class KuaishouParser @Inject constructor(
         val media = runCatching { toMedia(node, photoId) }
             .onFailure { Timber.w(it, "快手媒体映射失败") }
             .getOrNull()
-            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, "该作品没有可下载的内容")
+            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, ParseSupport.noMediaMessage("作品"))
 
         return ParseResult.Success(listOf(media))
     }

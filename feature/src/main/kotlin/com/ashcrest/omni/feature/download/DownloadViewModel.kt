@@ -15,6 +15,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val ACTIVE_STATUSES: Set<DownloadStatus> = setOf(
+    DownloadStatus.QUEUED,
+    DownloadStatus.RUNNING,
+    DownloadStatus.PAUSED,
+)
+
 /**
  * 下载任务中心 ViewModel。
  *
@@ -40,11 +46,7 @@ class DownloadViewModel @Inject constructor(
         val status: DownloadStatus get() = DownloadStatus.fromName(entity.status)
 
         val isActive: Boolean
-            get() = status in setOf(
-                DownloadStatus.QUEUED,
-                DownloadStatus.RUNNING,
-                DownloadStatus.PAUSED,
-            )
+            get() = status in ACTIVE_STATUSES
 
         /** 系统下载器任务：不支持暂停/继续/重试，UI 不显示操作按钮 */
         val isSystemTask: Boolean get() = entity.isSystemTask
@@ -71,9 +73,8 @@ class DownloadViewModel @Inject constructor(
             Filter.DONE -> tasks.filter { !it.isActive }
         }
 
-        val activeCount: Int get() = tasks.count { it.isActive }
-        val totalSpeed: Long
-            get() = tasks.filter { it.status == DownloadStatus.RUNNING }.sumOf { it.speed }
+        val activeCount: Int = tasks.count { it.isActive }
+        val totalSpeed: Long = tasks.filter { it.status == DownloadStatus.RUNNING }.sumOf { it.speed }
     }
 
     enum class Filter(val label: String) {

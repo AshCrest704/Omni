@@ -74,7 +74,7 @@ class WeiboParser @Inject constructor(
         val media = runCatching { toMedia(playInfo, oid) }
             .onFailure { Timber.w(it, "微博媒体映射失败") }
             .getOrNull()
-            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, "该微博没有可下载的视频")
+            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, ParseSupport.noMediaMessage("微博"))
 
         return ParseResult.Success(listOf(media))
     }

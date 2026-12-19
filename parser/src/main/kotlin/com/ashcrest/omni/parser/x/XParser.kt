@@ -72,7 +72,7 @@ class XParser @Inject constructor(
         val media = runCatching { toMedia(result, tweetId) }
             .onFailure { Timber.w(it, "X 媒体映射失败") }
             .getOrNull()
-            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, "该推文没有可下载的媒体")
+            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, ParseSupport.noMediaMessage("推文"))
 
         return ParseResult.Success(listOf(media))
     }
@@ -121,7 +121,7 @@ class XParser @Inject constructor(
             val variants = videoDetail.at("video_info").obj()
                 ?.at("variants").arr()
                 .mapNotNull { node -> node.obj()?.let(::videoVariant) }
-                ?.let(::sortVariants)
+                .let(::sortVariants)
                 .orEmpty()
 
             val primary = variants.firstOrNull() ?: return null

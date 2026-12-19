@@ -27,6 +27,15 @@ fun localFileExists(context: Context, uri: Uri): Boolean = runCatching {
     }
 }.getOrDefault(false)
 
+/** 拉起系统分享面板；没有可用目标时给出统一提示。 */
+private fun launchShareChooser(context: Context, intent: Intent, chooserTitle: String) {
+    runCatching {
+        context.startActivity(Intent.createChooser(intent, chooserTitle))
+    }.onFailure {
+        Toast.makeText(context, "没有可用的分享应用", Toast.LENGTH_SHORT).show()
+    }
+}
+
 /**
  * 调起系统分享面板。
  *
@@ -52,11 +61,7 @@ fun shareFiles(
         }
     }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    runCatching {
-        context.startActivity(Intent.createChooser(intent, chooserTitle))
-    }.onFailure {
-        Toast.makeText(context, "没有可用的分享应用", Toast.LENGTH_SHORT).show()
-    }
+    launchShareChooser(context, intent, chooserTitle)
 }
 
 /** 以纯文本分享（例如分享尚未落盘的下载链接）。 */
@@ -69,9 +74,5 @@ fun shareText(
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)
     }
-    runCatching {
-        context.startActivity(Intent.createChooser(intent, chooserTitle))
-    }.onFailure {
-        Toast.makeText(context, "没有可用的分享应用", Toast.LENGTH_SHORT).show()
-    }
+    launchShareChooser(context, intent, chooserTitle)
 }

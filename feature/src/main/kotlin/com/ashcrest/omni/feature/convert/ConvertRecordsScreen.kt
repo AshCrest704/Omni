@@ -25,11 +25,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +54,11 @@ import com.ashcrest.omni.core.converter.TargetFormat
 import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.BackInterceptorHost
+import com.ashcrest.omni.core.ui.component.showRenameResult
+import com.ashcrest.omni.core.ui.component.showDeleteResult
+import com.ashcrest.omni.core.ui.component.rememberSelectionUiState
+import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
+import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
 import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
 import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
 import com.ashcrest.omni.core.ui.component.GlassToolbarAction
@@ -91,15 +93,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
-import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Edit
-import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Start
 import top.yukonga.miuix.kmp.icon.symbol.Video
@@ -157,19 +155,10 @@ private fun ConvertRecordsContent(
     val listState = rememberLazyListState()
     val isContentScrolled = rememberIsContentScrolled(scrollBehavior, listState)
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
-
-    // ---- 多选（长按进入，与下载页同一套交互）----
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var selectionMode by remember { mutableStateOf(false) }
-    val selectedKeys = remember { mutableStateMapOf<String, Boolean>() }
-    var deleteDialogOpen by remember { mutableStateOf(false) }
-    var deleteWithLocalFiles by remember { mutableStateOf(false) }
-    // 重命名弹窗：目标 taskKey + 输入框状态
-    var renameDialogOpen by remember { mutableStateOf(false) }
-    var renameTaskKey by remember { mutableStateOf<String?>(null) }
-    val renameTextState = rememberTextFieldState()
 
+    // ---- 多选 / 弹窗状态（与下载页共用 SelectionUiState）----
     fun outputNameOf(task: ConvertTaskEntity): String {
         if (task.outputName.isNotBlank()) return task.outputName
         val ext = TargetFormat.fromKey(task.targetFormat)?.extension
@@ -177,18 +166,20 @@ private fun ConvertRecordsContent(
         return task.sourceName.substringBeforeLast('.', task.sourceName) + "." + ext
     }
 
-    fun openRenameDialog() {
-        val key = selectedKeys.keys.firstOrNull() ?: return
-        val task = state.tasks.firstOrNull { it.taskKey == key } ?: return
-        renameTaskKey = key
-        renameTextState.setTextAndPlaceCursorAtEnd(outputNameOf(task))
-        renameDialogOpen = true
-    }
-
-    fun exitSelection() {
-        selectionMode = false
-        selectedKeys.clear()
-    }
+    val selection = rememberSelectionUiState(
+        onDelete = { keys, deleteLocalFiles ->
+            viewModel.deleteTasks(keys, deleteLocalFiles) { count ->
+                scope.launch { showDeleteResult(context, count) }
+            }
+        },
+        onRename = { key, newName ->
+            viewModel.rename(key, newName) { ok ->
+                scope.launch { showRenameResult(context, ok) }
+            }
+        },
+    )
+    val selectionMode = selection.selectionMode
+    val selectedKeys = selection.selectedKeys
 
     val (animatedTitle, animatedTitleAlpha) =
         rememberSelectionTopBarTitle("转换记录", selectionMode, selectedKeys.size)
@@ -207,34 +198,13 @@ private fun ConvertRecordsContent(
             }
         shareFiles(context, files, chooserTitle = "分享转换结果")
     }
-    // ## 浮层 / 多选态都禁用横滑返回
-    //
-    // 看起来「多选态允许横滑、由 BackInterceptorHost 取消选择」更自然，
-    // 但实测不可行：`NavDisplay` 的 `navSwipeDismiss` 在手势过程中就把
-    // `animatedTop` 推到中途了，等 `onCommit` 调 `onBack` 时才被拦截，
-    // 页面会**卡在半滑出的位置**（既没返回也没回弹）。
-    //
-    // 所以多选态必须从一开始就禁用横滑（`swipeDismiss = None`），
-    // 让返回走系统返回键 —— 那条路径由 `BackInterceptorHost` 拦截，
-    // 在事件派发**之前**就能决定，不会有半个动画。
-    ModalOverlayHost(active = selectionMode || deleteDialogOpen || renameDialogOpen)
 
-    // 返回手势：优先退出多选，而不是直接返回上一级
-    // ## 返回：弹窗 → 多选 → 上一级
-    //
-    // 用 `BackInterceptorHost` 而不是 `NavigationBackHandler`：后者只接
-    // 系统返回键，**接不到边缘横滑**（横滑由 NavDisplay 的 navSwipeDismiss
-    // 直接调 onBack，绕过所有 handler）。登记到外壳后两条路径统一处理。
-    //
-    // 顺序按心理模型：弹窗是最上层临时浮层先关它；再退多选；最后返回上一级。
-    BackInterceptorHost {
-        when {
-            renameDialogOpen -> { renameDialogOpen = false; true }
-            deleteDialogOpen -> { deleteDialogOpen = false; true }
-            selectionMode -> { exitSelection(); true }
-            else -> false
-        }
-    }
+    ModalOverlayHost(
+        active = selectionMode || selection.deleteDialogOpen || selection.renameDialogOpen,
+    )
+
+    BackInterceptorHost { selection.handleBack() }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.surface,
@@ -255,34 +225,13 @@ private fun ConvertRecordsContent(
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = isContentScrolled,
                 navigationIcon = {
-                    // 普通态返回上一级；多选态退出多选（Close1）。
-                    // 动画走 `TopBarStateContent`（进出场 None + 手动 graphicsLayer
-                    // + 阴影 outsets），避免玻璃阴影被裁成方块。
-                    TopBarStateContent(
-                        state = selectionMode,
-                        contentAlignment = Alignment.CenterStart,
+                    GlassTopBarNavIcon(
+                        selectionMode = selectionMode,
+                        onBack = onBack,
+                        onExitSelection = selection::exitSelection,
                         label = "recordTopBarNav",
-                    ) { raw ->
-                        val inSelection = raw == true
-                        GlassIconButton(
-                            onClick = { if (inSelection) exitSelection() else onBack() },
-                        ) {
-                            Icon(
-                                imageVector = remember(inSelection) {
-                                    (if (inSelection) {
-                                        MiuixIcons.Symbol.Close1
-                                    } else {
-                                        MiuixIcons.Symbol.ChevronBackward
-                                    }).toImageVector(defaultSize = 28.dp)
-                                },
-                                contentDescription = if (inSelection) "取消选择" else "返回",
-                                tint = MiuixTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
+                    )
                 },
-                // 右上角：多选态且有可选项时显示「全选」，否则不显示任何按钮
-                // 与下载页一致：当前页没有可见项时不给空按钮。
                 actions = {
                     val hasSelectable = state.tasks.isNotEmpty()
                     val allSelected = hasSelectable &&
@@ -293,29 +242,17 @@ private fun ConvertRecordsContent(
                         contentAlignment = Alignment.CenterEnd,
                         label = "recordTopBarActions",
                     ) { raw ->
-                        val showSelectAll = raw == true
-                        if (showSelectAll) {
-                            GlassIconButton(
-                                onClick = {
+                        if (raw == true) {
+                            GlassTopBarSelectAllAction(
+                                allSelected = allSelected,
+                                onToggleSelectAll = {
                                     if (allSelected) {
                                         selectedKeys.clear()
                                     } else {
                                         state.tasks.forEach { selectedKeys[it.taskKey] = true }
                                     }
                                 },
-                            ) {
-                                Icon(
-                                    imageVector = remember {
-                                        MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
-                                    },
-                                    contentDescription = if (allSelected) "取消全选" else "全选",
-                                    tint = if (allSelected) {
-                                        MiuixTheme.colorScheme.primary
-                                    } else {
-                                        MiuixTheme.colorScheme.onSurface
-                                    },
-                                )
-                            }
+                            )
                         }
                     }
                 },
@@ -383,7 +320,7 @@ private fun ConvertRecordsContent(
                             selectionMode = selectionMode,
                             checked = checked,
                             onLongPress = {
-                                if (!selectionMode) selectionMode = true
+                                if (!selectionMode) selection.selectionMode = true
                                 selectedKeys[key] = true
                             },
                             onToggleChecked = {
@@ -433,7 +370,7 @@ private fun ConvertRecordsContent(
                                 icon = MiuixIcons.Symbol.Edit,
                                 label = "重命名",
                                 enabled = selectedKeys.size == 1,
-                                onClick = { openRenameDialog() },
+                                onClick = { selection.openRenameDialog(state.tasks.firstOrNull { it.taskKey == selectedKeys.keys.firstOrNull() }?.let(::outputNameOf)) },
                             )
                             GlassToolbarAction(
                                 icon = MiuixIcons.Symbol.Share,
@@ -443,11 +380,7 @@ private fun ConvertRecordsContent(
                             GlassToolbarAction(
                                 icon = MiuixIcons.Symbol.Delete,
                                 label = "删除",
-                                onClick = {
-                                    // 每次打开都重置「同时删除本地文件」为未选中
-                                    deleteWithLocalFiles = false
-                                    deleteDialogOpen = true
-                                },
+                                onClick = { selection.requestDelete() },
                             )
                         }
                     }
@@ -455,47 +388,21 @@ private fun ConvertRecordsContent(
 
             // ---- 批量删除确认弹窗----
             DeleteTasksDialog(
-                show = deleteDialogOpen,
+                show = selection.deleteDialogOpen,
                 count = selectedKeys.size,
                 backdrop = if (blurEnabled) backdrop else null,
-                deleteWithLocalFiles = deleteWithLocalFiles,
-                onToggleDeleteLocalFiles = { deleteWithLocalFiles = it },
-                onDismiss = { deleteDialogOpen = false },
-                onConfirm = {
-                    val keys = selectedKeys.keys.toList()
-                    deleteDialogOpen = false
-                    exitSelection()
-                    viewModel.deleteTasks(keys, deleteWithLocalFiles) { count ->
-                        scope.launch {
-                            Toast.makeText(
-                                context,
-                                if (count > 0) "已删除 $count 个任务" else "删除失败",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
-                },
+                deleteWithLocalFiles = selection.deleteWithLocalFiles,
+                onToggleDeleteLocalFiles = { selection.deleteWithLocalFiles = it },
+                onDismiss = { selection.deleteDialogOpen = false },
+                onConfirm = { selection.confirmDelete() },
             )
             // ---- 重命名弹窗 ----
             RenameDialog(
-                show = renameDialogOpen,
+                show = selection.renameDialogOpen,
                 backdrop = if (blurEnabled) backdrop else null,
-                textState = renameTextState,
-                onDismiss = { renameDialogOpen = false },
-                onConfirm = {
-                    val key = renameTaskKey
-                    val newName = renameTextState.text.toString()
-                    renameDialogOpen = false
-                    if (key != null) {
-                        viewModel.rename(key, newName) { ok ->
-                            Toast.makeText(
-                                context,
-                                if (ok) "已重命名" else "重命名失败",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        }
-                    }
-                },
+                textState = selection.renameTextState,
+                onDismiss = { selection.renameDialogOpen = false },
+                onConfirm = { selection.confirmRename() },
             )
         }
     }

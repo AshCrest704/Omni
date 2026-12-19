@@ -88,7 +88,7 @@ class YoutubeParser @Inject constructor(
         val media = runCatching { toMedia(player, videoId) }
             .onFailure { Timber.w(it, "YouTube 媒体映射失败") }
             .getOrNull()
-            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, "该视频没有可直接下载的格式")
+            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, ParseSupport.noMediaMessage("视频"))
 
         return ParseResult.Success(listOf(media))
     }

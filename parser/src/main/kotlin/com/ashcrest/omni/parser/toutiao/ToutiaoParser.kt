@@ -87,28 +87,18 @@ class ToutiaoParser @Inject constructor(
     }
 
     /** 从页面里定位作品节点 */
-    private fun extractItem(html: String, itemId: String): JsonObject? {
-        // 依次尝试多个 SSR 标记
-        for (marker in MARKERS) {
-            val json = ParseSupport.extractJsonAssignment(html, marker) ?: continue
-            val root = runCatching {
-                ParseSupport.lenientJson.parseToJsonElement(ParseSupport.sanitizeJson(json)).obj()
-            }.getOrNull() ?: continue
-
-            // 优先精确匹配 group_id / item_id
-            ParseSupport.findFirst(root) { obj ->
+    private fun extractItem(html: String, itemId: String): JsonObject? =
+        ParseSupport.findFirstWithMedia(
+            html,
+            MARKERS,
+            { obj ->
                 val id = obj.str("group_id", "item_id", "groupId")
                 id == itemId && obj.at("video_list", "videoResource").obj() != null
-            }?.let { return it }
-
-            // 退一步：任何带 video_list 的节点
-            ParseSupport.findFirst(root) { obj ->
+            },
+            { obj ->
                 obj.at("video_list").obj() != null
-            }?.let { return it }
-        }
-        return null
-    }
-
+            },
+        )
     private fun toMedia(node: JsonObject, itemId: String): MediaInfo? {
         val title = node.str("title", "display_title", "abstract")
         val author = node.at("source").str().orEmpty().ifBlank {

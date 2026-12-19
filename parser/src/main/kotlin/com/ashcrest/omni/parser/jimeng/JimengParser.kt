@@ -1,19 +1,20 @@
 package com.ashcrest.omni.parser.jimeng
 
-import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.parser.core.BaseParser
 import com.ashcrest.omni.parser.core.MediaInfo
 import com.ashcrest.omni.parser.core.ParseResult
+import com.ashcrest.omni.parser.common.AiMediaConfig
+import com.ashcrest.omni.parser.common.AiVideoFields
+import com.ashcrest.omni.parser.common.mapAiMedia
 import com.ashcrest.omni.parser.core.ParseSupport
 import com.ashcrest.omni.parser.core.ParseSupport.arr
 import com.ashcrest.omni.parser.core.ParseSupport.at
 import com.ashcrest.omni.parser.core.ParseSupport.int
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
-import com.ashcrest.omni.parser.core.TrackVariant
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.json.JsonObject
@@ -67,7 +68,7 @@ class JimengParser @Inject constructor(
         val media = runCatching { toMedia(node, itemId) }
             .onFailure { Timber.w(it, "即梦媒体映射失败") }
             .getOrNull()
-            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, "该作品没有可下载的内容")
+            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, ParseSupport.noMediaMessage("作品"))
 
         return ParseResult.Success(listOf(media))
     }
@@ -87,94 +88,58 @@ class JimengParser @Inject constructor(
                 }
             }
 
-        for (marker in MARKERS) {
-            val json = ParseSupport.extractJsonAssignment(html, marker) ?: continue
-            val root = runCatching {
-                ParseSupport.lenientJson.parseToJsonElement(ParseSupport.sanitizeJson(json)).obj()
-            }.getOrNull() ?: continue
-
-            ParseSupport.findFirst(root) { obj ->
+        return ParseSupport.findFirstWithMedia(
+            html,
+            MARKERS,
+            { obj ->
                 obj.at("video").obj() != null ||
                     obj.at("videoUrl").str().orEmpty().isNotBlank() ||
                     obj.at("imageList").arr().isNotEmpty()
-            }?.let { return it }
-        }
-        return null
+            },
+        )
     }
-
-    private fun toMedia(node: JsonObject, itemId: String): MediaInfo? {
-        val title = node.str("title", "name", "prompt", "desc")
-        val cover = node.str("coverUrl", "cover", "cover_url")
-
-        // 视频
-        val videoNode = node.at("video").obj()
-        val directVideo = node.str("videoUrl", "video_url").ifBlank {
-            videoNode?.str("url", "playUrl", "mainUrl").orEmpty()
-        }
-
-        if (directVideo.isNotBlank()) {
-            val width = videoNode?.int("width") ?: node.int("width")
-            val height = videoNode?.int("height") ?: node.int("height")
-            val durationMs = (videoNode?.int("duration") ?: node.int("duration")).toLong() * 1000
-
-            val variant = TrackVariant(
-                id = "jm:main",
-                label = labelOf(width, height),
-                detail = "",
-                url = https(directVideo),
-                hasAudio = true,
-                width = width,
-                height = height,
-            )
-
-            return MediaInfo(
-                platform = platform,
-                type = MediaType.VIDEO,
-                workId = itemId,
-                title = title.ifBlank { "即梦作品 $itemId" },
-                cover = https(cover),
-                url = variant.url,
-                durationMs = durationMs,
-                quality = variant.label,
-                variants = listOf(variant),
-                referer = referer,
-                userAgent = userAgent,
-                note = "AI 生成内容",
-            )
-        }
-
-        // 图集
-        val images = node.at("imageList", "images").arr()
-            .mapNotNull { item ->
-                val url = item.obj()?.str("url", "imageUrl", "src").orEmpty()
-                    .ifBlank { item.str().orEmpty() }
-                url.takeIf { it.isNotBlank() }
-            }
-            .map { https(it) }
-
-        if (images.isEmpty()) return null
-
-        return MediaInfo(
+    private fun toMedia(node: JsonObject, itemId: String): MediaInfo? = mapAiMedia(
+        node = node,
+        itemId = itemId,
+        config = AiMediaConfig(
             platform = platform,
-            type = MediaType.IMAGE,
-            workId = itemId,
-            title = title.ifBlank { "即梦作品 $itemId" },
-            cover = cover.ifBlank { images.first() },
-            images = images,
-            quality = "${images.size} 张图片",
             referer = referer,
             userAgent = userAgent,
+            idPrefix = "jm",
+            videoTitlePrefix = "即梦作品",
+            imageTitlePrefix = "即梦作品",
             note = "AI 生成内容",
-        )
-    }
-
+            https = ::https,
+            titleOf = { n -> n.str("title", "name", "prompt", "desc") },
+            coverOf = { n -> n.str("coverUrl", "cover", "cover_url") },
+            videoFields = { n ->
+                val videoNode = n.at("video").obj()
+                val direct = n.str("videoUrl", "video_url").ifBlank {
+                    videoNode?.str("url", "playUrl", "mainUrl").orEmpty()
+                }
+                if (direct.isBlank()) {
+                    null
+                } else {
+                    AiVideoFields(
+                        directUrl = direct,
+                        cover = n.str("coverUrl", "cover", "cover_url"),
+                        width = videoNode?.int("width") ?: n.int("width"),
+                        height = videoNode?.int("height") ?: n.int("height"),
+                        durationMs = (videoNode?.int("duration") ?: n.int("duration")).toLong() * 1000,
+                    )
+                }
+            },
+            imageUrls = { n ->
+                n.at("imageList", "images").arr().mapNotNull { item ->
+                    val url = item.obj()?.str("url", "imageUrl", "src").orEmpty()
+                        .ifBlank { item.str().orEmpty() }
+                    url.takeIf { it.isNotBlank() }
+                }
+            },
+        ),
+    )
     private companion object {
-        val MARKERS = listOf(
-            "window._ROUTER_DATA",
-            "window.__INITIAL_STATE__",
-            "window._SSR_DATA",
-            "RENDER_DATA",
-        )
+        val MARKERS = ParseSupport.ROUTER_MARKERS
 
         val ID_PATTERNS = listOf(
             Regex("""/(?:ai-tool|work|share|detail)/([a-zA-Z0-9_-]{8,})"""),

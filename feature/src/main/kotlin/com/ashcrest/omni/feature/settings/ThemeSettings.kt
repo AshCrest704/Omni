@@ -321,26 +321,7 @@ fun ThemeSettingsScreen(
                         onCheckedChange = viewModel::setUseMonet,
                     )
 
-                    // Monet 扩展项：开关打开后从下方展开。
-                    //
-                    // ## 为什么改用普通 `AnimatedVisibility` + 零参数
-                    //
-                    // 之前用 `CapturedAnimatedVisibility` 并手调 `folmeSpring` 物理参数，
-                    // 但两个问题叠加导致「跟之前毫无区别」：
-                    // 1. `CapturedAnimatedVisibility` 是 Compose 内部 API，它的捕获语义
-                    //    会让内容在动画期间被预渲染，观感上像是「瞬间出现」；
-                    // 2. 手调的 spring 参数与 `AnimatedVisibility` 的默认宽高动画
-                    //    在时长上互相牵制，最终观感又回到默认那套。
-                    //
-                    // 最简形式：
-                    // ```kotlin
-                    // AnimatedVisibility(
-                    //     visible = ...,
-                    //     enter = fadeIn() + expandVertically(),
-                    //     exit = fadeOut() + shrinkVertically(),
-                    // )
-                    // ```
-                    // 零参数 = 全部走 Compose 内置规格，高度展开与淡入自然同步。
+                    // Monet 扩展项：开关打开后从下方展开（走 Compose 内置动画规格）。
                     AnimatedVisibility(
                         visible = settings.useMonet,
                         enter = fadeIn() + expandVertically(),

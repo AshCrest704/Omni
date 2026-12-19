@@ -72,34 +72,27 @@ class ZuiyouParser @Inject constructor(
         val media = runCatching { toMedia(node, itemId) }
             .onFailure { Timber.w(it, "最右媒体映射失败") }
             .getOrNull()
-            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, "该作品没有可下载的内容")
+            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, ParseSupport.noMediaMessage("作品"))
 
         return ParseResult.Success(listOf(media))
     }
 
-    private fun extractItem(html: String, itemId: String): JsonObject? {
-        for (marker in MARKERS) {
-            val json = ParseSupport.extractJsonAssignment(html, marker) ?: continue
-            val root = runCatching {
-                ParseSupport.lenientJson.parseToJsonElement(ParseSupport.sanitizeJson(json)).obj()
-            }.getOrNull() ?: continue
-
-            ParseSupport.findFirst(root) { obj ->
+    private fun extractItem(html: String, itemId: String): JsonObject? =
+        ParseSupport.findFirstWithMedia(
+            html,
+            MARKERS,
+            { obj ->
                 obj.str("id", "post_id", "pid") == itemId &&
                     (obj.at("video").obj() != null ||
                         obj.at("imgs").arr().isNotEmpty() ||
                         obj.at("videos").obj() != null)
-            }?.let { return it }
-
-            ParseSupport.findFirst(root) { obj ->
+            },
+            { obj ->
                 obj.at("video").obj() != null ||
                     obj.at("imgs").arr().isNotEmpty() ||
                     obj.at("videos").obj() != null
-            }?.let { return it }
-        }
-        return null
-    }
-
+            },
+        )
     private fun toMedia(node: JsonObject, itemId: String): MediaInfo? {
         val content = node.str("content", "text", "title")
         val author = node.at("member").obj()?.str("name", "nickname").orEmpty()

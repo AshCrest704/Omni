@@ -263,6 +263,63 @@ object ParseSupport {
     fun JsonElement?.obj(): JsonObject? = runCatching { this?.jsonObject }.getOrNull()
 
     /**
+     * 多个平台 SSR 页面共用的 JSON 标记集合（按尝试顺序）。
+     *
+     * 平台可在需要时自行传入不同的顺序（如 Toutiao 把 RENDER_DATA 排在前面）。
+     */
+    val DEFAULT_MARKERS: List<String> = listOf(
+        "window.__INITIAL_STATE__",
+        "window._ROUTER_DATA",
+        "RENDER_DATA",
+    )
+
+    /** 豆包 / 即梦共用的 SSR 标记顺序（含 `_SSR_DATA`）。 */
+    val ROUTER_MARKERS: List<String> = listOf(
+        "window._ROUTER_DATA",
+        "window.__INITIAL_STATE__",
+        "window._SSR_DATA",
+        "RENDER_DATA",
+    )
+
+    /** 皮皮虾 / 皮皮搞笑共用的 SSR 标记顺序（含 `_SSR_HYDRATED_DATA`）。 */
+    val SSR_HYDRATED_MARKERS: List<String> = listOf(
+        "window._SSR_HYDRATED_DATA",
+        "window.__INITIAL_STATE__",
+        "window._ROUTER_DATA",
+        "RENDER_DATA",
+    )
+
+    /** 抖音 / 快手等通用短链 `/s/xxxxxx` 正则。 */
+    val SHORT_SLUG_REGEX: Regex = Regex("""/s/([a-zA-Z0-9]{6,})""")
+
+    /** 无媒体可下载的统一错误文案（按平台名词参数化）。 */
+    fun noMediaMessage(noun: String): String = "该${noun}没有可下载的内容"
+
+    /**
+     * 在多个 SSR JSON 标记中依次查找第一个满足条件的对象节点。
+     *
+     * 对每个标记解析出的 root，按 [predicates] 顺序依次尝试（先精确匹配、再回退）。
+     * 抽壳逻辑：`extractJsonAssignment` → `sanitizeJson` → `lenientJson.parseToJsonElement`
+     * → `findFirst`。各平台的 predicate 由调用方传入，不做大一统合并。
+     */
+    fun findFirstWithMedia(
+        html: String,
+        markers: List<String>,
+        vararg predicates: (JsonObject) -> Boolean,
+    ): JsonObject? {
+        for (marker in markers) {
+            val json = extractJsonAssignment(html, marker) ?: continue
+            val root = runCatching {
+                lenientJson.parseToJsonElement(sanitizeJson(json)).obj()
+            }.getOrNull() ?: continue
+            for (predicate in predicates) {
+                findFirst(root, predicate)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /**
      * 在任意深度的 JSON 树里找第一个满足条件的节点。
      *
      * 平台接口经常把同一份数据放在 `data` / `aweme_detail` / `item_list[0]`

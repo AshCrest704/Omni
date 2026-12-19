@@ -86,7 +86,7 @@ class InstagramParser @Inject constructor(
         val media = runCatching { toMedia(node, shortcode) }
             .onFailure { Timber.w(it, "Instagram 媒体映射失败") }
             .getOrNull()
-            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, "该帖子没有可下载的媒体")
+            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, ParseSupport.noMediaMessage("帖子"))
 
         return ParseResult.Success(listOf(media))
     }

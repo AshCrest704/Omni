@@ -28,13 +28,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +54,11 @@ import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
 import com.ashcrest.omni.core.ui.component.BackInterceptorHost
+import com.ashcrest.omni.core.ui.component.showRenameResult
+import com.ashcrest.omni.core.ui.component.showDeleteResult
+import com.ashcrest.omni.core.ui.component.rememberSelectionUiState
+import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
+import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
 import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
 import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
 import com.ashcrest.omni.core.ui.component.GlassToolbarAction
@@ -109,12 +111,9 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.More
-import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -231,70 +230,32 @@ private fun DownloadScreenContent(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // ---- 多选（长按进入）----
-    //
-    // 用 `mutableStateMapOf` 而不是 `Set`：勾选变化要能触发重组，
-    // 而 `Set` 的引用比较在 in-place 修改时不会失效。
-    var selectionMode by remember { mutableStateOf(false) }
-    val selectedKeys = remember { mutableStateMapOf<String, Boolean>() }
+    // ---- 多选 / 弹窗状态（与转换记录页共用 SelectionUiState）----
+    val selection = rememberSelectionUiState(
+        onDelete = { keys, deleteLocalFiles ->
+            viewModel.deleteTasks(keys, deleteLocalFiles) { count ->
+                scope.launch { showDeleteResult(context, count) }
+            }
+        },
+        onRename = { key, newName ->
+            viewModel.rename(key, newName) { ok ->
+                scope.launch { showRenameResult(context, ok) }
+            }
+        },
+    )
+    val selectionMode = selection.selectionMode
+    val selectedKeys = selection.selectedKeys
 
-    // ---- 删除确认弹窗 ----
-    //
-    // 声明在 `NavigationBackHandler` **之前**：那个 handler 要读
-    // `deleteDialogOpen` 决定是否拦截返回事件，顺序不能反。
-    var deleteDialogOpen by remember { mutableStateOf(false) }
-    var deleteWithLocalFiles by remember { mutableStateOf(false) }
-
-    // ---- 重命名弹窗 ----
-    var renameDialogOpen by remember { mutableStateOf(false) }
-    var renameTaskKey by remember { mutableStateOf<String?>(null) }
-    val renameTextState = rememberTextFieldState()
-
-    fun openRenameDialog() {
-        val key = selectedKeys.keys.firstOrNull() ?: return
-        val task = state.tasks.firstOrNull { it.entity.taskKey == key } ?: return
-        renameTaskKey = key
-        renameTextState.setTextAndPlaceCursorAtEnd(task.entity.fileName)
-        renameDialogOpen = true
-    }
-
-    // 把「浮层是否打开」上报给外壳，让 `NavDisplay` 在浮层期间禁掉横滑返回。
-    //
-    // ## 多选态也必须禁用横滑
-    //
-    // 看起来「多选态允许横滑、由 BackInterceptorHost 取消选择」更自然，
-    // 但实测不可行：`NavDisplay` 的 `navSwipeDismiss` 在手势过程中就把
-    // `animatedTop` 推到中途了，等 `onCommit` 调 `onBack` 时才被拦截，
-    // 页面会**卡在半滑出的位置**（既没返回也没回弹）。
-    //
-    // 所以多选态从一开始就禁用横滑，返回走系统返回键 ——
-    // 那条路径由 `BackInterceptorHost` 在事件派发前拦截。
-    ModalOverlayHost(active = moreMenuOpen || deleteDialogOpen || renameDialogOpen || selectionMode)
-
-    // 退出多选：清空选中并收起工具栏
-    fun exitSelection() {
-        selectionMode = false
-        selectedKeys.clear()
-    }
+    ModalOverlayHost(
+        active = moreMenuOpen || selection.deleteDialogOpen || selection.renameDialogOpen || selection.selectionMode,
+    )
 
     val (animatedTitle, animatedTitleAlpha) =
         rememberSelectionTopBarTitle("下载", selectionMode, selectedKeys.size)
 
-    // ## 返回：弹窗 → 多选 → 上一级
-    //
-    // 用 `BackInterceptorHost` 而不是 `NavigationBackHandler`：后者只接
-    // 系统返回键，**接不到边缘横滑**（横滑由 NavDisplay 的 navSwipeDismiss
-    // 直接调 onBack，绕过所有 handler）。登记到外壳后两条路径统一处理。
-    //
-    // 顺序按心理模型：弹窗是最上层临时浮层先关它；再退多选；最后返回上一级。
-    BackInterceptorHost {
-        when {
-            renameDialogOpen -> { renameDialogOpen = false; true }
-            deleteDialogOpen -> { deleteDialogOpen = false; true }
-            selectionMode -> { exitSelection(); true }
-            else -> false
-        }
-    }
+    // 返回：弹窗 → 多选 → 上一级（外壳统一处理系统返回键与边缘横滑）
+    BackInterceptorHost { selection.handleBack() }
+
     // 用一个本地记住的「已应用下标」做去重，避免 StateFlow 的重复发射把动画重启。
     val selectedIndex = filters.indexOf(state.filter).coerceAtLeast(0)
     val appliedFilter = remember(filterPagerState) { mutableIntStateOf(filterTabState.selectedPage) }
@@ -313,7 +274,6 @@ private fun DownloadScreenContent(
                 if (filter != state.filter) viewModel.setFilter(filter)
             }
     }
-
     // 小窗 / 分屏**不再关闭**渐进式模糊：上一轮的多窗口门控是误判，
     // 只剩「窗口高度 < 200dp 的极端小窗」一档兜底降级（见 rememberAllowProgressiveBlur）。
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
@@ -346,35 +306,12 @@ private fun DownloadScreenContent(
                 // 判定来自 rememberIsContentScrolled。
                 isContentScrolled = isContentScrolled,
                 navigationIcon = {
-                    // 普通态：返回上一级；多选态：退出多选（icon 换 Close1）。
-                    //
-                    // 动画交给 `TopBarStateContent`：它把进出场设为 None，
-                    // 只用手动 `graphicsLayer` 驱动 alpha/scale，并按阴影半径
-                    // 外扩绘制层（`outsets`）—— 这样玻璃按钮的圆形阴影
-                    // 不会在缩放过程中被裁成方块（此前把整个 GlassIconButton
-                    // 塞进 AnimatedContent 就会这样）。
-                    TopBarStateContent(
-                        state = selectionMode,
-                        contentAlignment = Alignment.CenterStart,
+                    GlassTopBarNavIcon(
+                        selectionMode = selectionMode,
+                        onBack = onBack,
+                        onExitSelection = selection::exitSelection,
                         label = "downloadTopBarNav",
-                ) { raw ->
-                    val inSelection = raw == true
-                        GlassIconButton(
-                            onClick = { if (inSelection) exitSelection() else onBack() },
-                        ) {
-                            Icon(
-                                imageVector = remember(inSelection) {
-                                    (if (inSelection) {
-                                        MiuixIcons.Symbol.Close1
-                                    } else {
-                                        MiuixIcons.Symbol.ChevronBackward
-                                    }).toImageVector(defaultSize = 28.dp)
-                                },
-                                contentDescription = if (inSelection) "取消选择" else "返回",
-                                tint = MiuixTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
+                    )
                 },
                 actions = {
                     // ## 三种状态
@@ -417,28 +354,16 @@ private fun DownloadScreenContent(
                     ) { stateKey ->
                         when (stateKey) {
                             1 -> {
-                                GlassIconButton(
-                                    onClick = {
+                                GlassTopBarSelectAllAction(
+                                    allSelected = allSelected,
+                                    onToggleSelectAll = {
                                         if (allSelected) {
                                             selectedKeys.clear()
                                         } else {
                                             visibleKeys.forEach { selectedKeys[it] = true }
                                         }
                                     },
-                                ) {
-                                    Icon(
-                                        imageVector = remember {
-                                            MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp)
-                                        },
-                                        contentDescription = if (allSelected) "取消全选" else "全选",
-                                        // 全选后转主色（蓝），未全选时保持常态色
-                                        tint = if (allSelected) {
-                                            MiuixTheme.colorScheme.primary
-                                        } else {
-                                            MiuixTheme.colorScheme.onSurface
-                                        },
-                                    )
-                                }
+                                )
                             }
 
                             0 -> {
@@ -503,7 +428,7 @@ private fun DownloadScreenContent(
                 // 会直接把 pager 切到别的 Tab，菜单还悬在原地、锚点错位，
                 // 观感就是「菜单开着还能切页」。弹窗同理 —— 模态期间
                 // 底层 pager 不该响应任何手势。
-                userScrollEnabled = !moreMenuOpen && !deleteDialogOpen,
+                userScrollEnabled = !moreMenuOpen && !selection.deleteDialogOpen,
                 // 关闭 pager 自身的横向 overscroll 位移，子列表的纵向 overscroll 不受影响
                 overscrollEffect = null,
                 // 与底栏一样：用户横滑时立即解锁指示器，让 Tab 跟手
@@ -582,7 +507,7 @@ private fun DownloadScreenContent(
                                 onRetry = { viewModel.retry(key) },
                                 // 长按进入多选并勾选当前项
                                 onLongPress = {
-                                    if (!selectionMode) selectionMode = true
+                                    if (!selectionMode) selection.selectionMode = true
                                     selectedKeys[key] = true
                                 },
                                 // 多选状态下点击卡片切换勾选；否则不响应
@@ -707,7 +632,7 @@ private fun DownloadScreenContent(
                                     icon = MiuixIcons.Symbol.Edit,
                                     label = "重命名",
                                     enabled = selectedKeys.size == 1,
-                                    onClick = { openRenameDialog() },
+                                    onClick = { selection.openRenameDialog(state.tasks.firstOrNull { it.entity.taskKey == selectedKeys.keys.firstOrNull() }?.entity?.fileName) },
                                 )
                                 // 分享：调系统分享面板。只在选中一项时可用 ——
                                 // 多文件分享需要 ACTION_SEND_MULTIPLE 与一堆 MIME 处理，
@@ -731,8 +656,7 @@ private fun DownloadScreenContent(
                                     onClick = {
                                         // 每次打开都把「同时删除本地文件」重置为未选中 ——
                                         // 这是破坏性选项，不该记住上次的选择。
-                                        deleteWithLocalFiles = false
-                                        deleteDialogOpen = true
+                                        selection.requestDelete()
                                     },
                                 )
                             }
@@ -755,51 +679,22 @@ private fun DownloadScreenContent(
         //   没有 popup 宿主也能画，放在 `TopLayer` 里才能盖住 TabRow；
         // - `GlassDialog` 走 `MiuixPopupHost`，必须留在 `Scaffold` 的内容作用域内。
                 DeleteTasksDialog(
-                    show = deleteDialogOpen,
+                    show = selection.deleteDialogOpen,
                     count = selectedKeys.size,
                     backdrop = if (blurEnabled) backdrop else null,
-                    deleteWithLocalFiles = deleteWithLocalFiles,
-                    onToggleDeleteLocalFiles = { deleteWithLocalFiles = it },
-                    onDismiss = { deleteDialogOpen = false },
-                    onConfirm = {
-                        val keys = selectedKeys.keys.toList()
-                        deleteDialogOpen = false
-                        exitSelection()
-                        viewModel.deleteTasks(keys, deleteWithLocalFiles) { count ->
-                            scope.launch {
-                                Toast.makeText(
-                                    context,
-                                    if (count > 0) "已删除 $count 个任务" else "删除失败",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        }
-                    },
+                    deleteWithLocalFiles = selection.deleteWithLocalFiles,
+                    onToggleDeleteLocalFiles = { selection.deleteWithLocalFiles = it },
+                    onDismiss = { selection.deleteDialogOpen = false },
+                    onConfirm = { selection.confirmDelete() },
                 )
                 // ---- 重命名弹窗 ----
                 RenameDialog(
-                    show = renameDialogOpen,
+                    show = selection.renameDialogOpen,
                     backdrop = if (blurEnabled) backdrop else null,
-                    textState = renameTextState,
-                    onDismiss = { renameDialogOpen = false },
-                    onConfirm = {
-                        val key = renameTaskKey
-                        val newName = renameTextState.text.toString()
-                        renameDialogOpen = false
-                        if (key != null) {
-                            viewModel.rename(key, newName) { ok ->
-                                scope.launch {
-                                    Toast.makeText(
-                                        context,
-                                        if (ok) "已重命名" else "重命名失败",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            }
-                        }
-                    },
-                )
-    }
+                    textState = selection.renameTextState,
+                    onDismiss = { selection.renameDialogOpen = false },
+                    onConfirm = { selection.confirmRename() },
+                )    }
 }
 
 /** 汇总行 */
@@ -998,30 +893,9 @@ private fun TaskCard(
             //
             // 多选态下操作按钮**让位**给勾选框：此时用户的目标是「选哪些任务」，
             // 逐个操作暂停/继续反而会造成误触。
-// ## 为什么用「常驻容器 + AnimatedContent」而不是条件渲染
-            //
-            // 早期写成 `endActions = if (selectionMode) { … } else if (…) { … }` ——
-            // 整个 lambda 在**组合期**就被替换掉了，`AnimatedVisibility` 连同它的
-            // 动画状态一起被销毁，进场没有起点、出场没有机会播 —— 观感就是
-            // 「勾选框生硬地直接出现/消失」。
-            //
-            // 现在 `endActions` 恒定存在，内部用 `AnimatedContent` 在
-            // 「勾选框」和「操作按钮」两个状态间做**交叉淡入淡出 + 宽度过渡**：
-            // 勾选框从右往左展开占位，操作按钮同步收窄，左侧内容因此**平滑左移**
-            // 让出空间，而不是瞬间跳位。
+            // endActions 恒定存在，内部用 AnimatedContent 在勾选框与操作按钮之间
+            // 做交叉淡入淡出 + 宽度过渡（SizeTransform(clip = false) 不裁剪内容）。
             endActions = {
-                // ## 用「交叉淡入淡出 + SizeTransform(clip = false)」而非 expand/shrink
-                //
-                // 之前用 `expandHorizontally` / `shrinkHorizontally` 做宽度过渡，
-                // 它们会**在水平方向裁剪自己的内容** —— 勾选框在展开过程中被切掉一半，
-                // 再加上 `AnimatedContent` 默认 `contentAlignment = TopStart`，
-                // 右侧对齐的勾选框会在动画中露出半截。
-                //
-                // 现在改为：
-                // - 内容交叉淡入淡出（Miuix 的 fadeIn / fadeOut 规格）
-                // - 尺寸变化走 `SizeTransform(clip = false)`，**不裁剪内容**，
-                //   宽度变化仍然平滑，左侧内容因此自然左移让位
-                // - `contentAlignment = CenterEnd`：右侧对齐，宽度变化时锚点固定
                 AnimatedContent(
                     targetState = if (selectionMode) TaskAction.CHECKBOX else TaskAction.PRIMARY,
                     transitionSpec = {
@@ -1048,36 +922,12 @@ private fun TaskCard(
 
                         TaskAction.PRIMARY -> {
                             if (primaryAction != null) {
-                                // ## 尺寸取 Miuix `ButtonDefaults` 的精确值
-                                //
-                                // | 项 | 值 | 来源 |
-                                // |---|---|---|
-                                // | `minWidth` | **58.dp** | `ButtonDefaults.MinWidth` |
-                                // | `minHeight` | **40.dp** | `ButtonDefaults.MinHeight` |
-                                // | `cornerRadius` | **16.dp** | `ButtonDefaults.CornerRadius` |
-                                //
-                                // 之前手写的是 72 / 36 / 18 —— 宽度比官方宽 14dp，
-                                // 在「暂停 / 继续 / 重试」这类两字文案下会撑成一个
-                                // 明显偏胖的方块。
-                                //
-                                // 高度从 36 → 40：官方值，也让两字文字在胶囊里有
-                                // 正确的上下呼吸感（36dp 时文字贴边）。
                                 TextButton(
                                     text = primaryAction.first,
                                     onClick = primaryAction.second,
                                     minWidth = ButtonDefaults.MinWidth,
                                     minHeight = ButtonDefaults.MinHeight,
                                     cornerRadius = ButtonDefaults.CornerRadius,
-                                    // ## 统一用次要色（浅底 + 同色系文字）
-                                    //
-                                    // 早先「继续 / 重试」用 `textButtonColorsPrimary()`（主色实心蓝），
-                                    // 「暂停」用 `textButtonColors()`，统一成后者 ——
-                                    // 卡片右侧这颗胶囊是**行内次级操作**，实心主色过于抢眼，
-                                    // 一排卡片下来整列都是蓝块。
-                                    //
-                                    // `textButtonColors()` 的配色来自
-                                    // `secondaryVariant` / `onSecondaryVariant`，
-                                    // 属于「浅底 + 同色系深字」的柔和风格。
                                     colors = ButtonDefaults.textButtonColors(),
                                 )
                             }

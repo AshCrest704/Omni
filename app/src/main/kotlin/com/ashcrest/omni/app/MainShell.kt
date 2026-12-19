@@ -241,14 +241,7 @@ private fun MainShellContent(
     // screenWidthDp 是系统窗口宽度，缩放、旋转、分屏下都是稳定值。
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= WideScreenMinWidthDp
 
-    // 是否启用侧边栏。
-    //
-    // **只有 HyperOS 风格在宽屏时用侧边栏**；iOS 风格一律用悬浮底栏（含横屏）。
-    //
-    // 原因：iOS 视觉体系里没有侧边栏这种导航形态 —— 它的核心是底部那颗悬浮胶囊。
-    // 之前在宽屏给 iOS 风格也做了侧边栏，但无论如何调参都拿不到与竖屏底栏一致的
-    // 液态玻璃观感（`GlassStyle` 管线在本机不产出折射，自绘又过重），
-    // 最终决定：iOS 风格就用它自己的形态，横屏同样是底部胶囊，只是收得更窄。
+    // 只有 HyperOS 风格在宽屏时用侧边栏；iOS 风格一律用悬浮底栏（含横屏）。
     val useNavigationRail = isWideScreen && bottomBarStyle != BottomBarStyle.IOS
 
     // 侧边栏状态；不用侧边栏时不创建（null），避免白持有一份 morph 动画状态。
@@ -267,22 +260,7 @@ private fun MainShellContent(
 
     // 手势滑动后同步选中项已由 `rememberTabPagerState` 内部订阅，无需在这里重复 LaunchedEffect。
     //
-    // 底栏图标：28.dp + **Regular（wght = 330）**。
-    //
-    // ## 字重为什么是 Regular 而不是 Demibold（别再改回去）
-    //
-    // 上一轮（glass-polish）曾为了「更粗更像实色块」把这里从 Regular 改成
-    // `SymbolWeights.Demibold`（500）。用户看到实机效果后明确要求 **wght = 330**，
-    // 所以现在改回 `SymbolWeights.Regular`。
-    // rc06 的 `SymbolWeights` 实测常量：Min=150 / Light=250 / Normal=305 /
-    // **Regular=330** / Medium=430 / Demibold=500 / Max=700 —— Regular 精确等于 330，
-    // 不需要传任意浮点值，也不要再改回 Demibold。
-    //
-    // 尺寸仍保持 28.dp：Miuix 默认 24dp、`GlassNavigationBarDefaults.IconSize` 25dp，
-    // 28dp 在胶囊里视觉更饱满。
-    //
-    // 图标必须用 `remember` 缓存：`toImageVector` 会展开轮廓路径，每次重组都算一遍很贵，
-    // 且 `GlassNavigationItem` 是 @Stable data class，稳定实例能避免底栏无谓重组。
+    // 底栏图标：28.dp + SymbolWeights.Regular（wght = 330），并用 remember 缓存 ImageVector。
     val navItems = remember {
         listOf(
             // 首页 → 媒体：图标换成 ShortVideo（视频内容聚合的语义）
@@ -458,18 +436,7 @@ private fun MainShellContent(
                             // 然后靠内部 `windowInsetsPadding(displayCutout ∪ navigationBars,
                             // only(Horizontal))` 让出两侧缺口。
                             //
-                            // 之前这里用了 `widthIn(max = 440.dp)` 限宽 —— 这是个错误：
-                            // 容器一旦变窄且居中，内部那个 `windowInsetsPadding` 的
-                            // 起始边让位就**基于窄容器的左缘**计算，而窄容器本身已经
-                            // 离开屏幕左缘（居中留白），两段留白叠加后
-                            // 挖孔区域仍被底栏的玻璃采样区覆盖 —— 这就是
-                            // 「iOS 风格横屏左侧有一块 UI」的成因。
-                            //
-                            // 正确做法：
-                            // 1. **底栏容器始终全宽**（`fillMaxWidth`），让内部 inset 让位
-                            //    以屏幕左缘为基准；
-                            // 2. 宽屏收窄改用**外层水平 padding**，而不是限制容器宽度 ——
-                            //    padding 不改容器的坐标原点语义，inset 让位仍然正确。
+                            // 容器保持全宽让内部 inset 以屏幕左缘为基准；宽屏收窄用外层水平 padding。
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
@@ -498,20 +465,7 @@ private fun MainShellContent(
         ) {
             HorizontalPager(
                 state = pagerState,
-                // ## pager **不做任何横向让位**
-                //
-                // `pagerContent` 两处调用都是纯 `Modifier.fillMaxSize()`，
-                // 缺口让位**完全在各页面内部**完成（页面 `Scaffold` 的
-                // `contentWindowInsets` 默认含 `displayCutout`，页面再用
-                // `innerPadding.calculateStartPadding` 消费它）。
-                //
-                // 我们之前在这里用 `reserveRailSpace` 做了第二次让位，导致：
-                // 1. pager 的可用宽度小于父 Box；
-                // 2. `HorizontalPager` **不裁剪越界内容**，相邻页溢出到父容器左侧；
-                // 3. 屏幕上出现一条盖在挖孔区域的残影/UI。
-                //
-                // `clipToBounds` 只能把溢出"裁掉"，但 pager 的**内容本身仍然偏窄**
-                // （宽度少了缺口那一截），所以挖孔区域始终是错的。
+                // pager 不做横向让位：缺口让位在各页面内部完成（Scaffold 的 contentWindowInsets）。
                 //
                 // pager 全宽、不让位，让位交给页面内部。
                 modifier = Modifier.fillMaxSize(),

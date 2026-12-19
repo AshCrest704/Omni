@@ -1,19 +1,20 @@
 package com.ashcrest.omni.parser.doubao
 
-import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.network.HttpFetcher
 import com.ashcrest.omni.parser.core.BaseParser
 import com.ashcrest.omni.parser.core.MediaInfo
 import com.ashcrest.omni.parser.core.ParseResult
+import com.ashcrest.omni.parser.common.AiMediaConfig
+import com.ashcrest.omni.parser.common.AiVideoFields
+import com.ashcrest.omni.parser.common.mapAiMedia
 import com.ashcrest.omni.parser.core.ParseSupport
 import com.ashcrest.omni.parser.core.ParseSupport.arr
 import com.ashcrest.omni.parser.core.ParseSupport.at
 import com.ashcrest.omni.parser.core.ParseSupport.int
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
-import com.ashcrest.omni.parser.core.TrackVariant
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.json.JsonObject
@@ -85,97 +86,59 @@ class DoubaoParser @Inject constructor(
         return ParseResult.Success(listOf(media))
     }
 
-    private fun extractItem(html: String, itemId: String): JsonObject? {
-        for (marker in MARKERS) {
-            val json = ParseSupport.extractJsonAssignment(html, marker) ?: continue
-            val root = runCatching {
-                ParseSupport.lenientJson.parseToJsonElement(ParseSupport.sanitizeJson(json)).obj()
-            }.getOrNull() ?: continue
-
-            ParseSupport.findFirst(root) { obj ->
+    private fun extractItem(html: String, itemId: String): JsonObject? =
+        ParseSupport.findFirstWithMedia(
+            html,
+            MARKERS,
+            { obj ->
                 obj.at("video_info").obj() != null ||
                     obj.at("video_url").str().orEmpty().isNotBlank() ||
                     obj.at("image_list").arr().isNotEmpty()
-            }?.let { return it }
-        }
-        return null
-    }
-
-    private fun toMedia(node: JsonObject, itemId: String): MediaInfo? {
-        val title = node.str("title", "name", "desc")
-
-        // ---- AI 视频 ----
-        val videoInfo = node.at("video_info").obj()
-        val directVideo = node.str("video_url").ifBlank {
-            videoInfo?.str("main_url", "url").orEmpty()
-        }
-
-        if (directVideo.isNotBlank()) {
-            val cover = videoInfo?.str("cover_url", "cover").orEmpty()
-                .ifBlank { node.str("cover_url", "cover") }
-            val width = videoInfo?.int("width") ?: 0
-            val height = videoInfo?.int("height") ?: 0
-            val durationMs = (videoInfo?.int("duration") ?: 0).toLong() * 1000
-
-            val variant = TrackVariant(
-                id = "db:main",
-                label = labelOf(width, height),
-                detail = "",
-                url = https(directVideo),
-                hasAudio = true,
-                width = width,
-                height = height,
-            )
-
-            return MediaInfo(
-                platform = platform,
-                type = MediaType.VIDEO,
-                workId = itemId,
-                title = title.ifBlank { "豆包视频 $itemId" },
-                cover = https(cover),
-                url = variant.url,
-                durationMs = durationMs,
-                quality = variant.label,
-                variants = listOf(variant),
-                referer = referer,
-                userAgent = userAgent,
-                note = "AI 生成内容",
-            )
-        }
-
-        // ---- 对话图文 ----
-        val images = node.at("image_list", "images").arr()
-            .mapNotNull { item ->
-                // 图片可能是对象（含 url）也可能是裸字符串
-                val url = item.obj()?.str("url", "image_url").orEmpty()
-                    .ifBlank { item.str().orEmpty() }
-                url.takeIf { it.isNotBlank() }
-            }
-            .map { https(it) }
-
-        if (images.isEmpty()) return null
-
-        return MediaInfo(
+            },
+        )
+    private fun toMedia(node: JsonObject, itemId: String): MediaInfo? = mapAiMedia(
+        node = node,
+        itemId = itemId,
+        config = AiMediaConfig(
             platform = platform,
-            type = MediaType.IMAGE,
-            workId = itemId,
-            title = title.ifBlank { "豆包对话图片 $itemId" },
-            cover = images.first(),
-            images = images,
-            quality = "${images.size} 张图片",
             referer = referer,
             userAgent = userAgent,
+            idPrefix = "db",
+            videoTitlePrefix = "豆包视频",
+            imageTitlePrefix = "豆包对话图片",
             note = "AI 生成内容",
-        )
-    }
-
+            https = ::https,
+            titleOf = { n -> n.str("title", "name", "desc") },
+            coverOf = { n -> n.str("cover_url", "cover") },
+            videoFields = { n ->
+                val videoInfo = n.at("video_info").obj()
+                val direct = n.str("video_url").ifBlank {
+                    videoInfo?.str("main_url", "url").orEmpty()
+                }
+                if (direct.isBlank()) {
+                    null
+                } else {
+                    AiVideoFields(
+                        directUrl = direct,
+                        cover = videoInfo?.str("cover_url", "cover").orEmpty()
+                            .ifBlank { n.str("cover_url", "cover") },
+                        width = videoInfo?.int("width") ?: 0,
+                        height = videoInfo?.int("height") ?: 0,
+                        durationMs = (videoInfo?.int("duration") ?: 0).toLong() * 1000,
+                    )
+                }
+            },
+            imageUrls = { n ->
+                n.at("image_list", "images").arr().mapNotNull { item ->
+                    val url = item.obj()?.str("url", "image_url").orEmpty()
+                        .ifBlank { item.str().orEmpty() }
+                    url.takeIf { it.isNotBlank() }
+                }
+            },
+        ),
+    )
     private companion object {
-        val MARKERS = listOf(
-            "window._ROUTER_DATA",
-            "window.__INITIAL_STATE__",
-            "window._SSR_DATA",
-            "RENDER_DATA",
-        )
+        val MARKERS = ParseSupport.ROUTER_MARKERS
 
         /** 登录墙特征文案 */
         val LOGIN_MARKERS = listOf(

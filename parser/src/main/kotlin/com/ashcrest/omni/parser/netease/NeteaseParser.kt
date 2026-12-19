@@ -71,7 +71,7 @@ class NeteaseParser @Inject constructor(
         val media = runCatching { toMedia(detail, songId) }
             .onFailure { Timber.w(it, "网易云媒体映射失败") }
             .getOrNull()
-            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, "该歌曲没有可下载的音源")
+            ?: return ParseResult.Failure(AppError.PARSE_NO_MEDIA, ParseSupport.noMediaMessage("歌曲"))
 
         return ParseResult.Success(listOf(media))
     }
