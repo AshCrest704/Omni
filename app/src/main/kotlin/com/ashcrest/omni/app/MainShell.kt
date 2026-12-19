@@ -69,7 +69,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.FileDownloads
 import top.yukonga.miuix.kmp.icon.symbol.HtmlViewer
-import top.yukonga.miuix.kmp.icon.symbol.Send
+import top.yukonga.miuix.kmp.icon.symbol.Address
 import top.yukonga.miuix.kmp.icon.symbol.ShortVideo
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -310,7 +310,7 @@ private fun MainShellContent(
                 contentDescription = Destination.CONVERT.label,
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.Send.toImageVector(
+                icon = MiuixIcons.Symbol.Address.toImageVector(
                     weight = SymbolWeights.Regular,
                     defaultSize = 28.dp,
                 ),
