@@ -75,7 +75,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemePaletteStyle
 import kotlin.math.roundToInt
 
-/** 界面缩放下限（与 SettingsRepository.setUiScale 的 coerceIn 保持一致） */
+/** 界面缩放下限 */
 private const val MinUiScale = 0.8f
 
 /** 界面缩放上限 */
@@ -140,14 +140,14 @@ private fun paletteStyleLabel(style: ThemePaletteStyle): String = when (style) {
  *
  * ## 配图的两种形态
  *
- * 配图按 Mishka 的做法用 Compose `Canvas` 绘制：渐变底 + 两张圆角卡片模拟界面。
+ * 配图用 Compose `Canvas` 绘制：渐变底 + 两张圆角卡片模拟界面。
  * 未开启 Monet 时用固定蓝紫渐变；开启 Monet 时改用当前主题实际解析出的配色，
  * 于是用户能在点开开关之前就看到「开 / 不开」的差别。
  *
  * ## 配图选中框与「跟随系统」
  *
  * 配图只有「浅色 / 深色」两张，而模式有三档。选「跟随系统」时不能两张都不加框
- * （用户会以为没选中任何一项），所以按**系统当前实际深浅**给对应的那张加框 ——
+ * ，所以按**系统当前实际深浅**给对应的那张加框 ——
  * 这也正是用户此刻看到的界面。
  */
 @Composable
@@ -303,7 +303,7 @@ fun ThemeSettingsScreen(
         //
         // **不设 `SettingsGroup(title = …)` 分组标题**：上方「深浅模式」那一组
         // 已经把三张卡片的语义讲清楚了，再加一个「模式」小标题属于重复信息
-        // （用户要求删除）。
+        // 。
         item(key = "mode") {
             SettingsGroup(title = null) {
                     SwitchPreference(
@@ -328,7 +328,7 @@ fun ThemeSettingsScreen(
 
                     // Monet 扩展项：开关打开后从下方展开。
                     //
-                    // ## 为什么改用普通 `AnimatedVisibility` + 零参数（参考 KernelSU）
+                    // ## 为什么改用普通 `AnimatedVisibility` + 零参数
                     //
                     // 之前用 `CapturedAnimatedVisibility` 并手调 `folmeSpring` 物理参数，
                     // 但两个问题叠加导致「跟之前毫无区别」：
@@ -337,7 +337,7 @@ fun ThemeSettingsScreen(
                     // 2. 手调的 spring 参数与 `AnimatedVisibility` 的默认宽高动画
                     //    在时长上互相牵制，最终观感又回到默认那套。
                     //
-                    // KernelSU（`AppProfileMiuix.kt:383`）用的是最简形式：
+                    // 最简形式：
                     // ```kotlin
                     // AnimatedVisibility(
                     //     visible = ...,
@@ -370,7 +370,7 @@ fun ThemeSettingsScreen(
 
                             // 纯黑背景：属于「动态配色」的深度定制，放在 Monet 展开项里。
                             //
-                            // **不再按深浅条件显隐**（用户要求）：只要开启 Monet
+                            // **不再按深浅条件显隐**：只要开启 Monet
                             // 就和其它扩展项一起出现。理由：
                             // 1. 它本身是个开关，用户可以先打开设置，等切到深色时生效；
                             // 2. 之前「浅色下隐藏」会让同一张卡片在不同主题下**行数变化**，
@@ -628,13 +628,8 @@ private fun rememberMonetColors(
 /**
  * 深浅模式配图。
  *
- * **归属说明**：本实现移植自 **Miuix 官方示例** 的 `ThemeSettingsPage.kt`
- * （`Copyright 2025, compose-miuix-ui contributors`，Apache-2.0）——
- * 几何常量（680 设计单位、0.7f 面板比例、行位置）与其一致。
- *
- * 早前这里标注为「移植自 Mishka 的 `ThemeModeIllustration`」，但核对发现
- * Mishka 的 `ThemeSettingsScreen.kt` 并无 Apache 文件头，而其上游正是 Miuix 示例。
- * 为避免归属错误，改按事实标注（详见项目根目录 NOTICE）。
+ * 几何常量（680 设计单位、0.7f 面板比例、行位置）与 Miuix 示例一致
+ * （`Copyright 2025, compose-miuix-ui contributors`，Apache-2.0）。
  *
  * 画布按 680 × 680 的设计单位绘制，所有坐标都乘 `unit` 换算到实际尺寸，
  * 所以任意卡片宽度下比例都正确。

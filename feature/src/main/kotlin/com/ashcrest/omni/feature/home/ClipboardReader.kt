@@ -53,7 +53,7 @@ class ClipboardReader @Inject constructor(
         return readLink()
     }
 
-    /** 无条件读一次（用户点了「粘贴」按钮时用） */
+    /** 无条件读一次 */
     fun readLink(): Result? {
         val clip = runCatching {
             val manager = context.getSystemService(ClipboardManager::class.java) ?: return null

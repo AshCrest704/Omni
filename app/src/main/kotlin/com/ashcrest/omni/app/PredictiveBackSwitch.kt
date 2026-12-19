@@ -19,7 +19,7 @@ import java.lang.reflect.InvocationTargetException
  *
  * 所以现在：
  * - manifest **不声明**该属性（见 `AndroidManifest.xml` 里的注释）
- * - 进程启动时由 [OmniApp] 按用户设置写入（本类的 [apply]）
+ * - 进程启动时由 [OmniApp] 按设置写入（本类的 [apply]）
  * - 用户切换时由 `MainActivity` 再写一次 + `recreate()`
  *
  * ## 为什么必须用 HiddenApiBypass

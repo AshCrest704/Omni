@@ -150,7 +150,7 @@ fun HomeScreen(
     val scrollBehavior = MiuixScrollBehavior()
     val listState = rememberLazyListState()
 
-    // 「滚动后才浮起」：Mishka 同款阈值（`contentOffset < -1f` / `overscrollOffset < -1f`）
+    // 「滚动后才浮起」：阈值（`contentOffset < -1f` / `overscrollOffset < -1f`）
     // + **粘滞**语义 —— 向上过滚触发后记住状态，松手回弹不归零。
     // 首页初始只有一个输入卡（内容不足一屏），上一版靠 `overscrollOffset != 0f` 只能在过滚瞬间
     // 闪一下，这就是「首页直接上滑不会触发悬浮控件」的根因；现在稳定保持。
@@ -169,7 +169,7 @@ fun HomeScreen(
     val qualityDropdown = remember { QualityDropdownState() }
 
     // 自动读取剪贴板：仅在用户主动进入首页且应用处于前台时读一次。
-    // 默认关闭（需用户在设置里显式开启），符合「安全访问控件」的最小权限原则。
+    // 默认关闭，符合「安全访问控件」的最小权限原则。
     LaunchedEffect(Unit) {
         viewModel.autoFillFromClipboard()
     }
@@ -192,13 +192,13 @@ fun HomeScreen(
                 // Rail 展开时整个顶栏内容右移，避开面板；收起时标题避开居中胶囊
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
-                // 收起侧栏后标题淡出（Mishka 同款）：此时整条内容横贯屏幕，标题多余
+                // 收起侧栏后标题淡出：此时整条内容横贯屏幕，标题多余
                 titleAlpha = LocalTopAppBarTitleAlpha.current,
                 backdrop = samplingBackdrop,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮「滚动后浮起」：该参数只决定按钮材质进度 / floating，
                 // 不参与 backdrop 采样门控。判定来自 `rememberIsContentScrolled`
-                // （Mishka 阈值 + 粘滞），不要退回 `listState.canScrollBackward` ——
+                // （阈值 + 粘滞），不要退回 `listState.canScrollBackward` ——
                 // 它在内容不足一屏时恒为 false，会让首屏永远没有玻璃底。
                 // 渐进模糊带仍由 scrollBehavior.collapsedFraction 驱动，不受此值影响。
                 isContentScrolled = isContentScrolled,
@@ -298,7 +298,7 @@ fun HomeScreen(
                         )
                     }
                     // 底部「全部下载」已删除：每个解析结果卡片里都有自己的下载按钮，
-                    // 再放一个「全部下载」属于重复入口（用户反馈）。
+                    // 再放一个「全部下载」属于重复入口。
                     // VM 的 downloadAll() 仍保留（将来可能用于「订阅一键下载」等场景）。
                 }
 
@@ -314,7 +314,7 @@ fun HomeScreen(
         }
     }
 
-    // 一次性提示：用**系统 Toast** 呈现（用户要求），而不是静默丢弃。
+    // 一次性提示：用**系统 Toast** 呈现，而不是静默丢弃。
     //
     // 之前这里只有 `viewModel.consumeToast()` —— 消息写进 state 后被直接清掉，
     // 用户永远看不到「已加入 N 个下载任务」这类反馈。
@@ -341,7 +341,7 @@ fun HomeScreen(
  * 面板由 `TopLayer` 提交到 `MainShell` 最外层渲染，**跨了组合子树**。
  * 早期实现是面板里用 `state.workId` 去当前 `results` 列表里查 item —— 但 `results`
  * 是个会变的参数（文件大小探测完成时会 map 出新列表），两者更新时序不一致时
- * 面板会查到 null，表现就是「第一次展开是空的，第二次才正常」（用户反馈）。
+ * 面板会查到 null，表现就是「第一次展开是空的，第二次才正常」。
  *
  * 现在在 [open] 时直接把 variants 与选中项**拍快照**，面板只读快照：
  * 与外部列表的刷新完全解耦，点开必有内容。
@@ -360,7 +360,7 @@ private class QualityDropdownState {
     /** 打开时的选中项快照 */
     var selectedVariantIdSnapshot by mutableStateOf<String?>(null)
 
-    /** 当前展开行的锚点（每个作品各自持有，面板据此对齐到该行的值） */
+    /** 当前展开行的锚点 */
     var anchor by mutableStateOf<GlassPopupAnchor?>(null)
 
     /** 锚点行在窗口坐标系中的范围 */
@@ -671,7 +671,7 @@ private fun ResultSection(
                 // 元信息用徽标承载，避免自绘的「标签 + 数值」两行文本块。
                 //
                 // **不显示「画质」**：下方「选择清晰度」已经把当前画质写在行尾，
-                // 两处重复会让用户以为有两个不同的画质设置（用户反馈）。
+                // 两处重复会让用户以为有两个不同的画质设置。
                 // 文件大小见 [sizeBytes]：解析完成后异步探测（HEAD 请求），
                 // 未就绪时该徽标不出现，不占位也不显示「--」。
                 val meta = buildList {
@@ -786,7 +786,7 @@ private fun ResultSection(
  *
  * `glassPopupAnchorRow` 记录整行范围用于面板定位，
  * `glassPopupAnchorValue` 让面板与右侧的值对齐、并在展开时淡出该值
- * （与 MIUI 下拉偏好观感一致）。
+ * 。
  */
 @Composable
 private fun QualityDropdownRow(
@@ -805,7 +805,7 @@ private fun QualityDropdownRow(
     // `onGloballyPositioned` 在**首次布局完成后**才回调。用户若在列表项刚进入组合、
     // 箭头刚出现的那一帧就点开（解析结果刚返回时很常见），`rowBounds` 还是 `Rect.Zero`，
     // `GlassDropdownPopup` 会把面板定位到窗口左上角、尺寸算成 0 ——
-    // 表现就是「第一次点开是空的，第二次才正常」（用户反馈）。
+    // 表现就是「第一次点开是空的，第二次才正常」。
     //
     // 所以除了缓存 `Rect`，还保留一份 `LayoutCoordinates`：点击时若缓存失效，
     // 直接用它**当场**算 `boundsInWindow()`，不依赖回调时机。
@@ -837,7 +837,7 @@ private fun QualityDropdownRow(
         },
         onClickLabel = "选择清晰度",
         role = Role.DropdownList,
-        // 展开期间保持按下态反馈（与 GlassDropdownPreference 一致）
+        // 展开期间保持按下态反馈
         holdDownState = state.show && state.workId == item.media.workId,
         endActions = {
             Row(

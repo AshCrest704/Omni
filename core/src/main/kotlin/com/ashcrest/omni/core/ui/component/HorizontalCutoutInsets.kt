@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
  * ## 为什么取 `displayCutout ∪ navigationBars`
  *
  * 只算 `displayCutout` 会漏掉「横屏三键导航把导航栏摆在侧边」的机型（此时缺口在左、
- * 导航栏在右，两侧都要让）。Mishka 的 `LiquidGlassNavigationBar`
+ * 导航栏在右，两侧都要让）。`LiquidGlassNavigationBar`
  * （`windowInsetsPadding(displayCutout.union(navigationBars).only(Horizontal))` 那行）
  * 与 `horizontalCutoutPadding()` 用的是同一个并集，这里保持一致。
  *
@@ -67,13 +67,13 @@ val LocalTopBarStartInset = compositionLocalOf<() -> Dp> { { 0.dp } }
 /**
  * 顶栏标题容器的透明度（0..1），由宽屏侧边栏的 morph 进度驱动。
  *
- * ## 为什么需要它（Mishka 的 `LocalTopAppBarTitleAlpha` 同款）
+ * ## 为什么需要它
  *
  * - Rail **展开**（progress = 1）→ 标题不透明。此时面板在左侧、标题已通过
  *   [LocalTopBarStartInset] 右移到面板右侧，两者并排显示，标题起到页名提示作用。
  * - Rail **收起**（progress = 0）→ 标题**透明**。收起后只剩一颗居中胶囊，
  *   页面内容整条横贯屏幕，此时再在左上角（或居中）显示标题会显得多余，
- *   且与胶囊、右上角操作按钮挤在一起（用户反馈的「折叠后左上角还有标题」）。
+ *   且与胶囊、右上角操作按钮挤在一起。
  *
  * 窄屏没有 Rail，恒为 1（始终显示）。
  *
@@ -94,7 +94,7 @@ val LocalTopAppBarTitleAlpha = compositionLocalOf<() -> Float> { { 1f } }
  * 标题就会避开障碍物、向右侧空余区靠拢。**Rail 展开时传 `Dp.Unspecified`**
  * （此时标题已经整体右移到面板右边，不存在遮挡）。
  *
- * 这是 Mishka 的 `LocalTopAppBarCenterObstructionStart` 同款做法。
+ * 让标题避开障碍物、向右侧空余区靠拢。
  */
 val LocalTopAppBarCenterObstructionStart = compositionLocalOf<Dp> { Dp.Unspecified }
 
@@ -118,7 +118,7 @@ val LocalTopAppBarCenterObstructionStart = compositionLocalOf<Dp> { Dp.Unspecifi
 val LocalSidebarStartInset = compositionLocalOf<() -> Dp> { { 0.dp } }
 
 /**
- * 让内容避开宽屏侧边导航栏（Mishka `sidebarStartInset()` 同款）。
+ * 让内容避开宽屏侧边导航栏。
  *
  * ## 实现要点（踩过的坑）
  *
@@ -211,8 +211,8 @@ fun rememberSidebarStartInset(): Dp = LocalSidebarStartInset.current()
  *
  * 宽屏有侧边栏时**必须关闭**：
  * - 侧栏本身已经承担了「我在哪一页」的指示；
- * - 大标题在宽屏下会占据内容区顶部一大块，把页面内容压得很低（用户反馈的问题）；
- * - Mishka 的做法就是 `expandable = !rememberIsWideScreen()`。
+ * - 大标题在宽屏下会占据内容区顶部一大块，把页面内容压得很低；
+ * - 宽屏应关闭 expandable。
  *
  * 窄屏保持开启 —— 大标题是 HyperOS / iOS 风格的标志性元素，滚动时收进顶栏。
  */
@@ -223,8 +223,8 @@ fun rememberTopAppBarExpandable(): Boolean =
 /**
  * 宽屏断点：窗口宽度达到此值改用侧边导航栏。
  *
- * 与 `MainShell` 里的判断保持同一个数字（600dp 是 Material 的通用断点，
- * 也是 Mishka 的取值）。放在 core/ui 是因为顶栏与页面都要用它。
+ * 与 `MainShell` 里的判断保持同一个数字（600dp 是通用断点，
+ * 放在 core/ui 是因为顶栏与页面都要用它。
  */
 private const val WideScreenBreakpointDp = 600
 

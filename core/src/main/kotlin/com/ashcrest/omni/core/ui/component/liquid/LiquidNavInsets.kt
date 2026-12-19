@@ -35,7 +35,7 @@ internal val LiquidNavMinimumBottomPadding = 24.dp
  * Miuix 源码树，未随 rc05 一起发布）。实测编译会报
  * `Unresolved reference 'internal'`。
  *
- * 这里按 Miuix 同款算法复刻：留白参与布局高度（而不是 `padding()`），
+ * 留白参与布局高度（而不是 `padding()`），
  * 子内容先按减去留白的高度测量，再整体撑高留白量 —— 这样底栏内容不会因为
  * 留白而被压缩，手势区也覆盖到系统导航栏下方。
  */

@@ -311,7 +311,7 @@ class HomeViewModel @Inject constructor(
                 }.getOrNull() ?: return@forEach
                 if (size <= 0) return@forEach
 
-                // 只回写仍存在的那一条（用户可能已经重新解析，列表已换）
+                // 只回写仍存在的那一条
                 _state.value = _state.value.copy(
                     results = _state.value.results.map {
                         if (it.media.workId == item.media.workId) it.copy(sizeBytes = size) else it

@@ -26,7 +26,7 @@ import top.yukonga.miuix.kmp.utils.springAnimateToPage
  * 直接传 `currentPage` 会**抽动**：弹簧动画过程中 `currentPage` 会在两页之间反复翻转
  * （越过中点就变），Tab 指示器跟着来回跑；快速连点两下更会让两个动画同时抢 pager。
  *
- * 正确做法（Mishka / Eta / Melox 三家一致）：
+ * 正确做法：
  * - 点击时**立即**把 `selectedPage` 置为目标页（同步，不等动画）
  * - 动画期间置 `isNavigating = true`，期间不把 `currentPage` 同步回来
  * - 动画结束后用实际页校正

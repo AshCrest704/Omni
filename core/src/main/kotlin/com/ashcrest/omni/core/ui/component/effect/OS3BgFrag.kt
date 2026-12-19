@@ -1,9 +1,7 @@
 // Copyright 2026, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// 移植自 Miuix 官方示例：
-// example/shared/src/commonMain/kotlin/component/effect/OS3BgFrag.kt
-// AGSL 源码逐字保留（着色器里的常量与 HyperOS 3 背景一致，不做「优化」）。
+// AGSL 源码逐字保留。
 
 package com.ashcrest.omni.core.ui.component.effect
 

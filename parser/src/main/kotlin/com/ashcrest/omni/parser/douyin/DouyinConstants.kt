@@ -74,7 +74,7 @@ internal object DouyinConstants {
      *
      * 用 `www.douyin.com/video/{id}` 而不是分享页 `/share/video/{id}/`：
      * 分享页现在只剩 itemId（SSR 已空），而作品页会真正把播放器与数据加载起来。
-     * 参考实现 OmniDownloader 加载的也是这个地址。
+     * 这个地址是同类实现常用的公共接口。
      */
     const val WATCH_PAGE = "https://www.douyin.com/video/%s"
 

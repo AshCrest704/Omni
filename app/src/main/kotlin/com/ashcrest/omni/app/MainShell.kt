@@ -48,6 +48,7 @@ import com.ashcrest.omni.feature.convert.ConvertScreen
 import com.ashcrest.omni.feature.download.DownloadScreen
 import com.ashcrest.omni.feature.home.HomeScreen
 import com.ashcrest.omni.feature.settings.SettingsScreen
+import com.ashcrest.omni.feature.transfer.TransferScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +69,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.FileDownloads
 import top.yukonga.miuix.kmp.icon.symbol.HtmlViewer
+import top.yukonga.miuix.kmp.icon.symbol.Send
 import top.yukonga.miuix.kmp.icon.symbol.ShortVideo
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -96,17 +98,11 @@ private val WideScreenMinWidthDp = 600
 /**
  * 悬浮底栏的左右留白。
  *
- * 这个值直接决定底栏「看起来有多短」：底栏容器本身是 `fillMaxWidth()`，
- * 靠外层 padding 收窄。
- *
- * 迭代过程：24dp（几乎贴满，像实心长条）→ 48dp（有悬浮感但仍偏长）→ 72dp（当前）。
- * 72dp 在 360dp 宽的典型手机上让胶囊约占屏宽 60%，接近 HyperOS 胶囊底栏的观感；
- * 平板 / 横屏下两侧留白更大，视觉上更轻。
- *
- * 只影响外层容器宽度，**不缩小单个导航项的触摸目标** ——
- * `GlassNavigationBar` 内部按可用宽度均分，每项仍有 60dp+ 的可点区域。
+ * 底栏容器本身 `fillMaxWidth()`，靠这层 padding 收窄出悬浮感。
+ * 4 个 Tab 时需要容纳四等分的内容，取 24dp 让底栏足够长。
+ * 只影响外层容器宽度，不缩小单个导航项的触摸目标。
  */
-private val BottomBarHorizontalInset = 72.dp
+private val BottomBarHorizontalInset = 24.dp
 
 /**
  * 宽屏（横屏 / 平板）时 iOS 悬浮底栏的**水平内缩量**。
@@ -183,7 +179,7 @@ fun MainShell(
     // 而 `GlassDropdownPopup` 是 **BoxScope 浮层**，不走 `Scaffold` 的 `MiuixPopupHost`，
     // 只能画在页面自己的 content 里 —— 于是「设置页点『强调色』，菜单下半部分被底栏盖住」。
     //
-    // 解法（Mishka 同款）：页面不自己渲染浮层，而是通过 `TopLayer { ... }` 提交给这里，
+    // 解法：页面不自己渲染浮层，而是通过 `TopLayer { ... }` 提交给这里，
     // 由本函数在最外层（Scaffold 之后）host 出来，层级天然在底栏之上。
     //
     // 宿主位置的两个约束：
@@ -314,6 +310,14 @@ private fun MainShellContent(
                 contentDescription = Destination.CONVERT.label,
             ),
             GlassNavigationItem(
+                icon = MiuixIcons.Symbol.Send.toImageVector(
+                    weight = SymbolWeights.Regular,
+                    defaultSize = 28.dp,
+                ),
+                label = Destination.TRANSFER.label,
+                contentDescription = Destination.TRANSFER.label,
+            ),
+            GlassNavigationItem(
                 icon = MiuixIcons.Symbol.AppSettings.toImageVector(
                     weight = SymbolWeights.Regular,
                     defaultSize = 28.dp,
@@ -344,7 +348,7 @@ private fun MainShellContent(
     // 顶栏标题透明度：**等于 Rail 的 morph 进度**。
     //
     // - Rail 展开（progress = 1）→ 标题透明。面板自己已高亮当前项，
-    //   顶栏再显示一遍标题属于重复（用户截图里「侧栏展开时标题还在」）。
+    //   顶栏再显示一遍标题属于重复。
     // - Rail 收起（progress = 0）→ 标题不透明。收起后胶囊上没有文字，
     //   此时顶栏标题是唯一的位置指示。
     //
@@ -363,8 +367,8 @@ private fun MainShellContent(
     // 告诉顶栏，让它把标题中心往右让。展开态不传（`Dp.Unspecified`），
     // 因为此时标题已经整体右移到面板右侧了。
     //
-    // 这是 Mishka 的做法（`LocalTopAppBarCenterObstructionStart`），
-    // 也是用户明确要求的「不要用透明度隐藏标题」的正确替代方案。
+    // 用 `LocalTopAppBarCenterObstructionStart` 告诉顶栏居中胶囊的起始位置，
+    // 让标题避让而不是用透明度隐藏。
     val centerObstructionStart: Dp = if (
         railState != null && !railState.expanded && railState.collapsedWidth > 0.dp
     ) {
@@ -373,11 +377,11 @@ private fun MainShellContent(
         Dp.Unspecified
     }
 
-    // 标题透明度：**等于 Rail 的 morph 进度**（Mishka `LocalTopAppBarTitleAlpha` 同款）。
+    // 标题透明度：**等于 Rail 的 morph 进度**。
     //
     // Rail 展开时标题可见（已右移到面板右侧，作为页名提示）；
     // Rail 收起后标题淡出 —— 此时整条内容横贯屏幕，左上角再挂一个标题
-    // 既多余又与居中胶囊、右上角按钮挤在一起（用户截图的「折叠后左上角还有标题」）。
+    // 既多余又与居中胶囊、右上角按钮挤在一起。
     //
     // 传 lambda：读取推迟到 draw 阶段，morph 期间顶栏不重组。
     val topAppBarTitleAlpha: () -> Float = remember(railState) {
@@ -398,9 +402,9 @@ private fun MainShellContent(
         modifier = Modifier.fillMaxSize(),
         // 透明容器：背景由 pager 所在的 Box 绘制（同时作为玻璃采样源）
         containerColor = Color.Transparent,
-        // ## 横向缺口交给页面自己的 `Scaffold` 处理（参照 Mishka）
+        // ## 横向缺口交给页面自己的 `Scaffold` 处理
         //
-        // Mishka 的 pager 是纯 `Modifier.fillMaxSize()`，缺口让位完全在各页面内部：
+        // pager 是纯 `Modifier.fillMaxSize()`，缺口让位完全在各页面内部：
         // 页面 `Scaffold.contentWindowInsets` 默认含 `displayCutout`，
         // 页面再用 `innerPadding.calculateStartPadding` 消费它。
         //
@@ -452,9 +456,9 @@ private fun MainShellContent(
                             //
                             // iOS 的悬浮导航在宽屏上拉满整条会变成「一条栏」，
                             // 失去悬浮感 → 用 `widthIn(max = 440.dp)` 封顶。
-                            // ## 宽度与缺口让位（参照 Mishka 重构）
+                            // ## 宽度与缺口让位
                             //
-                            // Mishka 的 iOS 底栏**不传 modifier**，组件内部
+                            // iOS 底栏**不传 modifier**，组件内部
                             // `Column(modifier.fillMaxWidth())` 自己占满全宽，
                             // 然后靠内部 `windowInsetsPadding(displayCutout ∪ navigationBars,
                             // only(Horizontal))` 让出两侧缺口。
@@ -466,7 +470,7 @@ private fun MainShellContent(
                             // 挖孔区域仍被底栏的玻璃采样区覆盖 —— 这就是
                             // 「iOS 风格横屏左侧有一块 UI」的成因。
                             //
-                            // 正确做法（与 Mishka 一致）：
+                            // 正确做法：
                             // 1. **底栏容器始终全宽**（`fillMaxWidth`），让内部 inset 让位
                             //    以屏幕左缘为基准；
                             // 2. 宽屏收窄改用**外层水平 padding**，而不是限制容器宽度 ——
@@ -490,7 +494,7 @@ private fun MainShellContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // `clipToBounds` 与 Mishka 宽屏外层 Box 的做法一致：
+                // `clipToBounds` 让 pager 的相邻页不溢出到父容器边界外：
                 // pager 的相邻页会溢出到父容器边界外（`HorizontalPager` 不裁剪），
                 // 裁掉越界绘制可避免屏幕边缘出现邻页残影。
                 .clipToBounds()
@@ -499,9 +503,9 @@ private fun MainShellContent(
         ) {
             HorizontalPager(
                 state = pagerState,
-                // ## pager **不做任何横向让位**（参照 Mishka 重构）
+                // ## pager **不做任何横向让位**
                 //
-                // Mishka 的 `pagerContent` 两处调用都是纯 `Modifier.fillMaxSize()`，
+                // `pagerContent` 两处调用都是纯 `Modifier.fillMaxSize()`，
                 // 缺口让位**完全在各页面内部**完成（页面 `Scaffold` 的
                 // `contentWindowInsets` 默认含 `displayCutout`，页面再用
                 // `innerPadding.calculateStartPadding` 消费它）。
@@ -509,12 +513,12 @@ private fun MainShellContent(
                 // 我们之前在这里用 `reserveRailSpace` 做了第二次让位，导致：
                 // 1. pager 的可用宽度小于父 Box；
                 // 2. `HorizontalPager` **不裁剪越界内容**，相邻页溢出到父容器左侧；
-                // 3. 屏幕上出现一条盖在挖孔区域的残影/UI（用户反复反馈的遮挡）。
+                // 3. 屏幕上出现一条盖在挖孔区域的残影/UI。
                 //
                 // `clipToBounds` 只能把溢出"裁掉"，但 pager 的**内容本身仍然偏窄**
                 // （宽度少了缺口那一截），所以挖孔区域始终是错的。
                 //
-                // 现在改成与 Mishka 完全一致：pager 全宽、不让位，让位交给页面内部。
+                // pager 全宽、不让位，让位交给页面内部。
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.Top,
                 // 固定对等页边界：关闭 pager 自身的横向 overscroll 位移，
@@ -543,6 +547,10 @@ private fun MainShellContent(
                         contentPadding = bottomPadding,
                         blurEnabled = blurEnabled,
                         onOpenRecords = onOpenConvertRecords,
+                    )
+
+                    Destination.TRANSFER -> TransferScreen(
+                        contentPadding = bottomPadding,
                     )
 
                     Destination.SETTINGS -> SettingsScreen(

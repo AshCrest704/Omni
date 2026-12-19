@@ -46,9 +46,9 @@ import javax.inject.Singleton
  * | PDF | 纯文本 | 逐页渲染后转文字（见 [pdfToText]） |
  * | MD ↔ HTML ↔ TXT | 各向 | 纯文本层面转换 |
  *
- * ## 与参考实现的差异
+ * ## 行为约定
  *
- * 参考实现（Formigo）把每页 PDF 渲染成一个独立图片文件。这里保持同样行为 ——
+ * 每页 PDF 渲染成一个独立图片文件。
  * 这是 PDF→图片的通行语义（多页 = 多个文件），UI 侧不必特殊处理。
  */
 @Singleton
@@ -160,7 +160,7 @@ class DocConverter @Inject constructor(
      * 逐页渲染 PDF。
      *
      * 渲染倍率固定 2×（约 144dpi）：1× 在高分屏上糊，3× 大文档容易 OOM。
-     * 单页最长边限制 8000px，与参考实现一致。
+     * 单页最长边限制 8000px。
      */
     private suspend fun pdfToImages(
         request: ConvertRequest,
@@ -278,7 +278,7 @@ class DocConverter @Inject constructor(
      * 纯文本排版成 A4 PDF。
      *
      * 页面 595×842pt（A4 @72dpi），边距 56pt，正文 11pt / 行距 1.35 ——
-     * 与参考实现同一套数值，观感接近桌面办公软件的默认排版。
+     * 数值接近桌面办公软件的默认排版。
      *
      * 逐页 `clipRect` 绘制：`StaticLayout` 只排一次，靠平移 canvas 翻页，
      * 大文档下比「每页重新排版」快一个量级。

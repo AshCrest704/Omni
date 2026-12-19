@@ -27,12 +27,12 @@ import androidx.compose.ui.unit.dp
  * ## 为什么抽成共享组件
  *
  * 下载页与转换记录页的工具栏**长得一样、动画一样、位置也该一样**，
- * 但之前各写一份，底部间距 24dp / 32dp 对不齐（用户截图指出）。
+ * 但之前各写一份，底部间距 24dp / 32dp 对不齐。
  * 抽出来后只有一个常量 [SelectionToolbarBottomSpacing]，以后改一处两边同步。
  *
  * ## 底部间距：必须**自己**扣系统导航栏 inset
  *
- * Miuix 官方 example 把工具栏放进 `Scaffold` 的 `floatingToolbar` 槽位，
+ * 标准做法是把工具栏放进 `Scaffold` 的 `floatingToolbar` 槽位，
  * 由 `ScaffoldLayout` 负责定位，它内部做的是
  * （`Scaffold.kt` L288-300）：
  *
@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
  * 也就是说官方**自动扣掉了 `bottomInset`（系统手势条/导航栏高度）**，
  * 再额外留 4dp。本项目是在 `Scaffold` 的 **content** 里用
  * `Box + Alignment.BottomCenter` 自己摆的，content 区域本身不扣导航栏 ——
- * 于是工具栏直接贴底、几乎压在手势条上（用户对比截图指出）。
+ * 于是工具栏直接贴底、几乎压在手势条上。
  *
  * 这里补回官方的那两层：`WindowInsets.navigationBars` 的底部高度 +
  * `FloatingToolbarSpacing`(4dp)。这样不需要把整块内容搬进
@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
  * ## 为什么外层要自己包 `AnimatedVisibility`
  *
  * Miuix 的 `GlassFloatingToolbar` **自身不带进出场动画**，
- * 官方示例也是在调用点自己包。这里统一提供：
+ * 调用点在外部包一层 `AnimatedVisibility`。这里统一提供：
  * - 进入：底部滑入 + 淡入（`folmeSpring(0.85f, 0.32f)` / `folmeSpring(1f, 0.26f)`）
  * - 退出：滑出 + 淡出（都用 `folmeSpring(1f, 0.26f)`，比进入更快更干脆）
  *

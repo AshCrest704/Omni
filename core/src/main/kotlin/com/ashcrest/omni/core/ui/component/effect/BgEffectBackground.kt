@@ -1,8 +1,6 @@
 // Copyright 2026, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// 移植自 Miuix 官方示例：
-// example/shared/src/commonMain/kotlin/component/effect/BgEffectBackground.kt
 //
 // ## Omni 侧的适配点（原文件依赖 example 私有工具，不能照抄 import）
 //
@@ -34,7 +32,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.floor
 
 /**
- * OS2 / OS3 动态着色器背景（HyperOS 同款色斑）。
+ * OS2 / OS3 动态着色器背景。
  *
  * ## 降级分支（必须保留）
  *

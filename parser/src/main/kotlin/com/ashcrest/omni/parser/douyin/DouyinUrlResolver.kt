@@ -145,7 +145,7 @@ class DouyinUrlResolver @Inject constructor(
      * | `www.douyin.com/aweme/v1/web/aweme/detail/` | HTTP 403（需要 a_bogus 签名） |
      *
      * 结论：**免签名的 HTTP 通道目前全部关闭**。要真正恢复抖音解析，
-     * 必须在 WebView 里用页面同源 Cookie 发请求（参考 OmniDownloader 的
+     * 必须在 WebView 里用页面同源 Cookie 发请求（
      * `DouyinVideoBrowser`），或在 Kotlin 里实现 a_bogus 签名 —— 两件事都
      * 超出「platform 模块只做 识别→请求→映射」的职责边界，需要另立任务。
      *

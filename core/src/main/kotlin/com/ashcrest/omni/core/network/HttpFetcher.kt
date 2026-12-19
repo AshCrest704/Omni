@@ -34,7 +34,7 @@ data class HttpResponse(
 ) {
     val isSuccessful: Boolean get() = code in 200..299
 
-    /** 大小写不敏感读 header（不同 CDN 的 `Content-Length` / `content-length` 不一致） */
+    /** 大小写不敏感读 header */
     fun header(name: String): String? =
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
 

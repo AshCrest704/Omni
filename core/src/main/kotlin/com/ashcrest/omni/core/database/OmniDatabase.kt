@@ -61,8 +61,9 @@ abstract class OmniDatabase : RoomDatabase() {
          *
          * - **1**：初版（下载任务、解析缓存、转换任务）
          * - **2**：`convert_tasks` 新增 `outputSize`（产物文件大小）
+         * - **3**：`convert_tasks` 新增 `outputName`（产物文件名，支持重命名）
          */
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
         const val DB_NAME = "omni.db"
 
         /**
@@ -75,6 +76,19 @@ abstract class OmniDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE `convert_tasks` ADD COLUMN `outputSize` INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        /**
+         * v2 → v3：`convert_tasks` 增加 `outputName TEXT NOT NULL DEFAULT ''`。
+         *
+         * 老记录保持空串，UI 按 `sourceName` + `targetFormat` 推导初始名称。
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `convert_tasks` ADD COLUMN `outputName` TEXT NOT NULL DEFAULT ''",
                 )
             }
         }
@@ -97,7 +111,7 @@ object DatabaseModule {
         Room.databaseBuilder(context, OmniDatabase::class.java, OmniDatabase.DB_NAME)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             // 迁移必须逐个注册：Room 会自己串起 v1→v2→v3 的路径。
-            .addMigrations(OmniDatabase.MIGRATION_1_2)
+            .addMigrations(OmniDatabase.MIGRATION_1_2, OmniDatabase.MIGRATION_2_3)
             .build()
 
     @Provides

@@ -82,7 +82,7 @@ internal val GalleryPickerProviders: List<GalleryPickerProvider> = listOf(
  * 国内 ROM 虽然也实现了它，但小米等厂商把它接到了
  * `com.android.photopicker.hyper.HyperMainActivity` —— 那是**系统 Photo Picker 的壳**，
  * 里面只有「照片 / 相册」两个扁平分类，**不显示厂商图库的自建相册**
- * （相机胶卷、截图、微信保存、用户自建相册等）。
+ * 。
  *
  * 用户要的是原生图库那种带完整相册分类的选择器，所以这里改为：
  * 1. 先按 [GalleryPickerProviders] 逐个尝试厂商图库 Activity；
@@ -141,7 +141,7 @@ class VendorGalleryPickContract(
             }
         }
 
-        // 全都不存在 → 退回官方 Photo Picker（行为与 PickVisualMedia 一致）
+        // 全都不存在 → 退回官方 Photo Picker
         return Intent(MediaStore.ACTION_PICK_IMAGES).apply {
             type = mimeType
         }

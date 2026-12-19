@@ -85,7 +85,7 @@ class SettingsRepository @Inject constructor(
      */
     suspend fun setConcurrency(value: Int) = put(Keys.CONCURRENCY, value.coerceIn(-1, 6))
 
-    /** 单文件分片：`0` = 智能，1..16 为具体分片数（与 ChunkPlanner.MAX_PARTS 一致） */
+    /** 单文件分片：`0` = 智能，1..16 为具体分片数 */
     suspend fun setThreadsPerFile(value: Int) = put(Keys.THREADS, value.coerceIn(0, 16))
 
     suspend fun setPreferSystemDownloader(value: Boolean) = put(Keys.PREFER_SYSTEM, value)

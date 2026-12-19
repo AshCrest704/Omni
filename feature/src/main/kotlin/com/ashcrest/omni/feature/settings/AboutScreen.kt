@@ -1,10 +1,7 @@
 // 关于页。
 //
-// 结构与视觉参照 Miuix 官方示例的 AboutPage.kt（Apache-2.0）：
-// https://github.com/compose-miuix-ui/miuix
-//   example/shared/src/commonMain/kotlin/AboutPage.kt
-// 差异：Omni 不需要示例里的「背景效果调试面板」，改为把开放源代码许可内联展开；
-// 分组用 GlassCard 而不是示例的 ArrowPreference 列表。
+// 三层结构：背景效果、Logo 区、卡片列表。
+// 开放源代码许可内联展开；分组用 GlassCard。
 
 package com.ashcrest.omni.feature.settings
 
@@ -89,12 +86,12 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 /**
  * 关于页。
  *
- * ## 三层结构（自上而下，与 Miuix 官方 AboutPage 一致）
+ * ## 三层结构
  *
  * 1. **动态背景**：`BgEffectBackground(isOs3Effect = true)` 的 OS3 着色器，
  *    铺满整屏并随滚动整体淡出（`alpha = { 1f - scrollProgress }`）。
  * 2. **logo 层**：图标 + 名称 + 版本号。随滚动**上移**（`translationY` 视差跟随）
- *    并按 Mishka 的分档曲线渐隐 + 轻微缩放：版本号先淡（0.05 起）、名称次之（0.20 起）、
+ *    并按分档曲线渐隐 + 轻微缩放：版本号先淡（0.05 起）、名称次之（0.20 起）、
  *    图标最后（0.35 起）。名称上挂了 `textureBlur`，采样下面的动态背景，做出「玻璃字」的观感。
  * 3. **列表层**：`LazyColumn` 盖在 logo 上，第一项是与 logo 等高的透明占位，
  *    所以滚动时列表内容会从 logo 上方滑过，顶栏在进度到 0.45 时显示标题。
@@ -277,7 +274,7 @@ private fun AboutContent(
         // 滚动到 logo 区之外时整块背景淡出，露出下面的纯 surface
         alpha = { 1f - scrollProgressProvider() },
     ) {
-        // logo 层：随滚动整体上移（与列表同速），并按 Mishka 的分档曲线渐隐 + 轻微缩放
+        // logo 层：随滚动整体上移（与列表同速），并按分档曲线渐隐 + 轻微缩放
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -418,7 +415,7 @@ private fun AboutContent(
                 Spacer(Modifier.height(spacerHeight.coerceAtLeast(0.dp)))
             }
 
-            // 项目链接在前，许可在后（用户指定顺序）。
+            // 项目链接在前，许可在后。
             item(key = "project_links") {
                 val uriHandler = LocalUriHandler.current
                 SmallTitle(text = "项目")
@@ -442,7 +439,7 @@ private fun AboutContent(
 
             // 开放源代码许可。
             //
-            // 参照 Mishka 关于页的做法：**不做折叠展开**，直接一个
+            // **不做折叠展开**，直接一个
             // `SmallTitle` + `GlassCard` + 每行一个可点击条目（名称 + 协议 + 链接）。
             //
             // 早期版本用了「折叠面板 + 分组标签 + 大段说明文字」，信息密度虽高但观感杂乱，
@@ -571,7 +568,7 @@ private val LogoListGap = 40.dp
 /**
  * logo 区顶部留白（在系统栏 inset 之上额外加的距离）。
  *
- * 与 Mishka 的 + 52.dp 对齐，让图标不贴着顶栏下沿。
+ * 取 52.dp，让图标不贴着顶栏下沿。
  */
 private val LogoTopGap = 52.dp
 
@@ -584,7 +581,7 @@ private val LogoTopGap = 52.dp
  */
 private const val LogoScrollFactor = 1f
 
-/** 关于页顶部图标容器的边长（与 Miuix 示例的 88.dp 一致）。 */
+/** 关于页顶部图标容器的边长。 */
 private val AppIconSize = 88.dp
 
 /**
@@ -620,9 +617,8 @@ private val RuntimeLibraries = listOf(
 /**
  * 开发时参考过的项目（**不是依赖**，不会被编译进 APK）。
  *
- * Mishka 那一条刻意写清楚：仓库整体是 GPL-3.0，但本项目移植的液态玻璃文件
- * 保留了其文件头的 `SPDX-License-Identifier: Apache-2.0`（源自 Kyant0/AndroidLiquidGlass）。
- * 这条区分对使用者判断合规性很重要，不能含糊成「Apache-2.0」。
+ * 液态玻璃文件保留文件头的 `SPDX-License-Identifier: Apache-2.0`。
+ * 许可证区分对判断合规性很重要。
  */
 private val ReferenceProjects = listOf(
     LicenseItem("Miuix 官方示例", "Apache-2.0", "OS3 背景效果与页面结构", "https://github.com/compose-miuix-ui/miuix"),

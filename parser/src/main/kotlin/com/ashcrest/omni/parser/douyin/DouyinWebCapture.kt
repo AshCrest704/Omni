@@ -22,7 +22,7 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * 唯一剩下的路是：**在 WebView 里用页面自己的同源会话打开作品页**，
  * 让站点自己把数据请求出来，再从页面全局对象 / `<video>` 元素 / 站点自己
- * 发起的接口响应里把数据捞出来（参考实现 OmniDownloader 的
+ * 发起的接口响应里把数据捞出来（
  * `DouyinVideoBrowserScript` + `AndroidDouyinPageCapture`）。
  *
  * ## 为什么接口放在 parser 模块
@@ -251,7 +251,7 @@ private fun hasPlayableAddress(video: JsonObject): Boolean {
     return false
 }
 
-/** 与 [DouyinMapper] 的候选 key 保持一致（顺序也一致） */
+/** 与 [DouyinMapper] 的候选 key 保持一致 */
 private val PLAY_ADDRESS_KEYS = listOf(
     "play_addr",
     "playAddr",

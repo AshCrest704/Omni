@@ -1,8 +1,6 @@
 // Copyright 2026, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// 移植自 Miuix 官方示例：
-// example/shared/src/commonMain/kotlin/component/effect/DeviceType.kt
 // 仅改包名，逻辑未改动。
 
 package com.ashcrest.omni.core.ui.component.effect

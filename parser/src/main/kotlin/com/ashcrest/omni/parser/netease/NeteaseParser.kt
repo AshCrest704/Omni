@@ -224,7 +224,7 @@ class NeteaseParser @Inject constructor(
         const val DETAIL_API = "https://interface3.music.163.com/api/v3/song/detail"
         const val PLAY_API = "https://interface3.music.163.com/eapi/song/enhance/player/url/v1"
 
-        /** eapi 明文里的接口路径（必须与请求路径一致，否则签名校验失败） */
+        /** eapi 明文里的接口路径 */
         const val PLAY_EAAPI_PATH = "/api/song/enhance/player/url/v1"
 
         /** eapi 密钥：16 字节原始 UTF-8，无 IV、无 KDF */

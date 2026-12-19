@@ -1,8 +1,6 @@
 // Copyright 2026, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// 移植自 Miuix 官方示例：
-// example/shared/src/commonMain/kotlin/component/effect/OS2BgFrag.kt
 // AGSL 源码逐字保留。Omni 只用 OS3，但保留 OS2 是为了 [BgEffectPainter] 的
 // `isOs3` 分支完整可回退（想换回 OS2 只改一个布尔值，不必再翻上游）。
 

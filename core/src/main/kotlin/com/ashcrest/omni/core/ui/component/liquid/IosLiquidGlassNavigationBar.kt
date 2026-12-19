@@ -4,7 +4,7 @@
 package com.ashcrest.omni.core.ui.component.liquid
 
 // Adapted from Kyant0/AndroidLiquidGlass — https://github.com/Kyant0/AndroidLiquidGlass (Apache 2.0).
-// 移植自 Mishka (top.yukonga.mishka.ui.component.liquid.LiquidGlassNavigationBar)，
+
 // Apache-2.0；Omni 侧仅做参数形态适配（NavigationItem -> GlassNavigationItem）。
 
 import androidx.compose.animation.core.Animatable
@@ -212,7 +212,7 @@ private fun rememberGravityRotatedStroke(
  * @param selectedIndex 当前选中项
  * @param onSelect 点击/拖动落定时回调最终索引
  * @param backdrop 采样源。`null` 或 [isBlurActive] 为 `false` 时退化为纯色填充，
- *   不进行玻璃采样（与 Miuix 一致的降级策略）
+ *   不进行玻璃采样
  * @param isBlurActive 是否启用玻璃/模糊管线
  * @param isDark 深色模式；只影响投影与指示器底色，**不依赖 Monet 是否开启**
  * @param showLabels 是否显示图标下方文字
@@ -419,9 +419,9 @@ fun IosLiquidGlassNavigationBar(
         }
     }
 
-    // ## 容器必须全宽（参照 Mishka）
+    // ## 容器必须全宽
     //
-    // Mishka 的 `LiquidGlassNavigationBar` 是 `Column(modifier.fillMaxWidth())` ——
+    // `LiquidGlassNavigationBar` 是 `Column(modifier.fillMaxWidth())` ——
     // 强制全宽。这不是多余：下面的 `horizontalCutoutPaddingByValue()` 做挖孔让位时，
     // 计算基准是**容器自己的左缘**。容器一旦不是全宽（比如被 `widthIn` 收窄并居中），
     // 左缘就离开了屏幕左缘，让位量叠加后挖孔区域仍会被玻璃采样区覆盖。
@@ -441,7 +441,7 @@ fun IosLiquidGlassNavigationBar(
                 // - 若这里**完全不让位**，底栏的布局框从屏幕左缘起算，
                 //   玻璃的 `padding = 40dp` 采样区会延伸到挖孔区域，
                 //   在挖孔处画出一块半透明模糊，把页面内容糊住
-                //   （用户反馈「摄像头区域有一块东西挡住内容」）。
+                //   。
                 //
                 // 解法：**用 `padding()` 消费原始 inset 值，而不是 `windowInsetsPadding()`**。
                 // `padding()` 只是布局偏移，不会在 `WindowInsets` 体系里标记消费，
@@ -455,14 +455,14 @@ fun IosLiquidGlassNavigationBar(
             //
             // 原实现只取 `preferredHorizontalPadding`（44dp）作为**固定**留白，
             // 结果在宽屏下 44dp 相对于整屏太窄，胶囊几乎拉满整条
-            // （用户反馈「横屏太长了」）。
+            // 。
             //
-            // 现在参照 KernelSU 的做法 —— 它的 `FloatingBottomBar` 用
+            // 用 `FloatingBottomBar` 的方式：
             // `modifier.width(IntrinsicSize.Min)`，让胶囊宽度由**内容固有宽度**决定，
             // 而不是撑满父级。
             //
             // 这里的等价实现：留白随可用宽度**按比例增长**，
-            // 保证胶囊宽度不超过 `IosBarMaxContentWidth`（与 KernelSU 观感对齐）。
+            // 保证胶囊宽度不超过 `IosBarMaxContentWidth`。
             // 窄屏时仍退回 `preferredHorizontalPadding`（占屏比本来就合适）。
             val maxContentWidth = IosBarMaxContentWidth.coerceAtMost(maxWidth)
             val proportionalPadding = ((maxWidth - maxContentWidth) / 2).coerceAtLeast(0.dp)
@@ -719,17 +719,17 @@ private fun Modifier.horizontalCutoutPaddingByValue(): Modifier {
 }
 
 /**
- * 胶囊内容的**最大宽度**（参照 KernelSU 的 `FloatingBottomBar`）。
+ * 胶囊内容的**最大宽度**。
  *
  * ## 为什么需要这个上限
  *
- * KernelSU 的浮动底栏用 `modifier.width(IntrinsicSize.Min)`，宽度由内容固有宽度
+ * 浮动底栏用 `modifier.width(IntrinsicSize.Min)`，宽度由内容固有宽度
  * 决定，不会随屏幕变宽而无限拉长。本组件是 `fillMaxWidth` 布局，
  * 需要用一个「内容上限」模拟同样效果：
  * 可用宽度超过 [IosBarMaxContentWidth] 时，两侧留白按比例增长，
  * 胶囊保持在这个宽度附近。
  *
  * 320dp 在典型横屏（约 900dp 宽）下让胶囊只占约 36%，
- * 与 KernelSU 的观感一致；3 个 Tab 时每项仍有 100dp+ 的触摸宽度。
+ * 3 个 Tab 时每项仍有 100dp+ 的触摸宽度。
  */
 private val IosBarMaxContentWidth = 320.dp

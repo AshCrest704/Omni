@@ -5,6 +5,8 @@ import com.ashcrest.omni.core.common.result.AppResult
 import com.ashcrest.omni.core.database.ConvertTaskDao
 import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.database.DownloadStatus
+import com.ashcrest.omni.core.common.media.normalizeRenamedFileName
+import com.ashcrest.omni.core.common.media.renameStoredFile
 import com.ashcrest.omni.core.converter.engine.AudioTranscoder
 import com.ashcrest.omni.core.converter.engine.DocConverter
 import com.ashcrest.omni.core.converter.engine.FfmpegConverter
@@ -105,6 +107,11 @@ class ConvertManager @Inject constructor(
      */
     suspend fun enqueue(request: ConvertRequest): String {
         val now = System.currentTimeMillis()
+        val outputName = buildString {
+            append(request.sourceName.substringBeforeLast('.', request.sourceName))
+            append('.')
+            append(request.target.extension)
+        }
         val entity = ConvertTaskEntity(
             taskKey = request.taskKey,
             sourceUri = request.sourceUri,
@@ -116,6 +123,7 @@ class ConvertManager @Inject constructor(
             progress = 0,
             errorMessage = "",
             outputUri = "",
+            outputName = outputName,
             createdAt = now,
             updatedAt = now,
             finishedAt = 0,
@@ -218,7 +226,7 @@ class ConvertManager @Inject constructor(
     }
 
     /**
-     * 批量删除记录（可同时删除本地文件，行为对齐下载页 `DownloadManager.delete`）。
+     * 批量删除记录。
      *
      * @param taskKeys 要删除的任务主键
      * @param deleteLocalFiles 是否同时删除产物文件（content:// → ContentResolver.delete，
@@ -274,6 +282,37 @@ class ConvertManager @Inject constructor(
 
     /** 清空已结束 */
     suspend fun clearFinished() = dao.clearFinished()
+
+    /**
+     * 重命名一条转换记录的产物文件。
+     *
+     * @return 是否成功；未完成、文件已被移动或新名为空时返回 false
+     */
+    suspend fun rename(taskKey: String, newDisplayName: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val task = dao.find(taskKey) ?: return@withContext false
+            if (task.status != DownloadStatus.COMPLETED.name || task.outputUri.isBlank()) {
+                return@withContext false
+            }
+            val currentName = task.outputName.ifBlank {
+                val ext = TargetFormat.fromKey(task.targetFormat)?.extension
+                    ?: task.sourceName.substringAfterLast('.', "")
+                task.sourceName.substringBeforeLast('.', task.sourceName) + "." + ext
+            }
+            val name = normalizeRenamedFileName(newDisplayName, currentName)
+                ?: return@withContext false
+            if (name == currentName) return@withContext true
+            val newUri = renameStoredFile(context, task.outputUri, name)
+                ?: return@withContext false
+            dao.upsert(
+                task.copy(
+                    outputUri = newUri,
+                    outputName = name,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+            true
+        }
 
 
     /**

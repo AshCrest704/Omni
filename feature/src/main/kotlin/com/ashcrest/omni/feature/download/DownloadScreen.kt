@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.database.DownloadStatus
+import com.ashcrest.omni.core.ui.util.openWithSystem
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.rememberAnimatedTopBarTitle
 import top.yukonga.miuix.kmp.icon.symbol.Close1
@@ -128,6 +129,10 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import com.ashcrest.omni.core.ui.component.RenameDialog
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -156,7 +161,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * 通过 `contentPadding.bottom` 传递，不占 modifier padding ——
  * 否则列表滚不到底栏下方，玻璃底栏就没有内容可以透出来。
  *
- * ## Tab 切换动画（与底栏完全同款）
+ * ## Tab 切换动画
  *
  * 筛选内容区用 `HorizontalPager`，切页走 Miuix 的 `springAnimateToPage`
  * ——和点击底栏切换一级页是**同一套**（`TabPagerState`，共用 `core/ui` 那一份实现），
@@ -190,7 +195,7 @@ fun DownloadScreen(
     // **兄弟节点**而不是子节点。`CompositionLocal` 只向下传递，所以这里
     // 看不到 `MainShell` 里 `LocalTopLayer` 提供的宿主 ——
     // 页内 `TopLayer { GlassTransformPopup(...) }` 会退化成就地渲染，
-    // 于是「More 菜单被自己的 `GlassSegmentedTabRow` 盖住」（用户反馈的问题）。
+    // 于是「More 菜单被自己的 `GlassSegmentedTabRow` 盖住」。
     //
     // `TopLayerHostScope`（与 `SettingsScaffold` 同一套做法）会在检测到
     // 没有父宿主时**自建**一个全屏、不裁剪的宿主管家，排在整页之后渲染，
@@ -256,6 +261,19 @@ private fun DownloadScreenContent(
     var deleteDialogOpen by remember { mutableStateOf(false) }
     var deleteWithLocalFiles by remember { mutableStateOf(false) }
 
+    // ---- 重命名弹窗 ----
+    var renameDialogOpen by remember { mutableStateOf(false) }
+    var renameTaskKey by remember { mutableStateOf<String?>(null) }
+    val renameTextState = rememberTextFieldState()
+
+    fun openRenameDialog() {
+        val key = selectedKeys.keys.firstOrNull() ?: return
+        val task = state.tasks.firstOrNull { it.entity.taskKey == key } ?: return
+        renameTaskKey = key
+        renameTextState.setTextAndPlaceCursorAtEnd(task.entity.fileName)
+        renameDialogOpen = true
+    }
+
     // 把「浮层是否打开」上报给外壳，让 `NavDisplay` 在浮层期间禁掉横滑返回。
     //
     // ## 多选态也必须禁用横滑
@@ -267,7 +285,7 @@ private fun DownloadScreenContent(
     //
     // 所以多选态从一开始就禁用横滑，返回走系统返回键 ——
     // 那条路径由 `BackInterceptorHost` 在事件派发前拦截。
-    ModalOverlayHost(active = moreMenuOpen || deleteDialogOpen || selectionMode)
+    ModalOverlayHost(active = moreMenuOpen || deleteDialogOpen || renameDialogOpen || selectionMode)
 
     // 退出多选：清空选中并收起工具栏
     fun exitSelection() {
@@ -296,6 +314,7 @@ private fun DownloadScreenContent(
     // 顺序按心理模型：弹窗是最上层临时浮层先关它；再退多选；最后返回上一级。
     BackInterceptorHost {
         when {
+            renameDialogOpen -> { renameDialogOpen = false; true }
             deleteDialogOpen -> { deleteDialogOpen = false; true }
             selectionMode -> { exitSelection(); true }
             else -> false
@@ -344,7 +363,7 @@ private fun DownloadScreenContent(
                 // Rail 展开时整个顶栏内容右移，避开面板；收起时标题避开居中胶囊
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
-                // 收起侧栏后标题淡出（Mishka 同款）：此时整条内容横贯屏幕，标题多余
+                // 收起侧栏后标题淡出：此时整条内容横贯屏幕，标题多余
                 titleAlpha = { baseTitleAlpha() * animatedTitleAlpha() },
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
@@ -390,7 +409,7 @@ private fun DownloadScreenContent(
                     // 3. **「已完成」页普通态**：**完全隐藏**
                     //
                     // 第 3 条的原因：「已完成」页没有任何可开始/暂停的任务，
-                    // 那个 More 菜单点开全是空操作（用户反馈「按钮多余」）。
+                    // 那个 More 菜单点开全是空操作。
                     // 但长按卡片进入多选后仍要能全选（清空记录/删除），
                     // 所以只隐藏普通态的 More，不动多选态的 SelectAll。
                     val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
@@ -405,7 +424,7 @@ private fun DownloadScreenContent(
                     // 早先 `hideInDoneTab` 只在内容里做 `if`，`AnimatedContent`
                     // 的 targetState 仍是 `selectionMode && canSelectAll` ——
                     // 切到「已完成」时 targetState 没变，组件不认为需要过渡，
-                    // 于是按钮**直接消失、没有动画**（用户反馈）。
+                    // 于是按钮**直接消失、没有动画**。
                     //
                     // 现在把这个布尔并进 key：hidden 态也成为一个独立的
                     // target，进出场自然走同一套 alpha/scale 过渡。
@@ -558,7 +577,7 @@ private fun DownloadScreenContent(
                             }
                         }
 
-                        // ## 多行拼成一张卡（用户要求「连起来」）
+                        // ## 多行拼成一张卡
                         //
                         // `LazyColumn` 的 `items` 无法被子容器包住，所以不能用
                         // 「外层一张 Card + 内部多行」的写法。
@@ -599,7 +618,7 @@ private fun DownloadScreenContent(
                         }
                         // 「清理已结束任务」按钮已删除：它属于一次性清理动作，
                         // 与新的批量操作（全部开始 / 全部暂停）语义不同，
-                        // 放进 More 菜单会混淆，直接移除（用户要求）。
+                        // 放进 More 菜单会混淆，直接移除。
                     }
 
                     item(key = "bottom") { PageBottomSpacer() }
@@ -613,12 +632,12 @@ private fun DownloadScreenContent(
         //
         // 1. **必须在 `layerBackdrop` 录制层之外**：
         //    早期把菜单 / 工具栏 / 弹窗放在录制层内部，它们自己也被录进采样源，
-        //    玻璃组件采样到「自己」，渲染成灰黑涂抹（用户反馈「没有 Glass 材质」）。
+        //    玻璃组件采样到「自己」，渲染成灰黑涂抹。
         //
         // 2. **必须提交到 `TopLayer`**：
         //    `Scaffold` 的绘制顺序是 content → topBar → bottomBar → popupHost。
         //    浮层若只画在 content 里，会被 topBar 下沿的 `bottomContent`
-        //    （这里的 `GlassSegmentedTabRow`）盖住 —— 正是用户截图里
+        //    被 `GlassSegmentedTabRow` 盖住 ——
         //    「下拉菜单在 TabRow 之下」的现象。
         //    `TopLayer` 把内容提交到 `MainShell` 最外层的 `TopLayerHost` 渲染，
         //    天然位于所有 Scaffold 槽位之上。
@@ -687,7 +706,7 @@ private fun DownloadScreenContent(
         //
         // `TopLayer` 的宿主 `TopLayerHost` 位于 `Scaffold` **之外**、绘制更晚，
         // 因此提交到那里的浮层会盖住 `Scaffold.popupHost` 里的 `GlassDialog`
-        // （用户截图：删除确认弹窗的按钮被工具栏压住）。
+        // 。
         //
         // 这里改为直接画在 `Scaffold` 的 content 里：
         // Miuix `ScaffoldLayout` 的 place 顺序是
@@ -705,10 +724,16 @@ private fun DownloadScreenContent(
                 ) {
                     GlassFloatingToolbar(
                         backdrop = if (blurEnabled) backdrop else null,
-                        // `cornerRadius = 20.dp` 对齐 Miuix 官方示例（带文字时两端不宜过圆）
+                        // `cornerRadius = 20.dp`（带文字时两端不宜过圆）
                         cornerRadius = 20.dp,
                     ) {
                         GlassToolbarRow {
+                                ToolbarAction(
+                                    icon = MiuixIcons.Symbol.Edit,
+                                    label = "重命名",
+                                    enabled = selectedKeys.size == 1,
+                                    onClick = { openRenameDialog() },
+                                )
                                 // 分享：调系统分享面板。只在选中一项时可用 ——
                                 // 多文件分享需要 ACTION_SEND_MULTIPLE 与一堆 MIME 处理，
                                 // 这里保持简单：多选时禁用，避免分享出一个空 intent。
@@ -759,14 +784,14 @@ private fun DownloadScreenContent(
                     onDismissRequest = { deleteDialogOpen = false },
                     backdrop = if (blurEnabled) backdrop else null,
                     title = "删除",
-                    // title / summary 都是居中显示（用户要求）
+                    // title / summary 都是居中显示
                     content = {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             Text(
-                                // 文案随选中数量变化（用户要求）：
+                                // 文案随选中数量变化：
                                 // 单个 → 「确定要删除该文件吗？」
                                 // 多个 → 「确定要删除所选的 N 个文件吗？」
                                 text = if (selectedKeys.size > 1) {
@@ -783,7 +808,7 @@ private fun DownloadScreenContent(
                             Spacer(Modifier.height(16.dp))
 
                             // 「同时删除本地文件」：整行可点，但**不需要压暗效果**
-                            // （用户要求）—— `clickable` 的 indication 传 null，
+                            // —— `clickable` 的 indication 传 null，
                             // 整行可点但不显示任何按压叠加层；
                             // 勾选框自身 onClick 置 null，点击交给整行统一处理。
                             Row(
@@ -841,11 +866,35 @@ private fun DownloadScreenContent(
                                         }
                                     },
                                     // `Destructive` 角色会自动把文字与底色换成红色
-                                    // （用户要求「删除用红色」），不需要手写 colors。
+                                    // ，不需要手写 colors。
                                     role = GlassDialogButtonRole.Destructive,
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Text(text = "删除", style = MiuixTheme.textStyles.button)
+                                }
+                            }
+                        }
+                    },
+                )
+
+                // ---- 重命名弹窗 ----
+                RenameDialog(
+                    show = renameDialogOpen,
+                    backdrop = if (blurEnabled) backdrop else null,
+                    textState = renameTextState,
+                    onDismiss = { renameDialogOpen = false },
+                    onConfirm = {
+                        val key = renameTaskKey
+                        val newName = renameTextState.text.toString()
+                        renameDialogOpen = false
+                        if (key != null) {
+                            viewModel.rename(key, newName) { ok ->
+                                scope.launch {
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "已重命名" else "重命名失败",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                             }
                         }
@@ -958,8 +1007,11 @@ private fun TaskCard(
     modifier: Modifier = Modifier,
 ) {
     val entity = task.entity
-
-    // 右侧主操作：暂停 / 继续 / 重试 三选一
+    val context = LocalContext.current
+    // 已完成且有落盘地址的任务，点击可交给系统应用预览
+    val canPreview = !selectionMode &&
+        task.status == DownloadStatus.COMPLETED &&
+        entity.outputUri.isNotBlank()
     val primaryAction: Pair<String, () -> Unit>? = when {
         task.canPause -> "暂停" to onPause
         task.canResume -> "继续" to onResume
@@ -967,7 +1019,7 @@ private fun TaskCard(
         else -> null
     }
 
-    // ## 这是「一行」，由外层 `TaskListCard` 统一包一张卡（用户要求卡片连起来）
+    // ## 这是「一行」，由外层 `TaskListCard` 统一包一张卡
     //
     // 早期每个任务都是独立的 `Card`（各自圆角、各自间距），视觉上是碎片。
     // 现在：**外层一张卡 + 行间细分隔线**，与 Miuix 设置页的分组写法一致。
@@ -999,13 +1051,19 @@ private fun TaskCard(
                 ),
             ),
         cornerRadius = 0.dp,
-        // 不要下沉效果（`Sink` 会缩放到 0.94，用户反馈「不该有下沉」）
+        // 不要下沉效果
         pressFeedbackType = PressFeedbackType.None,
         // Miuix 涟漪（裁剪到本行矩形内）
         showIndication = true,
         // 多选且已勾选时保持按下态 → 持续压暗
         holdDownState = selectionMode && checked,
-        onClick = { if (selectionMode) onToggleChecked() },
+        onClick = {
+            if (selectionMode) {
+                onToggleChecked()
+            } else if (canPreview) {
+                openWithSystem(context, entity.outputUri)
+            }
+        },
         onLongPress = onLongPress,
     ) {
         // 用 **content 槽**版本而不是 title/summary 参数版本。
@@ -1014,13 +1072,16 @@ private fun TaskCard(
         // 长文件名（抖音标题动辄几十字）会换行成 5 行，卡片被撑得很高。
         // 用 content 槽自己放 Text 才能限制单行 + 省略号。
         BasicComponent(
-            // 左：封面（勾选框已移到右侧，见 endActions —— 用户要求「放在卡片右边」）
+            // 左：封面
             startAction = {
                 MediaThumbnail(
                     url = entity.cover,
                     size = 52.dp,
                     cornerRadius = 12.dp,
                     contentDescription = entity.title,
+                    modifier = Modifier.clickable(enabled = canPreview) {
+                        openWithSystem(context, entity.outputUri)
+                    },
                 )
             },
             // 右：多选态显示勾选框，否则显示操作胶囊按钮
@@ -1032,7 +1093,7 @@ private fun TaskCard(
             // `expandHorizontally(expandFrom = Alignment.End)` 让宽度从右往左展开，
             // 配合 `fadeIn` 就是 Miuix 列表项增删的观感。
             //
-            // 用 `folmeSpring` 物理弹簧（与项目其它动效一致），而不是 tween 线性。
+            // 用 `folmeSpring` 物理弹簧，而不是 tween 线性。
             //
             // ## 优先级
             //
@@ -1043,7 +1104,7 @@ private fun TaskCard(
             // 早期写成 `endActions = if (selectionMode) { … } else if (…) { … }` ——
             // 整个 lambda 在**组合期**就被替换掉了，`AnimatedVisibility` 连同它的
             // 动画状态一起被销毁，进场没有起点、出场没有机会播 —— 观感就是
-            // 「勾选框生硬地直接出现/消失」（用户反馈）。
+            // 「勾选框生硬地直接出现/消失」。
             //
             // 现在 `endActions` 恒定存在，内部用 `AnimatedContent` 在
             // 「勾选框」和「操作按钮」两个状态间做**交叉淡入淡出 + 宽度过渡**：
@@ -1055,7 +1116,7 @@ private fun TaskCard(
                 // 之前用 `expandHorizontally` / `shrinkHorizontally` 做宽度过渡，
                 // 它们会**在水平方向裁剪自己的内容** —— 勾选框在展开过程中被切掉一半，
                 // 再加上 `AnimatedContent` 默认 `contentAlignment = TopStart`，
-                // 右侧对齐的勾选框会在动画中露出半截（用户截图里的问题）。
+                // 右侧对齐的勾选框会在动画中露出半截。
                 //
                 // 现在改为：
                 // - 内容交叉淡入淡出（Miuix 的 fadeIn / fadeOut 规格）
@@ -1098,7 +1159,7 @@ private fun TaskCard(
                                 //
                                 // 之前手写的是 72 / 36 / 18 —— 宽度比官方宽 14dp，
                                 // 在「暂停 / 继续 / 重试」这类两字文案下会撑成一个
-                                // 明显偏胖的方块（用户反馈「太丑」）。
+                                // 明显偏胖的方块。
                                 //
                                 // 高度从 36 → 40：官方值，也让两字文字在胶囊里有
                                 // 正确的上下呼吸感（36dp 时文字贴边）。
@@ -1111,7 +1172,7 @@ private fun TaskCard(
                                     // ## 统一用次要色（浅底 + 同色系文字）
                                     //
                                     // 早先「继续 / 重试」用 `textButtonColorsPrimary()`（主色实心蓝），
-                                    // 「暂停」用 `textButtonColors()`。用户要求统一成后者 ——
+                                    // 「暂停」用 `textButtonColors()`，统一成后者 ——
                                     // 卡片右侧这颗胶囊是**行内次级操作**，实心主色过于抢眼，
                                     // 一排卡片下来整列都是蓝块。
                                     //
@@ -1245,7 +1306,7 @@ private fun ToolbarAction(
     } else {
         MiuixTheme.colorScheme.onSurface.copy(alpha = 0.35f)
     }
-    // ## 纯图标按钮（用户要求去掉文字）
+    // ## 纯图标按钮
     //
     // 尺寸取 **Miuix `IconButtonDefaults` 的精确值**（不是目测估计）：
     // - `MinWidth = MinHeight = 40.dp`（触摸区 / 可见区）
@@ -1253,7 +1314,7 @@ private fun ToolbarAction(
     // - 图标 24dp
     //
     // 之前用 48dp + 26dp 图标，实际比官方大了一圈 ——
-    // 用户反复反馈「GlassFloatingToolbar 长宽高还是跟 miuix 不一样」的根源就在这里。
+    // 这就是 `GlassFloatingToolbar` 长宽高与 Miuix 不一致的根源。
     // Miuix 的 `GlassFloatingToolbarDemo` 直接放 `IconButton`，
     // 所以工具栏内部按钮的视觉尺寸就是 40dp。
     //
@@ -1261,7 +1322,7 @@ private fun ToolbarAction(
     //
     // 早期写成 `.clip().clickable().padding()` —— `clickable` 作用在 padding
     // **之外**的 0 尺寸区域，实际只有内容能点，触摸目标极小，
-    // 表现就是「点了没反应」（用户反馈「删除按钮点了没反应」）。
+    // 表现就是「点了没反应」。
     //
     // 正确顺序：先 `size`（固定触摸区）→ 再 `clip`（涟漪裁剪）
     // → 再 `clickable`（整个 size 区域可点）。
@@ -1293,7 +1354,7 @@ private fun ToolbarAction(
 private fun shareTask(context: Context, task: DownloadViewModel.TaskUi) {
     val entity = task.entity
 
-    // ## 本地文件已不存在时用系统 Toast 提示（用户要求）
+    // ## 本地文件已不存在时用系统 Toast 提示
     //
     // 记录还在数据库里，但用户可能在文件管理器里删掉了落盘文件，
     // 或者存储卡被卸载。此时如果照常拉起分享面板，

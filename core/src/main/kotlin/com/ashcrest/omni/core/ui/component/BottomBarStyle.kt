@@ -22,7 +22,7 @@ enum class BottomBarStyle(val storage: String, val label: String) {
     /** HyperOS / Miuix 风格玻璃底栏（现有 `GlassNavigationBar`） */
     DEFAULT("Glass", "HyperOS 玻璃"),
 
-    /** iOS 液态玻璃底栏（移植自 Mishka 的 `IosLiquidGlassNavigationBar`） */
+    /** iOS 液态玻璃底栏 */
     IOS("iOS", "iOS 液态玻璃"),
     ;
 

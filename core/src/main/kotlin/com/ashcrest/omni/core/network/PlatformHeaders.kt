@@ -9,8 +9,7 @@ package com.ashcrest.omni.core.network
  * UA 不对会返回桌面版 HTML（结构完全不同）或直接空响应。
  * 所以「统一一个 UA」是行不通的，必须按平台给。
  *
- * 数据来自参考项目实测（Mori / OmniDownloader / PipePipe / Sealplus /
- * short-video-parser），以及 Arca 的真机验证。
+ * 数据来自各平台接口实测。
  */
 object PlatformHeaders {
 

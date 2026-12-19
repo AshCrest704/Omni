@@ -32,7 +32,7 @@ import androidx.compose.ui.Modifier
  * `MiuixPopupHost`），它们只能画在页面自己的 content 里 —— 于是
  * 「设置页点『强调色』下拉，菜单下半部分被悬浮底栏遮住」。
  *
- * 解法（与 Mishka 同款）：页面不直接渲染浮层，而是通过 [TopLayer] 把浮层
+ * 解法：页面不直接渲染浮层，而是通过 [TopLayer] 把浮层
  * **提交**给一个位于应用最外层、且在底栏**之后**绘制的宿主 [TopLayerHost]，
  * 浮层于是在 DOM 意义上就位于底栏之上，层级问题不再依赖任何 z-index 猜测。
  *

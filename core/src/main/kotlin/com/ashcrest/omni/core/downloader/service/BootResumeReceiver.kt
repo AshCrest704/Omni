@@ -23,7 +23,7 @@ import javax.inject.Inject
  *
  * 因此恢复逻辑有**两条路径**：
  * 1. 本 Receiver（系统侧触发：开机、应用更新、快速开机）
- * 2. `OmniApp.onCreate`（用户侧触发：手动打开应用）
+ * 2. `OmniApp.onCreate`
  *
  * 后者总能兜住 —— 即使用户曾强行停止应用，打开一次就能续上。
  */

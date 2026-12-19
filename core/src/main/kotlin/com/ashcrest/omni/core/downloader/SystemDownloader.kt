@@ -64,7 +64,7 @@ import javax.inject.Singleton
  * 自建引擎走 `MediaStore.Downloads` + `RELATIVE_PATH = "Omni/OmniDownload"`，
  * 可以落在存储根下的 `Omni/` 目录。但系统下载器受 **targetSdk >= Q 的路径限制**：
  * `Helpers.checkDestinationFileRestrictions()` 只允许
- * 1. 应用自己的外部目录（`getExternalFilesDir`，用户不可见），或
+ * 1. 应用自己的外部目录，或
  * 2. **标准公共目录**（`Environment.STANDARD_DIRECTORIES`，含 `Download`）
  *    下的路径。
  *
@@ -226,7 +226,7 @@ class SystemDownloader @Inject constructor(
             )
             // ## 用 `setDestinationUri` 而不是 `setDestinationInExternalPublicDir`
             //
-            // 用户反馈「系统下载器下载的文件没有任何扩展名」。排查过程：
+            // 系统下载器产出的文件曾经没有扩展名。排查过程：
             //
             // 1. 先确认 `fileName` 本身带扩展名（`DownloadPlanner` 用
             //    `resolveExtension` + `MediaNames.fileName` 拼出来的，是对的）；
@@ -263,7 +263,7 @@ class SystemDownloader @Inject constructor(
      * 把相对目录映射成 `DIRECTORY_DOWNLOADS` 下的子路径。
      *
      * 系统下载器只能写标准公共目录，因此统一加 `Download/` 前缀
-     * （与 [OmniPaths.fallbackOf] 的语义一致），再去掉 `Download/` 本身
+     * ，再去掉 `Download/` 本身
      * —— 它已经由 `dirType = DIRECTORY_DOWNLOADS` 提供了。
      *
      * 例：`Omni/OmniDownload` → `Omni/OmniDownload/标题.mp4`

@@ -153,7 +153,7 @@ object FontConverter {
             dataOffset += data.size + ((4 - (data.size % 4)) % 4)
         }
 
-        // 表数据（带 4 字节对齐填充）
+        // 表数据
         tables.forEach { (_, data, _) ->
             out.write(data)
             val pad = (4 - (data.size % 4)) % 4
@@ -221,7 +221,7 @@ object FontConverter {
         writeU32(out, total.toLong())
         writeU16(out, numTables)
         writeU16(out, 0)                                  // reserved
-        // totalSfntSize：解包后的大小 = 12 + 16*n + Σ(对齐后表长)
+        // totalSfntSize：解包后的大小 = 12 + 16*n + Σ
         var sfntSize = 12 + numTables * 16
         recs.forEach { sfntSize += it.data.size + ((4 - (it.data.size % 4)) % 4) }
         writeU32(out, sfntSize.toLong())
@@ -242,7 +242,7 @@ object FontConverter {
             writeU32(out, recs[i].checksum)
         }
 
-        // 数据（4 字节对齐）
+        // 数据
         packed.forEach { (_, data, _) ->
             out.write(data)
             val pad = (4 - (data.size % 4)) % 4

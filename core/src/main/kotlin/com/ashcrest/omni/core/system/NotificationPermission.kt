@@ -17,7 +17,7 @@ import androidx.core.content.ContextCompat
  * 而且 `POST_NOTIFICATIONS` 授予后用户还能在设置里再次关闭。
  *
  * 所以「现在能不能发通知」必须用
- * [NotificationManagerCompat.areNotificationsEnabled] 判断（覆盖全部版本、含用户在设置里的手动关闭），
+ * [NotificationManagerCompat.areNotificationsEnabled] 判断，
  * 而「要不要弹系统权限对话框」才用 `POST_NOTIFICATIONS` 的运行时授权状态判断。
  * 两者混用会出现「13+ 已授予但用户在设置里关了通知 → 以为可以发」的 bug。
  */

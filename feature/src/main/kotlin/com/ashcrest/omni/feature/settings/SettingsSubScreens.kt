@@ -131,10 +131,10 @@ fun BackgroundSettingsScreen(
  * ## 为什么用 `BasicComponent` 而不是自己拼 `Row`
  *
  * 早期实现是 `Row + 两个 Text + weight(1f)`，结果卡片被撑得很窄、行高也没有跟随
- * 设计系统（用户反馈「卡片这么窄」）。Miuix 的 `BasicComponent` 自带：
+ * 设计系统。Miuix 的 `BasicComponent` 自带：
  * - 正确的行高与内边距（`BasicComponentDefaults.InsideMargin`）
  * - 标题 / 副标题的字体阶梯
- * - `endActions` 槽放右侧的值（`RowScope`，天然靠右对齐）
+ * - `endActions` 槽放右侧的值
  *
  * 右侧的值用 `endActions` 而不是 `summary`：`summary` 会换到标题**下方**，
  * 而这种「标签……值」的布局要求两者在同一行两端。

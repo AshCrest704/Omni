@@ -411,7 +411,7 @@ class KuaishouParser @Inject constructor(
             quality = quality,
             variants = if (sorted.isEmpty()) {
                 // 连 manifest/photoUrl 里都没有独立档位时，至少给一条「默认」，
-                // 让下载入口可用（原实现这里直接返回 null → 用户看到「没有可下载的内容」）
+                // 让下载入口可用
                 listOf(
                     TrackVariant(
                         id = "ks:$photoId:default",

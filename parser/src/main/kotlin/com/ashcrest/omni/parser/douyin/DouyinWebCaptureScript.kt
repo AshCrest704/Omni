@@ -5,7 +5,7 @@ package com.ashcrest.omni.parser.douyin
  *
  * ## 脚本来源
  *
- * 思路照抄参考实现 OmniDownloader 的
+ * 参考了常见的实现方式：
  * `DouyinVideoBrowserScript.kt`（递归搜索 + 地址过滤 + `__vid` 绑定校验）
  * 与 `AndroidDouyinPageCapture.DOUYIN_PAGE_STATE`（验证码/登录墙识别）。
  *

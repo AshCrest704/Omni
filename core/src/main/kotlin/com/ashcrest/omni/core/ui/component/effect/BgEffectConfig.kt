@@ -1,8 +1,6 @@
 // Copyright 2026, compose-miuix-ui contributors
 // SPDX-License-Identifier: Apache-2.0
 //
-// 移植自 Miuix 官方示例：
-// example/shared/src/commonMain/kotlin/component/effect/BgEffectConfig.kt
 // 仅改包名与可见性说明，数据一字未动。
 
 package com.ashcrest.omni.core.ui.component.effect

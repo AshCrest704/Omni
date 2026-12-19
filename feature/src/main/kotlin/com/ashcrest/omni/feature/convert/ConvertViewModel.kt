@@ -279,7 +279,7 @@ class ConvertViewModel @Inject constructor(
     }
 
     /**
-     * 批量删除转换记录（可同时删除本地产物文件，行为对齐下载页）。
+     * 批量删除转换记录。
      *
      * @param taskKeys 要删除的记录主键
      * @param deleteLocalFiles 是否同时删除已落盘的产物文件
@@ -302,5 +302,13 @@ class ConvertViewModel @Inject constructor(
 
     fun clearFinished() {
         viewModelScope.launch { convertManager.clearFinished() }
+    }
+
+    /** 重命名一条已完成记录的产物文件；结果通过 [onDone] 回传 */
+    fun rename(taskKey: String, newName: String, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = convertManager.rename(taskKey, newName)
+            withContext(Dispatchers.Main) { onDone(ok) }
+        }
     }
 }

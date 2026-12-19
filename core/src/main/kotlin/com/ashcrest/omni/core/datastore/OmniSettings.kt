@@ -56,7 +56,7 @@ data class OmniSettings(
      * 下次冷启动不该再弹一次系统对话框。
      */
     val notificationAsked: Boolean = false,
-    /** 打开应用时自动读取剪贴板（仅在用户主动进入首页时） */
+    /** 打开应用时自动读取剪贴板 */
     val autoReadClipboard: Boolean = false,
 
     // ---- 外观 ----

@@ -83,7 +83,7 @@ data class DownloadTaskEntity(
     /**
      * 是否由**系统下载器**（`android.app.DownloadManager`）执行。
      *
-     * 系统下载器的任务也会写进任务表（用户要求下载页显示系统下载记录），
+     * 系统下载器的任务也会写进任务表，
      * 用 `resumeState = "system:<downloadId>"` 标记 —— 这样：
      * - 进度 / 完成状态由 `DownloadManager.syncSystemTasks()` 从系统查询回填；
      * - 内部引擎的调度 / 恢复逻辑会跳过它们（不能重复下载）；
@@ -158,7 +158,15 @@ data class ConvertTaskEntity(
     val status: String,
     val progress: Int,
     val errorMessage: String,
+    /** 产物文件 URI */
     val outputUri: String,
+    /**
+     * 产物文件名（含扩展名）。
+     *
+     * 转换完成后由 `ConvertManager` 写入；用户重命名时同步更新。
+     * 空字符串表示老记录（按 sourceName + targetFormat 推导）。
+     */
+    val outputName: String = "",
     /**
      * 产物文件大小（字节）。
      *

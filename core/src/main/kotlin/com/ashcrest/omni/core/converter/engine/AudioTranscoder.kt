@@ -449,7 +449,7 @@ class AudioTranscoder @Inject constructor(
     /**
      * 把临时文件搬到转换输出目录。
      *
-     * 尊重 [ConvertRequest.outputTreeUri]（用户自定义 SAF 目录）；
+     * 尊重 [ConvertRequest.outputTreeUri]；
      * `RELATIVE_PATH` 语义与失败回退统一在 [StorageWriter] 处理。
      */
     private fun publish(

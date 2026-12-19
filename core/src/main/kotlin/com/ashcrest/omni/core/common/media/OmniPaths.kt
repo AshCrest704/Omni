@@ -72,7 +72,7 @@ object OmniPaths {
      *
      * ## 为什么省略 `/storage/emulated/0` 前缀
      *
-     * 用户明确要求：**只省略 `/storage/emulated/0`，`Download` 要保留**。
+     * **只省略 `/storage/emulated/0`，`Download` 要保留**。
      * 因为在文件管理器里 `Download` 是用户能直接看到的顶级目录，
      * 而 `/storage/emulated/0` 是 Android 的内部挂载点，对用户无意义。
      */

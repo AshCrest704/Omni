@@ -82,6 +82,10 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import com.ashcrest.omni.core.ui.component.RenameDialog
 import coil3.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
 import top.yukonga.miuix.kmp.anim.folmeSpring
@@ -142,7 +146,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * ## 布局与下载页一致
  *
  * - 顶栏：返回 + 标题（无额外操作：清理动作已在每张卡片右侧）
- * - 内容：`LazyColumn` + 同款卡片 UI（封面位置放格式图标、单行省略标题、
+ * - 内容：`LazyColumn` + 与下载页相同的卡片 UI（封面位置放格式图标、单行省略标题、
  *   大小/时间那一行、进度条、右侧操作按钮）
  * - **没有 TabRow**（记录只有一种列表，不需要筛选）
 
@@ -186,6 +190,25 @@ private fun ConvertRecordsContent(
     val selectedKeys = remember { mutableStateMapOf<String, Boolean>() }
     var deleteDialogOpen by remember { mutableStateOf(false) }
     var deleteWithLocalFiles by remember { mutableStateOf(false) }
+    // 重命名弹窗：目标 taskKey + 输入框状态
+    var renameDialogOpen by remember { mutableStateOf(false) }
+    var renameTaskKey by remember { mutableStateOf<String?>(null) }
+    val renameTextState = rememberTextFieldState()
+
+    fun outputNameOf(task: ConvertTaskEntity): String {
+        if (task.outputName.isNotBlank()) return task.outputName
+        val ext = TargetFormat.fromKey(task.targetFormat)?.extension
+            ?: task.sourceName.substringAfterLast('.', "")
+        return task.sourceName.substringBeforeLast('.', task.sourceName) + "." + ext
+    }
+
+    fun openRenameDialog() {
+        val key = selectedKeys.keys.firstOrNull() ?: return
+        val task = state.tasks.firstOrNull { it.taskKey == key } ?: return
+        renameTaskKey = key
+        renameTextState.setTextAndPlaceCursorAtEnd(outputNameOf(task))
+        renameDialogOpen = true
+    }
 
     fun exitSelection() {
         selectionMode = false
@@ -204,7 +227,7 @@ private fun ConvertRecordsContent(
     val (animatedTitle, animatedTitleAlpha) =
         rememberAnimatedTopBarTitle(titleTarget, animateOn = selectionMode)
 
-    // ---- 系统分享选中的**结果文件**（用户要求）----
+    // ---- 系统分享选中的**结果文件**----
     //
     // `outputUri` 是 MediaStore 的 `content://` uri，加
     // `FLAG_GRANT_READ_URI_PERMISSION` 后系统相册 / 文件管理器 /
@@ -250,7 +273,7 @@ private fun ConvertRecordsContent(
     // 所以多选态必须从一开始就禁用横滑（`swipeDismiss = None`），
     // 让返回走系统返回键 —— 那条路径由 `BackInterceptorHost` 拦截，
     // 在事件派发**之前**就能决定，不会有半个动画。
-    ModalOverlayHost(active = selectionMode || deleteDialogOpen)
+    ModalOverlayHost(active = selectionMode || deleteDialogOpen || renameDialogOpen)
 
     // 返回手势：优先退出多选，而不是直接返回上一级
     // ## 返回：弹窗 → 多选 → 上一级
@@ -262,6 +285,7 @@ private fun ConvertRecordsContent(
     // 顺序按心理模型：弹窗是最上层临时浮层先关它；再退多选；最后返回上一级。
     BackInterceptorHost {
         when {
+            renameDialogOpen -> { renameDialogOpen = false; true }
             deleteDialogOpen -> { deleteDialogOpen = false; true }
             selectionMode -> { exitSelection(); true }
             else -> false
@@ -273,7 +297,7 @@ private fun ConvertRecordsContent(
         topBar = {
             val baseTitleAlpha = LocalTopAppBarTitleAlpha.current
             GlassTopAppBar(
-                // 标题三态（与下载页一致）：普通态「转换记录」；多选态
+                // 标题三态：普通态「转换记录」；多选态
                 // 有选中项「已选择 X 项」、一项没选「请选择项目」。
                 // 切换走 titleAlpha 淡出→换字→淡入的过渡
                 // （Miuix GlassTopAppBar 的 title 只接受 String）。
@@ -314,7 +338,7 @@ private fun ConvertRecordsContent(
                     }
                 },
                 // 右上角：多选态且有可选项时显示「全选」，否则不显示任何按钮
-                // （下载页同款逻辑：当前页没有可见项时不给空按钮）。
+                // 与下载页一致：当前页没有可见项时不给空按钮。
                 actions = {
                     val hasSelectable = state.tasks.isNotEmpty()
                     val allSelected = hasSelectable &&
@@ -357,7 +381,7 @@ private fun ConvertRecordsContent(
         Box(
             modifier = Modifier.fillMaxSize(),
         ) {
-            // 内容层：layerBackdrop 只挂在**内容**上（与下载页一致）。
+            // 内容层：layerBackdrop 只挂在**内容**上。
             // 工具栏与弹窗在外层 —— 若它们也在录制树里，玻璃采样会把
             // 自身录进去、拿不到背后的列表内容，材质就失效了。
             Box(
@@ -386,7 +410,7 @@ private fun ConvertRecordsContent(
                     // 若再追加 `PageBottomSpacer`（24dp + 底部 inset），
                     // 总高度就会比容器多出一截 —— 列表因此变成「可滚动」，
                     // 用户上滑后 `contentOffset` 变负、顶栏浮起，
-                    // 而空内容滑不回去，返回按钮就一直停在浮起态（用户截图里的现象）。
+                    // 而空内容滑不回去，返回按钮就一直停在浮起态。
                     //
                     // 所以空状态下**提前 return**，只放这一个 item。
                     item(key = "empty") {
@@ -397,7 +421,7 @@ private fun ConvertRecordsContent(
                         )
                     }
                 } else {
-                    // ## 多行连成一张卡（复刻下载页的任务组）
+                    // ## 多行连成一张卡（与下载页的任务组相同）
                     //
                     // 下载页的写法：`LazyColumn` 的 item 无法被外层容器包住，
                     // 所以用「首行圆上角、尾行圆下角、中间直角、行间无间距」拼出整组 ——
@@ -420,7 +444,7 @@ private fun ConvertRecordsContent(
                             },
                             onToggleChecked = {
                                 // 多选态保持：取消勾选最后一项**不自动退出多选**
-                                // （与下载页行为一致；退出靠返回键 / 左上角取消按钮）。
+                                // 。
                                 if (checked) selectedKeys.remove(key) else selectedKeys[key] = true
                             },
                         )
@@ -432,15 +456,15 @@ private fun ConvertRecordsContent(
                 }
             }
             }
-            // ---- 多选浮动工具栏：左「分享」、右「删除」（用户要求）----
+            // ---- 多选浮动工具栏：左「分享」、右「删除」----
             //
             // - 分享：系统分享（`ACTION_SEND` / `ACTION_SEND_MULTIPLE`），
             //   分享的是**结果文件**（`outputUri`，MediaStore 的 content uri，
             //   系统相册 / 文件管理器 / 微信等都能直接读取）。
-            // - 删除：弹出确认弹窗（结构对齐下载页删除弹窗）。
+            // - 删除：弹出确认弹窗。
             // - 不再有「取消」—— 退出多选靠返回手势 / 再点已选项清空。
             //
-            // ## 弹出动画（用户要求，规格对齐下载页）
+            // ## 弹出动画
             //
             // Miuix 的 `GlassFloatingToolbar` 自身不带进出场动画，外层包
             // `AnimatedVisibility`：底部滑入 + 淡入（folme spring 0.85/0.32），
@@ -462,6 +486,12 @@ private fun ConvertRecordsContent(
                 ) {
                     GlassToolbarRow {
                             ToolbarIcon(
+                                icon = MiuixIcons.Symbol.Edit,
+                                label = "重命名",
+                                enabled = selectedKeys.size == 1,
+                                onClick = { openRenameDialog() },
+                            )
+                            ToolbarIcon(
                                 icon = MiuixIcons.Symbol.Share,
                                 label = "分享",
                                 onClick = { shareSelected() },
@@ -479,7 +509,7 @@ private fun ConvertRecordsContent(
                     }
                 }
 
-            // ---- 批量删除确认弹窗（结构对齐下载页删除弹窗）----
+            // ---- 批量删除确认弹窗----
             GlassDialog(
                 show = deleteDialogOpen,
                 onDismissRequest = { deleteDialogOpen = false },
@@ -506,7 +536,7 @@ private fun ConvertRecordsContent(
                         Spacer(Modifier.height(16.dp))
 
                         // 「同时删除本地文件」：整行可点，但**不需要压暗效果**
-                        // （与下载页弹窗行为一致，用户要求）——
+                        // ——
                         // `clickable` 的 indication 传 null；
                         // 勾选框自身 onClick 置 null，点击交给行统一处理。
                         Row(
@@ -570,6 +600,28 @@ private fun ConvertRecordsContent(
                     }
                 },
             )
+
+            // ---- 重命名弹窗 ----
+            RenameDialog(
+                show = renameDialogOpen,
+                backdrop = if (blurEnabled) backdrop else null,
+                textState = renameTextState,
+                onDismiss = { renameDialogOpen = false },
+                onConfirm = {
+                    val key = renameTaskKey
+                    val newName = renameTextState.text.toString()
+                    renameDialogOpen = false
+                    if (key != null) {
+                        viewModel.rename(key, newName) { ok ->
+                            Toast.makeText(
+                                context,
+                                if (ok) "已重命名" else "重命名失败",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
+            )
         }
     }
 }
@@ -607,15 +659,15 @@ private fun EmptyRecords(modifier: Modifier = Modifier) {
 /**
  * 一条转换记录卡片。
  *
- * ## 严格复刻下载页的 `TaskCard`（用户要求）
+ * ## 与下载页 `TaskCard` 相同的布局
  *
  * 布局逐项对齐：
  * | 位置 | 下载页 | 这里 |
  * |---|---|---|
  * | 左 | 视频封面 52dp 圆角 | 目标格式方块 52dp 圆角（同尺寸/同圆角） |
- * | 中上 | 文件名单行中间省略 | 源文件名（同款 `body1` + `MiddleEllipsis`） |
+ * | 中上 | 文件名单行中间省略 | 源文件名（`body1` + `MiddleEllipsis`） |
  * | 中下 | 已下载/总大小 · 时间 | 源大小 · 完成时刻（`Formats.timestamp`） |
- * | 中下 | 进度条 6dp | 同款 6dp 进度条（仅进行中） |
+ * | 中下 | 进度条 6dp | 相同的 6dp 进度条（仅进行中） |
  * | 右 | 暂停/继续/恢复 胶囊 | 取消/清理 胶囊（同尺寸同配色） |
  *
  * ## 为什么抄而不是共用
@@ -640,7 +692,7 @@ private fun ConvertRecordCard(
     // 缩略图点击预览需要 context（`ACTION_VIEW` 交给系统应用）
     val context = LocalContext.current
 
-    // ---- 产物信息：记录代表的是**转换结果**，不是源文件（用户要求）----
+    // ---- 产物信息：记录代表的是**转换结果**，不是源文件----
     //
     // | 项 | 取值 | 例：`云岭翼巡.png` → `doc_pdf` |
     // |---|---|---|
@@ -653,9 +705,11 @@ private fun ConvertRecordCard(
     val targetExt = remember(target) {
         target?.extension?.lowercase() ?: task.targetFormat.lowercase()
     }
-    val resultName = remember(task.sourceName, targetExt) {
-        val base = task.sourceName.substringBeforeLast('.').ifBlank { task.sourceName }
-        "$base.$targetExt"
+    val resultName = remember(task.sourceName, targetExt, task.outputName) {
+        task.outputName.ifBlank {
+            val base = task.sourceName.substringBeforeLast('.').ifBlank { task.sourceName }
+            "$base.$targetExt"
+        }
     }
     val resultIcon = remember(targetExt, target) {
         when {
@@ -689,12 +743,18 @@ private fun ConvertRecordCard(
         pressFeedbackType = PressFeedbackType.None,
         showIndication = true,
         holdDownState = selectionMode && checked,
-        onClick = { if (selectionMode) onToggleChecked() },
+        onClick = {
+            if (selectionMode) {
+                onToggleChecked()
+            } else if (status == DownloadStatus.COMPLETED && task.outputUri.isNotBlank()) {
+                openWithSystem(context, task.outputUri)
+            }
+        },
         onLongPress = onLongPress,
     ) {
         BasicComponent(
             startAction = {
-                // 左槽显示策略：**产物视角**（用户要求）——
+                // 左槽显示策略：**产物视角**——
                 // 记录代表转换结果，缩略图加载的是 `outputUri`（产物文件），
                 // 而不是源文件。
                 //
@@ -724,7 +784,11 @@ private fun ConvertRecordCard(
                         // 图片 → 相册全屏，视频/音频 → 播放器，文档 → 阅读器。
                         // **多选态不触发**：那时点缩略图应当是勾选，由卡片统一处理。
                         // 失败时 `openWithSystem` 会用 Toast 说明，不静默。
-                        .clickable(enabled = !selectionMode && task.outputUri.isNotBlank()) {
+                        .clickable(
+                            enabled = !selectionMode &&
+                                status == DownloadStatus.COMPLETED &&
+                                task.outputUri.isNotBlank(),
+                        ) {
                             openWithSystem(context, task.outputUri)
                         },
                 ) {
@@ -788,7 +852,7 @@ private fun ConvertRecordCard(
             // `endActions = if (selectionMode) {...} else null` 的写法里，
             // `selectionMode` 翻 true 时整个 slot 从 null 直接挂载，
             // `AnimatedVisibility` **首次组合时 `visible` 已是 true** ——
-            // 进场动画根本不会播，勾选框是「直接出现」的（用户反馈）。
+            // 进场动画根本不会播，勾选框是「直接出现」的。
             //
             // 下载页的做法：`AnimatedContent` **始终组合**，
             // 按目标状态渲染内容，切换走 `SizeTransform(clip = false)` +
@@ -818,7 +882,7 @@ private fun ConvertRecordCard(
             },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            // 标题：**结果文件名**（源名 + 目标扩展名，用户要求）。
+            // 标题：**结果文件名**。
             //
             // 记录代表产物：`云岭翼巡.png` → PDF 的记录显示 `云岭翼巡.pdf`，
             // 既保留文件名可读性，又一眼看出转换结果是什么格式。
@@ -833,7 +897,7 @@ private fun ConvertRecordCard(
             )
             Spacer(Modifier.height(3.dp))
 
-            // 副标题：**只显示「结果文件大小 | 完成时间」**（用户要求）
+            // 副标题：**只显示「结果文件大小 | 完成时间」**
             //
             // 不显示进度百分比、不显示进度条：
             // - 转换是秒级任务，进度条来不及看清就消失了，纯属视觉噪音；
@@ -859,7 +923,7 @@ private fun ConvertRecordCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            // 失败原因（唯一保留的附加行：失败必须让用户知道为什么）
+            // 失败原因
             if (status == DownloadStatus.FAILED && task.errorMessage.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -884,7 +948,7 @@ private fun ConvertRecordCard(
  * （否则同一份记录在切换主题后换了颜色，识别价值就没了）。
  */
 
-/** 记录组首/尾行的圆角（与 `CardDefaults.CornerRadius` 一致）。 */
+/** 记录组首/尾行的圆角。 */
 private val RecordCornerRadius = 16.dp
 
 /** 文档转换产物里「本质是图片」的扩展名（素材库无专属图标时退 Picture）。 */
@@ -893,7 +957,7 @@ private val ImageExtensionSet = setOf(
 )
 
 /**
- * 浮动工具栏里的一个图标按钮（与下载页 `ToolbarAction` 同款）。
+ * 浮动工具栏里的一个图标按钮。
  *
  * 40×40dp 触摸区 + 24dp 图标 —— 取 Miuix `IconButtonDefaults` 的精确值。
  */
@@ -902,12 +966,13 @@ private fun ToolbarIcon(
     icon: top.yukonga.miuix.kmp.symbol.VariableSymbol,
     label: String,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     Box(
         modifier = Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -915,7 +980,11 @@ private fun ToolbarIcon(
                 icon.toImageVector(defaultSize = 24.dp)
             },
             contentDescription = label,
-            tint = MiuixTheme.colorScheme.onSurface,
+            tint = if (enabled) {
+                MiuixTheme.colorScheme.onSurface
+            } else {
+                MiuixTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+            },
             modifier = Modifier.size(24.dp),
         )
     }

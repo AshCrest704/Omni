@@ -44,7 +44,7 @@ import javax.inject.Inject
  * 这是 Android 的硬性设计，无法绕过。
  *
  * 因此恢复逻辑有**两条路径**：广播（系统侧触发）+ `OmniApp.onCreate`
- * （用户侧触发），后者总能兜住。
+ * ，后者总能兜住。
  */
 @AndroidEntryPoint
 class DownloadForegroundService : Service() {
@@ -123,7 +123,7 @@ class DownloadForegroundService : Service() {
                     progressMap[task.taskKey]?.total ?: task.totalBytes
                 }
                 val speed = progressMap.values.sumOf { it.speed }
-                // 标题优先显示文件名（对齐系统下载通知的观感）；
+                // 标题优先显示文件名；
                 // 多任务时退回「正在下载 N 个任务」，避免标题过长被截断成省略号。
                 val title = if (total == 1) {
                     tasks.first().fileName.substringAfterLast('/').ifBlank { "正在下载" }

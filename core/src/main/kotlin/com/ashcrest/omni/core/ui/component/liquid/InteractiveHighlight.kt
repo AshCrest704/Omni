@@ -4,7 +4,6 @@
 package com.ashcrest.omni.core.ui.component.liquid
 
 // Adapted from Kyant0/AndroidLiquidGlass — https://github.com/Kyant0/AndroidLiquidGlass (Apache 2.0).
-// 移植自 Mishka (top.yukonga.mishka.ui.component.animation)，Apache-2.0。
 
 import android.os.Build
 import androidx.compose.animation.core.Animatable

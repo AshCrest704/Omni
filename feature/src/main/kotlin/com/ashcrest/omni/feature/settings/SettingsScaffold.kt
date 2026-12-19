@@ -150,7 +150,7 @@ private fun SettingsPageContent(
     // 采样源自带不透明底色：单趟不透明填充，避免录制到透明层后玻璃采到黑块
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 
-    // 「滚动后才浮起」的判定（Mishka `AdaptiveTopAppBar` 同款阈值 + 粘滞语义）：
+    // 「滚动后才浮起」的判定：
     // `rememberIsContentScrolled` 内部用 `contentOffset < -1f`、`overscrollOffset < -1f`
     // 判过滚，并把「向上过滚」的状态**记住**，松手回弹后不归零 ——
     // 内容不足一屏的页面（关于 / 开源许可 / 后台与权限）也能稳定看到悬浮玻璃按钮。
@@ -182,11 +182,11 @@ private fun SettingsPageContent(
                 // Rail 展开时整个顶栏内容右移，避开面板；收起时标题避开居中胶囊
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
-                // 收起侧栏后标题淡出（Mishka 同款）：此时整条内容横贯屏幕，标题多余
+                // 收起侧栏后标题淡出：此时整条内容横贯屏幕，标题多余
                 titleAlpha = LocalTopAppBarTitleAlpha.current,
                 // 悬浮玻璃按钮：**滚动后才出现**。
                 //
-                // 语义见 `rememberIsContentScrolled`：Mishka 的 `contentOffset < -1f` /
+                // 语义见 `rememberIsContentScrolled`：`contentOffset < -1f` /
                 // `overscrollOffset < -1f` 阈值 + **粘滞**，向上过滚触发后松手不归零，
                 // 因此内容不足一屏的二级页（关于 / 开源许可）上滑一次也能稳定浮起。
                 // 注意**不能**恒传 true —— 那会让按钮在页面静止时就带玻璃底，
@@ -277,7 +277,7 @@ internal fun rememberDropdownState(): DropdownState {
  * 一行「标题 + 当前值 + 下拉箭头」的玻璃下拉入口。
  *
  * `glassPopupAnchorRow` 记录整行范围用于面板定位，`glassPopupAnchorValue`
- * 让面板与右侧的值对齐（与 MIUI 下拉偏好观感一致）。
+ * 让面板与右侧的值对齐。
  *
  * 触感反馈照抄 Miuix `GlassDropdownPreference` 的标准做法：
  * 打开面板时 `ContextClick`，选中项时 `Confirm`（见 [DropdownPopup]）。
@@ -363,7 +363,7 @@ internal fun BoxScope.DropdownPopup(
     // ## 展开期间禁用横滑返回
     //
     // `GlassDropdownPopup` 是自绘浮层，`NavDisplay` 完全不知道它开着 ——
-    // 用户手指落在面板上横向一划，整页就开始返回、菜单悬在原地（用户反馈）。
+    // 用户手指落在面板上横向一划，整页就开始返回、菜单悬在原地。
     //
     // 这里把展开状态上报给外壳（`ModalOverlayHost` → `LocalModalOverlay`），
     // 外壳据此把 `swipeDismiss` 切成 `None`。

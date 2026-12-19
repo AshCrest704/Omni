@@ -275,7 +275,7 @@ class MainActivity : ComponentActivity() {
     /**
      * 把写入结果落到用户可见的反馈上。
      *
-     * 成功路径只记日志（不打扰用户）；失败路径一律 Toast —— 这是本任务的核心要求：
+     * 成功路径只记日志；失败路径一律 Toast —— 这是本任务的核心要求：
      * 反射失败**不能静默**，否则用户又会回到「开关是摆设」的困惑里。
      */
     private fun reportOutcome(outcome: PredictiveBackSwitch.Outcome) {
@@ -400,7 +400,7 @@ private fun OmniRoot(
     }
     // ---- 返回事件处理 ----
     //
-    // ## 对齐 Miuix 官方 example：**不在外层注册** `NavigationBackHandler`
+    // ## **不在外层注册** `NavigationBackHandler`
     //
     // `NavDisplay` **内部已经注册了** `PredictiveBackHandlerWithSessions`
     // （`miuix-nav/.../NavDisplay.kt`，`enabled = backStack.size > 1`），
@@ -409,9 +409,9 @@ private fun OmniRoot(
     // 早期本文件在外面又注册了一个 `NavigationBackHandler`，于是
     // **两个 handler 争抢同一个 `OnBackInvokedCallback`** ——
     // 谁最后注册谁生效，而 Compose 的重组顺序不保证稳定，
-    // 表现就是「系统返回手势偶尔完全没反应」（用户多次反馈）。
+    // 表现就是「系统返回手势偶尔完全没反应」。
     //
-    // 官方 example 的写法（`AppContent.kt` 的 `AppNavHost`）只有：
+    // 写法只有：
     // ```kotlin
     // NavDisplay(backStack = backStack, onBack = { navigator.pop() })
     // ```
@@ -471,7 +471,7 @@ private fun OmniRoot(
             )
         }
 
-        // 转换记录（二级页）：与下载页同款布局，但没有 TabRow。
+        // 转换记录（二级页）：与下载页相同布局，但没有 TabRow。
         entry<Route.ConvertRecords>(swipeDismiss = secondarySwipe) {
             ConvertRecordsScreen(
                 onBack = { backStack.removeLastOrNull() },

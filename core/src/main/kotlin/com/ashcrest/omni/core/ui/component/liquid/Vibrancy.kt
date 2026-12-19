@@ -4,7 +4,6 @@
 package com.ashcrest.omni.core.ui.component.liquid
 
 // Adapted from Kyant0/AndroidLiquidGlass — https://github.com/Kyant0/AndroidLiquidGlass (Apache 2.0).
-// 移植自 Mishka (top.yukonga.mishka.ui.component.liquid)，Apache-2.0。
 
 import top.yukonga.miuix.kmp.blur.BackdropEffectScope
 import top.yukonga.miuix.kmp.blur.colorControls

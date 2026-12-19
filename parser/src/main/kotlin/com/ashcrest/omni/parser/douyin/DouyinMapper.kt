@@ -208,7 +208,7 @@ internal object DouyinMapper {
         // 2024 之后的详情响应经常只给 `play_addr_h264` / `play_addr_265` / `play_addr_bytevc1`，
         // 不再给 `play_addr`。原实现只认 `play_addr`/`playAddr`（且还是按路径取，恒 null），
         // 于是一条轨都拿不到 —— 这是「没有可下载的资源」的第二个成因。
-        // 参考实现（OmniDownloader DouyinVideoParser.addresses）也是把所有 play_addr* 一起收集。
+        // 把所有 play_addr* 一起收集。
         if (out.isEmpty()) {
             for (key in PLAY_ADDR_KEYS) {
                 val addr = video.objectFrom(key) ?: continue

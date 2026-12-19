@@ -36,7 +36,7 @@ import androidx.compose.ui.platform.LocalConfiguration
  * 2. 真正裁切 band 的是 `miuix-blur` 的 `layoutLayerBlock`（`clip = true` +
  *    `RectangleShape`）与 `SharpBandOverlay` 的 `clipRect(bandLeft, bandTop, bandRight, bandBottom)`，
  *    两者的矩形都等于 band 自身尺寸 —— 不会越界到内容里。
- * 3. 参照实现 Mishka 的 `AdaptiveTopAppBar` 也是无条件 `progressiveBlur = blurEnabled`，
+ * 3. 无条件 `progressiveBlur = blurEnabled`，
  *    **没有任何窗口形态门控**，分屏 / 小窗下照常开启。
  *
  * 所以「小窗丢模糊」的直接原因就是那道门控本身。本次把它删掉，恢复全窗口开启。

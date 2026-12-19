@@ -68,7 +68,7 @@ data class DeviceIdentity(
 
         /**
          * 缓存：`Build.*` 是静态字段，本身不贵，但 `SystemProps` 走反射 + IPC，
-         * 不要每次重组都读（与 [Vendor] 的做法一致）。
+         * 不要每次重组都读。
          */
         @Volatile
         private var cached: DeviceIdentity? = null

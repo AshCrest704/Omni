@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.painterResource
 import com.ashcrest.omni.core.ui.icon.FileFormatIcons
+import com.ashcrest.omni.core.ui.util.openWithSystem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -142,7 +143,7 @@ fun ConvertScreen(
     // 目标格式下拉的锚点状态（复用设置页那套 DropdownState）
     val targetDropdown = rememberDropdownState()
 
-    // 「滚动后才浮起」：Mishka 同款阈值（`contentOffset < -1f` / `overscrollOffset < -1f`）
+    // 「滚动后才浮起」：阈值（`contentOffset < -1f` / `overscrollOffset < -1f`）
     // + **粘滞**语义 —— 向上过滚触发后记住状态，松手回弹不归零。
     // 未选文件时内容不足一屏，上一版靠 `overscrollOffset != 0f` 只能在过滚瞬间闪一下，
     // 现在上滑一次就稳定保持。判定由 snapshotFlow 驱动，滚动不逐帧重组整页。
@@ -158,7 +159,7 @@ fun ConvertScreen(
     //
     // `state.tasks` 首次组合时是空列表（DAO Flow 异步加载），
     // 随后加载出历史记录 —— 数量从 0 变 N，会被误判成「有任务完成」，
-    // 首次切到本页就弹「转换完成」（用户反馈）。
+    // 首次切到本页就弹「转换完成」。
     //
     // 改为**按任务 key 追踪状态**：
     // - 首次看到某 key → 只记录它的状态，不提示；
@@ -186,7 +187,7 @@ fun ConvertScreen(
     // 官方 Photo Picker（`MediaStore.ACTION_PICK_IMAGES`）在小米等机型上会调到
     // `com.android.photopicker.hyper.HyperMainActivity` —— 那是系统 Photo Picker 的壳，
     // 只有「照片 / 相册」两个扁平分类，**不显示厂商图库的自建相册**
-    // （相机胶卷、截图、微信保存、用户自建相册等）。
+    // 。
     //
     // 所以优先调 `com.miui.gallery.picker.PickGalleryActivity` 这类原生图库 Activity，
     // 找不到再按 OPPO / vivo / 荣耀 / 华为的顺序试，全部失败才退回官方 Photo Picker。
@@ -252,7 +253,7 @@ fun ConvertScreen(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             GlassTopAppBar(
-                // 标题从「转格式」改成「转换格式」（用户要求，与页面语义更完整）
+                // 标题从「转格式」改成「转换格式」
                 title = "转换格式",
                 // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
@@ -263,12 +264,12 @@ fun ConvertScreen(
                 // Rail 展开时整个顶栏内容右移，避开面板；收起时标题避开居中胶囊
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
-                // 收起侧栏后标题淡出（Mishka 同款）：此时整条内容横贯屏幕，标题多余
+                // 收起侧栏后标题淡出：此时整条内容横贯屏幕，标题多余
                 titleAlpha = LocalTopAppBarTitleAlpha.current,
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
-                // 判定来自 rememberIsContentScrolled（Mishka 阈值 + 粘滞），
+                // 判定来自 rememberIsContentScrolled（阈值 + 粘滞），
                 // 避免内容不足一屏（canScrollBackward 恒 false）时按钮没有玻璃底。
                 isContentScrolled = isContentScrolled,
                 actions = {
@@ -320,7 +321,7 @@ fun ConvertScreen(
                 )
             }
 
-            // ---- 目标格式：下拉选择（用户要求改用 GlassDropdownPopup）----
+            // ---- 目标格式：下拉选择----
             //
             // 原来是 `TargetCard` 里一排 `RadioButtonPreference`，格式一多就占半屏。
             // 现在收成一行「目标格式 → 当前值」，点开才展开选项 ——
@@ -353,7 +354,7 @@ fun ConvertScreen(
                     Button(
                         onClick = {
                             viewModel.startConvert()
-                            // 提交反馈：用系统 Toast（用户要求）。
+                            // 提交反馈：用系统 Toast。
                             // 转换是后台任务，页面不会立刻出现结果，没有这句提示
                             // 用户会以为「点了没反应」。
                             Toast.makeText(context, "已开始转换", Toast.LENGTH_SHORT).show()
@@ -441,7 +442,7 @@ fun ConvertScreen(
  *
  * 图片 / 视频 / 文件分成三个按钮，因为它们的**系统选择器不同**：
  * - 图片、视频走 `PickVisualMedia` → 小米 / OPPO / vivo / 荣耀的**相册安全访问控件**
- *   （用户只授予选中媒体的读权限，不是整个相册目录）
+ *   
  * - 文件走 `OpenDocument` → SAF 文档选择器（相册不索引 .mkv / .flac 等格式）
  *
  * 合并成一个「选择文件」按钮的话，用户既拿不到相册的受控授权体验，
@@ -465,7 +466,7 @@ private fun SourceCard(
                     text = "选择一个要转换的文件",
                     style = MiuixTheme.textStyles.body1,
                     // 用 onSurface 而不是 onSurfaceVariantSummary：
-                    // 后者是「说明文字」级别的低对比度灰，作为主提示太暗淡（用户反馈）。
+                    // 后者是「说明文字」级别的低对比度灰，作为主提示太暗淡。
                     color = MiuixTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -490,7 +491,7 @@ private fun SourceCard(
                                 Icon(
                                     // 粗细统一：与底栏、顶栏图标一致用 `SymbolWeights.Regular`（330）。
                                     // 不指定时各符号走自带的 `defaultWeight`，图片/视频/文件并排
-                                    // 看就会有粗有细（用户反馈的「粗细不一致」）。
+                                    // 看就会有粗有细。
                                     imageVector = remember(kind) {
                                         kind.icon.toImageVector(
                                             weight = SymbolWeights.Regular,
@@ -715,14 +716,8 @@ private fun SourceThumbnail(
         modifier = modifier
             .clip(shape)
             .background(MiuixTheme.colorScheme.surfaceContainer)
-            // 点击 → 交给系统处理（相册看大图 / 播放器播视频）。
-            .then(
-                if (isMedia && !previewFailed) {
-                    Modifier.clickable { openWithSystem(context, source.uri) }
-                } else {
-                    Modifier
-                },
-            ),
+            // 所有格式的源文件都可以点击，用系统应用打开预览
+            .clickable { openWithSystem(context, source.uri) },
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -778,41 +773,6 @@ private fun SourceThumbnail(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-        }
-    }
-}
-
-/**
- * 用系统应用打开一个 uri（图片 → 相册，视频 → 播放器）。
- *
- * ## 为什么用 `ACTION_VIEW` 而不是自建预览
- *
- * 用户要求「点击预览图后使用系统自带的相册全屏预览」。系统相册/播放器
- * 天然支持缩放、手势、多图切换，且零维护成本。
- *
- * 失败（没有对应应用 / uri 打不开）时用 Toast 说明，不静默吞掉。
- */
-private fun openWithSystem(context: Context, uriString: String) {
-    val uri = Uri.parse(uriString)
-    val mime = context.contentResolver.getType(uri)
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, mime ?: "*/*")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    runCatching {
-        context.startActivity(intent)
-    }.onFailure {
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "*/*")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                },
-            )
-        }.onFailure {
-            Toast.makeText(context, "没有可以打开该文件的应用", Toast.LENGTH_SHORT).show()
         }
     }
 }

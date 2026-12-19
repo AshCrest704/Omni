@@ -26,7 +26,7 @@ object MemoryPressureMonitor {
     /**
      * 候选 action 列表。
      *
-     * 这些是各厂商文档/参考实现中出现过的名称，**不保证在本机生效**。
+     * 这些是各厂商文档中出现过的名称，**不保证在本机生效**。
      * 顺序无关，全部监听。
      */
     private val CANDIDATE_ACTIONS = listOf(

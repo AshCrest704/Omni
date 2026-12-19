@@ -20,7 +20,7 @@ import android.provider.Settings
  */
 object SystemAdaptation {
 
-    /** 打开通知设置（用户拒绝通知权限后的引导） */
+    /** 打开通知设置 */
     fun openNotificationSettings(context: Context): Boolean = runCatching {
         context.startActivity(
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

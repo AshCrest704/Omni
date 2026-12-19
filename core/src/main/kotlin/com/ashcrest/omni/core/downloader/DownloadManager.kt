@@ -5,6 +5,10 @@ import kotlinx.coroutines.withContext
 import android.net.Uri
 import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.common.text.MediaNames
+import com.ashcrest.omni.core.common.media.MediaType
+import com.ashcrest.omni.core.common.media.normalizeRenamedFileName
+import com.ashcrest.omni.core.common.media.renameStoredFile
+import com.ashcrest.omni.core.downloader.engine.convertWebpToJpeg
 import com.ashcrest.omni.core.database.ConvertTaskDao
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.database.DownloadTaskDao
@@ -156,7 +160,7 @@ class DownloadManager @Inject constructor(
             val accepted = systemDownloader.enqueueWithIds(jobs, current)
             Timber.i("系统下载器：交接 %d/%d 个任务", accepted.size, jobs.size)
             if (accepted.isNotEmpty()) {
-                // 系统下载器的任务也写进任务表（用户要求下载页显示系统下载记录）。
+                // 系统下载器的任务也写进任务表。
                 // 用 `resumeState = "system:<downloadId>"` 标记，进度 / 完成状态
                 // 由 `syncSystemTasks()` 定时从系统 DownloadManager 查询回填。
                 val now = System.currentTimeMillis()
@@ -232,7 +236,7 @@ class DownloadManager @Inject constructor(
         //
         // 只有走 Omni 自建下载器（非系统下载器）时才需要 ——
         // 系统下载器由系统自己的 DownloadManager 处理通知，
-        // 我们再挂一个前台服务只会出现两条通知（用户明确要求不要）。
+        // 我们再挂一个前台服务只会出现两条通知。
         //
         // 前台服务同时承担「后台下载」：Android 会杀普通后台进程，
         // 但带常驻通知的前台服务不会被回收，下载能一直跑。
@@ -265,7 +269,7 @@ class DownloadManager @Inject constructor(
     /**
      * 并发数决策。
      *
-     * 三档语义（与 `OmniSettings.concurrency` 一致）：
+     * 三档语义：
      * - `> 0`：用户点名的并发数，上限 6
      * - `-1`：无限制 —— **不真的无限**，收敛到 [MAX_CONCURRENCY]（16）。
      *   真的开无限个任务会让连接池、内存与运营商的 QoS 一起崩，
@@ -392,24 +396,48 @@ class DownloadManager @Inject constructor(
                                 )
                             }
 
+                            // ---- 图集图片统一转成 JPG 保存 ----
+                            //
+                            // 图集接口返回的图片链接常是 `.webp`，用户希望在落盘前统一转成 `.jpg`。
+                            // 解码失败时保留原文件，不让整条任务失败。
+                            var publishTemp = result.file
+                            var publishName = correctedName
+                            var publishMime = result.contentType
+                            if (task.mediaType == MediaType.IMAGE.name) {
+                                val isWebp = MediaNames.extensionOf(publishName) == "webp" ||
+                                    result.contentType?.contains("webp", ignoreCase = true) == true
+                                if (isWebp) {
+                                    val jpeg = convertWebpToJpeg(result.file)
+                                    if (jpeg != null) {
+                                        publishTemp = jpeg
+                                        publishName = publishName.substringBeforeLast('.', publishName) + ".jpg"
+                                        publishMime = "image/jpeg"
+                                        Timber.i("图集图片转 JPG：%s → %s", correctedName, publishName)
+                                    } else {
+                                        Timber.w("WebP 转 JPG 失败，保留原格式：%s", publishName)
+                                    }
+                                }
+                            }
+
                             // 落盘
                             val uri = MediaStoreWriter(context).publish(
-                                temp = result.file,
-                                displayName = correctedName,
-                                mimeType = MediaStoreWriter.resolveMime(result.contentType, correctedName),
+                                temp = publishTemp,
+                                displayName = publishName,
+                                mimeType = MediaStoreWriter.resolveMime(publishMime, publishName),
                                 relativeDir = task.relativeDir,
                                 customTreeUri = settings.customDownloadTreeUri,
                             )
+                            if (publishTemp != result.file) publishTemp.delete()
                             tempFile.delete()
 
                             val now = System.currentTimeMillis()
-                            if (correctedName != task.fileName) {
+                            if (publishName != task.fileName) {
                                 // 文件名变了要同步回任务表，否则下载页显示的名字
                                 // 与实际落盘文件对不上。DAO 没有单独的改名列，
                                 // 用整行 REPLACE 完成（此处各字段都已确定，不会丢信息）。
                                 dao.upsert(
                                     task.copy(
-                                        fileName = correctedName,
+                                        fileName = publishName,
                                         status = DownloadStatus.COMPLETED.name,
                                         progress = 100,
                                         downloadedBytes = result.totalBytes,
@@ -695,6 +723,32 @@ class DownloadManager @Inject constructor(
     }
 
     /**
+     * 重命名一个已完成任务的落盘文件。
+     *
+     * @return 是否成功；任务未完成、文件已被移动或新名为空时返回 false
+     */
+    suspend fun rename(taskKey: String, newDisplayName: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val task = dao.find(taskKey) ?: return@withContext false
+            if (task.status != DownloadStatus.COMPLETED.name || task.outputUri.isBlank()) {
+                return@withContext false
+            }
+            val name = normalizeRenamedFileName(newDisplayName, task.fileName)
+                ?: return@withContext false
+            if (name == task.fileName) return@withContext true
+            val newUri = renameStoredFile(context, task.outputUri, name)
+                ?: return@withContext false
+            dao.upsert(
+                task.copy(
+                    fileName = name,
+                    outputUri = newUri,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+            true
+        }
+
+    /**
      * 删除一个已落盘的文件。
      *
      * 两类 URI：
@@ -743,7 +797,7 @@ class DownloadManager @Inject constructor(
      *
      * 两条触发路径：
      * 1. 开机广播（系统侧）
-     * 2. Application.onCreate（用户侧）
+     * 2. Application.onCreate
      *
      * 后者总能兜住 —— 用户手动打开一次应用就能续上，
      * 即使应用曾被「强行停止」（此时静态广播被系统冻结）。
@@ -827,7 +881,7 @@ class DownloadManager @Inject constructor(
         for ((downloadId, entity) in idMap) {
             val st = statuses[downloadId]
             if (st == null) {
-                // 系统记录已不存在（用户清掉了系统下载记录）→ 标记失败
+                // 系统记录已不存在→ 标记失败
                 dao.updateStatus(
                     key = entity.taskKey,
                     status = DownloadStatus.FAILED.name,
@@ -851,7 +905,7 @@ class DownloadManager @Inject constructor(
                 // ## 系统下载器完成提示
                 //
                 // 系统下载器全程由系统 DownloadManager 处理，**我们不发任何
-                // 进度通知**（用户明确要求：不要有下载时的进度通知）。
+                // 进度通知**。
                 // 但下载完成是用户关心的事件，这里补一条完成提示，
                 // 点开直达文件。
                 runCatching {

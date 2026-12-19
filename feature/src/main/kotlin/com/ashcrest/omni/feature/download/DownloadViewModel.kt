@@ -166,4 +166,12 @@ class DownloadViewModel @Inject constructor(
             withContext(Dispatchers.Main) { onDone(count) }
         }
     }
+
+    /** 重命名一个已完成任务的落盘文件；结果通过 [onDone] 回传 */
+    fun rename(taskKey: String, newName: String, onDone: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val ok = downloadManager.rename(taskKey, newName)
+            withContext(Dispatchers.Main) { onDone(ok) }
+        }
+    }
 }

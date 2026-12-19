@@ -106,7 +106,7 @@ fun ModalOverlayHost(active: Boolean) {
     // 依赖「acquire 与 release 严格配对」。但只要写错了 key、或者在
     // `active` 快速翻转时漏了一次 dispose，计数就会**永久停在 >0**，
     // 外壳据此把 `swipeDismiss` 一直算成 `None`，
-    // 结果就是「全局返回手势突然不能用」（用户多次反馈的症状）。
+    // 结果就是「全局返回手势突然不能用」。
     //
     // 现在每次 `active` 为 true 都生成一个 token，dispose 时按 token 移除。
     // 即使漏了某次 dispose，也不会让某个无关的 token 被重复释放。
