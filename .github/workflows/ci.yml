@@ -330,8 +330,8 @@ jobs:
           echo "--- release ---"; ls -lh out/release/
 
       # 校验：APK 内部的 versionCode/versionName 必须与文件名一致（防止再次错位）。
-      # 注意 debug 变体有 versionNameSuffix="-debug"，内部 versionName 是 "1.0.0-debug"，
-      # 文件名标签是 "-debug"；release 内部是 "1.0.0"。
+      # debug 的 versionName 由 androidComponents 的 output.versionName.set(debugVersionName)
+      # 覆盖为纯版本名（"1.0.0"，不带 -debug 后缀）；标签只在文件名里。
       - name: Verify APK version matches file name
         if: always()
         run: |
@@ -343,10 +343,9 @@ jobs:
             echo "$f -> $BADGE"
             CODE=$(basename "$f" | sed -E 's/.*\(([0-9]+)\).*/\1/')
             NAME=$(basename "$f" | sed -E 's/^Omni-([0-9.]+)\(.*/\1/')
-            if echo "$f" | grep -q -- '-debug\.apk$'; then EXPECT_NAME="${NAME}-debug"; else EXPECT_NAME="$NAME"; fi
             echo "$BADGE" | grep -q "versionCode='${CODE}'" \
               || { echo "::error::versionCode 与文件名不一致：$f"; exit 1; }
-            echo "$BADGE" | grep -q "versionName='${EXPECT_NAME}'" \
+            echo "$BADGE" | grep -q "versionName='${NAME}'" \
               || { echo "::error::versionName 与文件名不一致：$f"; exit 1; }
           done
           echo "OK: APK 版本号与文件名一致。"
