@@ -37,8 +37,11 @@ on:
   pull_request:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # main 上的每次推送都单独跑一轮：group 带上 sha，连续推送互不取消
+  # （否则连推两笔时后一笔会 cancel 掉前一笔，前一个提交就从未被验证过）。
+  # PR 仍按 ref 归并：同一 PR 更新后取消旧运行，避免排队浪费。
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
   contents: read
