@@ -1,6 +1,10 @@
 package com.ashcrest.omni.core.converter.engine
 
+import com.ashcrest.omni.core.common.native.OmniNative
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import timber.log.Timber
 
 /**
  * 结构化数据互转：JSON / JSONL / YAML / TOML / XML / CSV / TSV。
@@ -51,6 +55,56 @@ object DataConverter {
         val to = normalize(toExt)
         val root = parse(raw, from)
         return write(root, to)
+    }
+
+    /**
+     * 流式转换到 [output] 文件。
+     *
+     * ## 为什么单独提供入口
+     *
+     * [convert] 返回整个结果字符串，调用方必然要把全量内容放进内存 —— 这是
+     * 大文件内存峰值的来源（开发文档 6.5）。本入口对**支持流式**的格式
+     * （JSONL/NDJSON ↔ JSON）走 Rust 逐记录管道，内存占用与文件大小无关；
+     * 其余格式仍复用 [convert]，行为不变。
+     *
+     * @return true 表示走了流式原生路径；false 表示落到 Kotlin 全量实现
+     */
+    fun convertTo(source: File, fromExt: String, toExt: String, output: File): Boolean {
+        val from = normalize(fromExt)
+        val to = normalize(toExt)
+
+        // JSONL → JSON：逐行读、直接写 JSON 数组
+        if (from == "jsonl" && to == "json") {
+            if (streamConvert(source, output, toJson = true, pretty = true)) return true
+        }
+        // JSON → JSONL：浅层切分数组元素，不建 DOM
+        if (from == "json" && to == "jsonl") {
+            if (streamConvert(source, output, toJson = false, pretty = false)) return true
+        }
+
+        output.writeText(convert(source, fromExt, toExt), Charsets.UTF_8)
+        return false
+    }
+
+    /**
+     * 尝试用 Rust 流式管道转换；原生不可用或执行失败时返回 false，
+     * 由调用方回退到 Kotlin 全量实现（不回退就没有「随时可回退」的保障）。
+     */
+    private fun streamConvert(source: File, output: File, toJson: Boolean, pretty: Boolean): Boolean {
+        if (!OmniNative.isAvailable) return false
+        return runCatching {
+            FileInputStream(source).use { input ->
+                FileOutputStream(output).use { out ->
+                    OmniNative.convertData(input, out, toJson = toJson, pretty = pretty)
+                }
+            }
+            true
+        }.getOrElse { t ->
+            // 原生路径失败不能静默：清掉半成品，交给 Kotlin 实现重试一次。
+            output.delete()
+            Timber.w(t, "原生流式数据转换失败，回退 Kotlin 实现：%s → %s", source.name, output.name)
+            false
+        }
     }
 
     private fun normalize(ext: String): String = when (ext.lowercase()) {

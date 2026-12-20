@@ -98,6 +98,21 @@ object OmniNative {
      */
     private external fun nativeSha256Fd(fd: Int, out: ByteArray): Int
 
+    /**
+     * 流式数据格式转换。
+     *
+     * @param toJson true = JSONL → JSON 数组；false = JSON 数组 → JSONL
+     * @return 写入的记录数（>=0）或负错误码
+     *
+     * 两个 fd 的所有权都转移给 Rust 并在返回前关闭。
+     */
+    private external fun nativeConvertData(
+        inFd: Int,
+        outFd: Int,
+        toJson: Boolean,
+        pretty: Boolean,
+    ): Int
+
     // ---------------------------------------------------------------- 公开能力
 
 
@@ -147,6 +162,53 @@ object OmniNative {
     fun sha256(pfd: ParcelFileDescriptor): String {
         val fd = pfd.fileDescriptor ?: throw IOException("ParcelFileDescriptor 已关闭")
         return FileInputStream(fd).use { sha256(it) }
+    }
+
+    /**
+     * 流式数据格式转换，读写都走文件描述符（不把文件读进内存）。
+     *
+     * @param input 已打开的输入流，需能取到 fd（`FileInputStream`）
+     * @param output 已打开的输入流，需能取到 fd
+     * @param toJson true = JSONL/NDJSON → JSON 数组；false = JSON 数组 → JSONL
+     * @param pretty 仅 `toJson = true` 生效：每条记录前换行并两空格缩进
+     * @return 处理的记录数
+     *
+     * @throws IOException 原生不可用、fd 不可用或数据非法时
+     */
+    fun convertData(
+        input: InputStream,
+        output: java.io.OutputStream,
+        toJson: Boolean,
+        pretty: Boolean = false,
+    ): Int {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        if (input !is FileInputStream) {
+            throw IOException("convertData 需要 FileInputStream 作为输入；当前为 ${input.javaClass.name}")
+        }
+        if (output !is java.io.FileOutputStream) {
+            throw IOException("convertData 需要 FileOutputStream 作为输出；当前为 ${output.javaClass.name}")
+        }
+        val inOriginal = input.fd ?: throw IOException("输入流没有有效 fd")
+        val outOriginal = output.fd ?: throw IOException("输出流没有有效 fd")
+
+        val inFd = dupFd(inOriginal)
+        val outFd = try {
+            dupFd(outOriginal)
+        } catch (t: Throwable) {
+            closeQuietly(inFd)
+            throw IOException("复制输出 fd 失败：${t.message}", t)
+        }
+
+        val result = nativeConvertData(inFd, outFd, toJson, pretty)
+        if (result < 0) {
+            // 参数非法时 Rust 未接管 fd，需在这里关闭避免泄漏。
+            if (result == Error.INVALID_ARG) {
+                closeQuietly(inFd)
+                closeQuietly(outFd)
+            }
+            throw IOException("nativeConvertData 失败：${errorName(result)}")
+        }
+        return result
     }
 
     // ---------------------------------------------------------------- 内部工具

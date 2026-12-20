@@ -17,6 +17,7 @@
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+pub mod data;
 pub mod error;
 pub mod hash;
 pub mod jni_bridge;

@@ -63,8 +63,8 @@ class TextFormatConverter @Inject constructor(
 
             when (request.target.engine) {
                 Engine.DATA -> {
-                    val text = DataConverter.convert(srcFile, srcExt, toExt)
-                    tempOut.writeText(text, Charsets.UTF_8)
+                    // 有原生流式管道时走它（JSONL↔JSON），否则内部回退全量实现。
+                    DataConverter.convertTo(srcFile, srcExt, toExt, tempOut)
                 }
                 Engine.SUBTITLE -> {
                     val text = SubtitleConverter.convert(srcFile, srcExt, toExt)

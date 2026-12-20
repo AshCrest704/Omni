@@ -13,7 +13,7 @@
 
 use crate::error::{ERR_INTERNAL, ERR_INVALID_ARG};
 use jni::objects::{JByteArray, JObject};
-use jni::sys::{jint, jstring};
+use jni::sys::{jboolean, jint, jstring};
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -96,4 +96,63 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
         Ok(s) => s.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+/// Unix：从 fd 构造 BufReader 并流式转换。非 Unix 返回不支持。
+#[cfg(target_family = "unix")]
+fn convert_fd_to_fd(in_fd: jint, out_fd: jint, pretty: bool, to_json: bool) -> Result<jint, i32> {
+    use std::os::unix::io::FromRawFd;
+    // SAFETY: 两个 fd 都是 Kotlin 侧 dup 出来、所有权已转移给 Rust 的副本；
+    // 下面的 File 在作用域结束时关闭它们（与 hash 路径同一约定）。
+    let in_file = unsafe { std::fs::File::from_raw_fd(in_fd) };
+    let out_file = unsafe { std::fs::File::from_raw_fd(out_fd) };
+    let reader = std::io::BufReader::with_capacity(64 * 1024, in_file);
+    let writer = std::io::BufWriter::with_capacity(64 * 1024, out_file);
+
+    let result = if to_json {
+        crate::data::jsonl_to_json(reader, writer, pretty)
+    } else {
+        crate::data::json_array_to_jsonl(reader, writer)
+    };
+    match result {
+        Ok(count) => Ok(count as jint),
+        Err(e) => Err(e.code()),
+    }
+}
+
+#[cfg(not(target_family = "unix"))]
+fn convert_fd_to_fd(_in_fd: jint, _out_fd: jint, _pretty: bool, _to_json: bool) -> Result<jint, i32> {
+    Err(crate::error::ERR_UNSUPPORTED)
+}
+
+/// `nativeConvertData(inFd: Int, outFd: Int, toJson: Boolean, pretty: Boolean): Int`
+///
+/// 流式数据格式转换，读写都走文件描述符：
+/// - `toJson = true`：JSONL/NDJSON → JSON 数组
+/// - `toJson = false`：JSON 数组 → JSONL
+///
+/// 返回写入的记录数（>=0），失败返回负错误码：
+/// `ERR_INVALID_ARG`(-1)、`ERR_IO`(-2)、`ERR_INTERNAL`(-4)、
+/// `ERR_UNSUPPORTED`(-5)、`-6` 输入非法（JSON 语法/行超长）。
+///
+/// 两个 fd 的所有权都转移给 Rust 并在返回前关闭；Kotlin 侧只需关闭自己的原 fd。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeConvertData(
+    _env: JNIEnv,
+    _this: JObject,
+    in_fd: jint,
+    out_fd: jint,
+    to_json: jboolean,
+    pretty: jboolean,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if in_fd < 0 || out_fd < 0 {
+            return ERR_INVALID_ARG;
+        }
+        match convert_fd_to_fd(in_fd, out_fd, pretty != 0, to_json != 0) {
+            Ok(n) => n,
+            Err(code) => code,
+        }
+    }));
+    result.unwrap_or(ERR_INTERNAL)
 }
