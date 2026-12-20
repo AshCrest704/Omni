@@ -53,11 +53,11 @@ class ArchiveNativeTest {
     }
 
     @Test
-    fun 生产默认不使用Rust压缩包后端() {
-        // 阶段 3 实测仅 1.03x，按开发文档「无收益就保留 Kotlin」默认关闭。
-        // 若未来打开，必须在这里给出新的实测依据。
-        org.junit.Assert.assertFalse(
-            "默认后端应为 Kotlin（ZIP 解压瓶颈在 IO，Rust 无收益）",
+    fun 生产默认使用Rust压缩包后端() {
+        // 解压受 IO 限制，加速比不大，但语义与 Kotlin 完全一致且无副作用，
+        // 按「有提升且无副作用就用 Rust」的原则默认启用。
+        org.junit.Assert.assertTrue(
+            "默认后端应为 Rust（失败会自动回退 Kotlin）",
             ArchiveConverter.useNativeZipBackend,
         )
     }
@@ -153,6 +153,97 @@ class ArchiveNativeTest {
         val e = runCatching { OmniNative.extractZip(zip, File(dir, "out")) }.exceptionOrNull()
         assertTrue("必须限制条目数：$e", e != null)
         assertTrue(e!!.message!!.contains("ARCHIVE_LIMIT"))
+    }
+
+    // ---------------------------------------------------------------- 差分（Rust vs Kotlin）
+
+    /** 用指定后端解压并返回「相对路径 → 内容」的映射。 */
+    private fun extractTree(zip: File, out: File, native: Boolean): Map<String, String> {
+        val saved = ArchiveConverter.useNativeZipBackend
+        ArchiveConverter.useNativeZipBackend = native
+        try {
+            ArchiveConverter.extract(zip, "zip", out)
+        } finally {
+            ArchiveConverter.useNativeZipBackend = saved
+        }
+        return out.walkTopDown()
+            .filter { it.isFile }
+            .associate { it.relativeTo(out).path.replace('\\', '/') to it.readText() }
+    }
+
+    private fun assertSameTree(name: String, zip: File) {
+        // 注意：不能再用 dir(...) —— 它会 deleteRecursively 把刚生成的 zip 一起删掉。
+        val base = zip.parentFile!!
+        val kOut = File(base, "out-$name-k").apply { deleteRecursively(); mkdirs() }
+        val rOut = File(base, "out-$name-r").apply { deleteRecursively(); mkdirs() }
+        val kTree = extractTree(zip, kOut, native = false)
+        val rTree = extractTree(zip, rOut, native = true)
+        assertEquals("$name：文件树应完全一致", kTree, rTree)
+    }
+
+    @Test
+    fun 差分_普通压缩包() {
+        val dir = dir("diff-normal")
+        val zip = File(dir, "a.zip")
+        makeZip(zip, mapOf("a.txt" to "hello", "sub/b.txt" to "world", "sub/deep/c.txt" to "x".repeat(300)))
+        assertSameTree("normal", zip)
+    }
+
+    @Test
+    fun 差分_空文件() {
+        val dir = dir("diff-emptyfile")
+        val zip = File(dir, "b.zip")
+        ZipOutputStream(zip.outputStream()).use { z ->
+            z.putNextEntry(ZipEntry("empty.txt"))
+            z.closeEntry()
+            z.putNextEntry(ZipEntry("normal.txt"))
+            z.write("content".toByteArray())
+            z.closeEntry()
+        }
+        assertSameTree("emptyfile", zip)
+    }
+
+    @Test
+    fun 差分_中间含dotdot两条路径都拒绝() {
+        // Android 的 ZipInputStream 会拒绝任何含 `..` 的条目名（SafeZipPathValidatorCallback）；
+        // Rust 侧同样拒绝。JVM 的 java.util.zip 不校验，所以这条只能在设备上验证。
+        val dir = dir("diff-innerdotdot")
+        val zip = File(dir, "c.zip")
+        makeZip(zip, mapOf("a/../b.txt" to "safe"))
+
+        val kErr = runCatching {
+            ArchiveConverter.useNativeZipBackend = false
+            ArchiveConverter.extract(zip, "zip", File(dir, "k").apply { mkdirs() })
+        }.exceptionOrNull()
+        val rErr = runCatching {
+            ArchiveConverter.useNativeZipBackend = true
+            ArchiveConverter.extract(zip, "zip", File(dir, "r").apply { mkdirs() })
+        }.exceptionOrNull()
+        assertTrue("Kotlin 路径应拒绝含 .. 的条目：$kErr", kErr != null)
+        assertTrue("Rust 路径应拒绝含 .. 的条目：$rErr", rErr != null)
+    }
+
+    @Test
+    fun 差分_含目录条目() {
+        // 目录条目也计入返回值，两边必须一致
+        val dir = dir("diff-dirs")
+        val zip = File(dir, "d.zip")
+        ZipOutputStream(zip.outputStream()).use { z ->
+            z.putNextEntry(ZipEntry("dir/"))
+            z.closeEntry()
+            z.putNextEntry(ZipEntry("dir/file.txt"))
+            z.write("x".toByteArray())
+            z.closeEntry()
+        }
+        assertSameTree("dirs", zip)
+    }
+
+    @Test
+    fun 差分_空压缩包() {
+        val dir = dir("diff-empty")
+        val zip = File(dir, "e.zip")
+        ZipOutputStream(zip.outputStream()).use { it.finish() }
+        assertSameTree("empty", zip)
     }
 
     // ---------------------------------------------------------------- 性能

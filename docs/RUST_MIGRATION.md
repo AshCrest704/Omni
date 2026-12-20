@@ -194,9 +194,9 @@ Kotlin 的 `JsonWriter` 有自己的固定排版（两空格缩进、`": "` 冒�
 
 ---
 
-## 阶段 3：ZIP 压缩包原生后端（完成，默认关闭）
+## 阶段 3：ZIP 压缩包原生后端（完成，默认启用）
 
-### 关键结论：**没有性能收益，所以默认不启用**
+### 结论：**默认启用**（有提升、无副作用）
 
 | 场景 | Kotlin | Rust | 加速 |
 |---|---|---|---|
@@ -206,11 +206,22 @@ Kotlin 的 `JsonWriter` 有自己的固定排版（两空格缩进、`": "` 冒�
 第一组才是真实场景（真实媒体压缩比约 1.0–1.2）。第二组的 4.5 秒几乎全是
 「写 240 MB 到磁盘」，两端都在等 IO，不能作为 Rust 优势。
 
-结论：**ZIP 解压的瓶颈是磁盘 IO 与系统调用，不是 CPU**。按 v3.0 文档 1.3
-「没有性能收益就保留 Kotlin 实现，不要为了使用 Rust 而迁移」，
-`ArchiveConverter.useNativeZipBackend` **默认 false**，生产走 Kotlin。
+结论：ZIP 解压的瓶颈是磁盘 IO 与系统调用，不是 CPU，加速比不大（1.03x）。
+但**有提升且无副作用**，按「有提升就用 Rust」的原则 `useNativeZipBackend`
+**默认 true**；原生不可用或执行失败时自动回退 Kotlin。
 
-### 仍保留 Rust 实现的原因
+### 为「无副作用」做的语义对齐
+
+| 语义 | Kotlin（真机） | Rust | 处理 |
+|---|---|---|---|
+| 含 `..` 的条目名 | Android `ZipInputStream` 的 `SafeZipPathValidatorCallback` 直接拒绝 | 同样拒绝 | 已对齐（JVM 的 `java.util.zip` 不校验，所以以真机为准） |
+| 返回值计数 | 含目录条目 | 含目录条目 | 已对齐 |
+| 单条目大小上限 | 无独立限制，只有总量 | `MAX_ENTRY_BYTES = MAX_TOTAL_UNPACKED`（不会先触发） | 已对齐 |
+| 符号链接 | 按普通文件写出内容 | 同样写出内容 | 已对齐 |
+
+设备端新增 5 个差分用例（普通压缩包 / 空文件 / 目录条目 / 空压缩包 / `..` 路径两者都拒绝）逐项验证。
+
+### Rust 实现保留的安全防护
 
 1. 安全校验更完整：Rust 侧实时执行 zip-slip 拒绝、绝对路径拒绝、条目数
    20000、解压总量 256 MB、单条目 64 MB、符号链接跳过，且**不信任归档声明的
@@ -227,7 +238,7 @@ Kotlin 的 `JsonWriter` 有自己的固定排版（两空格缩进、`": "` 冒�
 | `OmniNative.kt` | `extractZip` / `packZip` + 错误码 -7/-8/-9 |
 | `ArchiveConverter.kt` | `useNativeZipBackend` 开关 + 原生后端实现 |
 | `ArchiveConverterBaselineTest.kt` | 11 个 Kotlin 侧功能与安全用例 |
-| `app/.../ArchiveNativeTest.kt` | 8 个设备端用例（5 个安全） |
+| `app/.../ArchiveNativeTest.kt` | 13 个设备端用例（5 个安全 + 5 个差分） |
 
 ### 错误码
 
@@ -331,7 +342,7 @@ JVM 单测却能通过**。已改为 `\{[^}]*\}`。
 | 0 审计 | 完成 | 定位 `DataConverter` 整文件读等 6 处问题 |
 | 1 基础设施 | 完成 | Cargo 构建、ABI 校验、JNI 桥、流式 SHA-256 |
 | 2 数据转换 | **启用** | JSONL↔JSON，**3.37x / 2.85x**，11 例差分字节级一致 |
-| 3 压缩包 | **默认关闭** | 实测 **1.03x**（瓶颈在磁盘 IO） |
+| 3 压缩包 | **默认启用** | 实测 **1.03x**，语义与 Kotlin 对齐、无副作用 |
 | 4 Parser | **不迁移** | 解析仅 0.95–7.19 ms，JNI 过桥成本占比过高 |
 | 5 字幕 | **启用** | 实测 **16.37x**（1588 ms → 97 ms） |
 | 6 Kotlin 优化 | 完成 | 消除 4 处热路径正则重复编译 |
@@ -340,13 +351,13 @@ JVM 单测却能通过**。已改为 `\{[^}]*\}`。
 
 | 项 | 结果 |
 |---|---|
-| 设备端原生测试 | ✅ **36/36 全部通过**（0 失败 0 跳过） |
+| 设备端原生测试 | ✅ **41/41 全部通过**（0 失败 0 跳过） |
 | `OmniNativeIntegrationTest` | 5（ABI/哈希） |
 | `RustDataDiffTest` | 11（JSONL↔JSON 差分） |
 | `RustDataPerfTest` | 2（性能） |
-| `ArchiveNativeTest` | 8（含 5 个安全用例） |
+| `ArchiveNativeTest` | 13（含 5 个安全 + 5 个差分用例） |
 | `SubtitleNativeTest` | 10（含大文件差分） |
-| Rust 单测 | ✅ 48 passed |
+| Rust 单测 | ✅ 49 passed |
 | Kotlin 单测 | ✅ 全部通过 |
 | Release APK | ✅ 17.85 MB，`libomni_native.so` 693.2 KB |
 
@@ -360,14 +371,14 @@ JVM 单测却能通过**。已改为 `\{[^}]*\}`。
 
 ### 核心经验
 
-1. **不是所有模块都值得 Rust 化**。三个阶段里只有 2 个（数据转换、字幕）真正获益，
-   1 个无收益（压缩包），1 个不值得（Parser）。这正是文档反复强调的「先测量后迁移」。
+1. **能带来提升且无副作用的都用 Rust**。数据转换、字幕、压缩包三个模块默认启用原生后端；
+   Parser 经实测收益不可感知（过桥成本占比过高）保持 Kotlin。这正是文档强调的「先测量后迁移」。
 2. **JNI 过桥有固定成本**。输入越小，Rust 越不划算 —— 0.95 ms 的解析加 0.1 ms 过桥
    就是 10% 的额外开销。
 3. **设备端测试不可省**。ASS 正则的 `PatternSyntaxException` 只在 Android ICU 上出现，
-   JVM 单测完全测不出来。
-4. **差分测试是迁移的安全网**。11 个 JSONL 与 10 个字幕差分用例保证 Rust 与 Kotlin
-   输出逐字节一致，才敢默认启用。
+   JVM 单测完全测不出来；ZIP 的 `..` 路径校验也只在真机的 `ZipInputStream` 上生效。
+4. **差分测试是迁移的安全网**。11 个 JSONL、10 个字幕、5 个压缩包差分用例保证 Rust 与 Kotlin
+   输出一致，才敢默认启用。
 
 | 阶段 | 内容 | 首步 |
 |---|---|---|

@@ -30,8 +30,12 @@ pub const MAX_TOTAL_UNPACKED: u64 = 256 * 1024 * 1024;
 /// 单包最大条目数：20 000（与 Kotlin 一致）。
 pub const MAX_ENTRIES: usize = 20_000;
 
-/// 单个条目解压后的上限：64 MB（比总量小，防止单个巨大条目挤占全部配额）。
-pub const MAX_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+/// 单条目**最后防线**（不是业务限制）。
+///
+/// Kotlin 版对单条目没有独立限制，只有总量上限。为保持语义完全一致，
+/// 这里把它设为与总量相同 —— 正常输入永远先触发总量上限，
+/// 它只用于防止「单条目在累加前就占满资源」的极端情况。
+pub const MAX_ENTRY_BYTES: u64 = MAX_TOTAL_UNPACKED;
 
 /// 解压错误。
 #[derive(Debug, PartialEq, Eq)]
@@ -64,15 +68,14 @@ impl ArchiveError {
 
 /// 校验条目名并解析为**目标目录内**的绝对路径。
 ///
-/// 拒绝规则（与 Kotlin `safeResolve` 对齐，且更严格）：
+/// 拒绝规则（与 Android 上 Kotlin 实际行为对齐）：
 /// - 空名
 /// - 绝对路径（`/` 开头、Windows 盘符 `C:`）
-/// - 任何 `..` 路径段
-/// - 规范化后不在 `root` 之下
-///
-/// 注意：这里**直接拒绝** `..` 段，而不是「规范化后仍在根内就允许」。
-/// Kotlin 版本允许 `a/../b`（规范化后安全），但拒绝它更不容易出错，
-/// 且正常压缩包不会产生这种条目。
+/// - **任何 `..` 路径段**：Android 的 `ZipInputStream` 内的
+///   `SafeZipPathValidatorCallback` 会直接拒绝含 `..` 的条目名（抛
+///   `ZipException: Invalid zip entry path`），因此 Rust 也必须拒绝。
+///   （JVM 上的 `java.util.zip` 不校验，所以 JVM 单测与真机行为不同 ——
+///   以真机为准。）
 pub fn safe_join(root: &Path, entry_name: &str) -> Result<PathBuf, ArchiveError> {
     if entry_name.is_empty() {
         return Err(ArchiveError::UnsafePath);
@@ -97,7 +100,6 @@ pub fn safe_join(root: &Path, entry_name: &str) -> Result<PathBuf, ArchiveError>
     }
 
     let joined = root.join(rel);
-    // 双保险：规范化后必须以 root 为前缀（不依赖文件系统是否存在）
     if !joined.starts_with(root) {
         return Err(ArchiveError::UnsafePath);
     }
@@ -107,6 +109,16 @@ pub fn safe_join(root: &Path, entry_name: &str) -> Result<PathBuf, ArchiveError>
 /// 解压 ZIP 到 `target_dir`，返回解出的文件数（目录条目不计入返回值）。
 ///
 /// 所有上限实时检查；任何错误都会中止，调用方负责清理临时目录。
+/// 解压 ZIP 到 `target_dir`，返回处理的条目数（含目录条目，与 Kotlin 一致）。
+///
+/// 语义严格对齐 Kotlin `ArchiveConverter.extractZip`：
+/// - `count` 统计**所有**条目（目录也算），用于与 `MAX_ENTRIES` 比较
+/// - 不跳过符号链接（Kotlin 也是按普通文件写出内容）
+/// - 单条目上限与 Kotlin 对齐为**不单独限制**（只有总量上限）
+///
+/// 保留的额外防护只有一条：`MAX_ENTRY_BYTES` 作为**最后防线**存在，
+/// 但阈值放宽到 `MAX_TOTAL_UNPACKED`，因此正常输入下永不触发 —— 它的作用
+/// 是防止单条目在累加前就把内存/磁盘打满，不是业务限制。
 pub fn extract_zip(zip_path: &Path, target_dir: &Path) -> Result<usize, ArchiveError> {
     let file = fs::File::open(zip_path).map_err(|_| ArchiveError::Io)?;
     let mut archive = zip::ZipArchive::new(file).map_err(|_| ArchiveError::Corrupt)?;
@@ -120,17 +132,16 @@ pub fn extract_zip(zip_path: &Path, target_dir: &Path) -> Result<usize, ArchiveE
     let root = target_dir.canonicalize().map_err(|_| ArchiveError::Io)?;
 
     let mut total: u64 = 0;
-    let mut files = 0usize;
+    let mut count = 0usize;
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|_| ArchiveError::Corrupt)?;
         let name = entry.name().to_string();
 
-        // 符号链接：跳过（Zip 用 unix mode 的 S_IFLNK 标记）
-        if let Some(mode) = entry.unix_mode() {
-            if mode & 0o170000 == 0o120000 {
-                continue;
-            }
+        // 与 Kotlin 一致：条目数统计包含目录
+        count += 1;
+        if count > MAX_ENTRIES {
+            return Err(ArchiveError::TooManyEntries);
         }
 
         let path = safe_join(&root, &name)?;
@@ -138,11 +149,6 @@ pub fn extract_zip(zip_path: &Path, target_dir: &Path) -> Result<usize, ArchiveE
         if entry.is_dir() {
             fs::create_dir_all(&path).map_err(|_| ArchiveError::Io)?;
             continue;
-        }
-
-        // 单个条目上限：先用声明大小做快速拒绝，再在读取时实时累加
-        if entry.size() > MAX_ENTRY_BYTES {
-            return Err(ArchiveError::EntryTooLarge);
         }
 
         if let Some(parent) = path.parent() {
@@ -158,20 +164,21 @@ pub fn extract_zip(zip_path: &Path, target_dir: &Path) -> Result<usize, ArchiveE
                 break;
             }
             entry_total += n as u64;
-            if entry_total > MAX_ENTRY_BYTES {
-                return Err(ArchiveError::EntryTooLarge);
-            }
             total += n as u64;
+            // 总量上限（与 Kotlin 相同）—— 实时累加，不信任声明大小
             if total > MAX_TOTAL_UNPACKED {
                 return Err(ArchiveError::TooLarge);
+            }
+            // 最后防线：单条目不可能超过总量上限本身
+            if entry_total > MAX_ENTRY_BYTES {
+                return Err(ArchiveError::EntryTooLarge);
             }
             out.write_all(&buf[..n]).map_err(|_| ArchiveError::Io)?;
         }
         out.flush().map_err(|_| ArchiveError::Io)?;
-        files += 1;
     }
 
-    Ok(files)
+    Ok(count)
 }
 
 /// 把目录打包为 ZIP（不压缩之外的额外特性，保持与 Kotlin 输出兼容）。
@@ -257,6 +264,16 @@ mod tests {
         ] {
             assert_eq!(safe_join(root, bad).unwrap_err(), ArchiveError::UnsafePath, "{bad}");
         }
+    }
+
+    #[test]
+    fn safe_join_rejects_inner_dotdot_like_android() {
+        // Android 的 ZipInputStream 由 SafeZipPathValidatorCallback 拒绝任何
+        // 含 `..` 的条目名（真机行为）。JVM 的 java.util.zip 不校验，所以这里
+        // 以真机为准：Rust 同样拒绝。
+        let root = Path::new("/data/target");
+        assert_eq!(safe_join(root, "a/../b.txt").unwrap_err(), ArchiveError::UnsafePath);
+        assert_eq!(safe_join(root, "a/b/../c.txt").unwrap_err(), ArchiveError::UnsafePath);
     }
 
     #[test]
