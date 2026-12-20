@@ -218,3 +218,40 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
     }));
     result.unwrap_or(ERR_INTERNAL)
 }
+
+// ---------------------------------------------------------------------- 字幕
+
+/// `nativeConvertSubtitle(text: String, from: String, to: String): String`
+///
+/// 字幕格式转换。成功返回转换后的全文；失败返回 null（Kotlin 侧回退 Kotlin 实现）。
+///
+/// 用 String 而不是 fd：字幕是纯文本、体积小（典型 < 5 MB），
+/// 走 JNI 字符串比多一次文件系统往返更直接。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeConvertSubtitle(
+    mut env: JNIEnv,
+    _this: JObject,
+    text: JString,
+    from: JString,
+    to: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Ok(text): Result<String, _> = env.get_string(&text).map(|s| s.into()) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(from): Result<String, _> = env.get_string(&from).map(|s| s.into()) else {
+            return std::ptr::null_mut();
+        };
+        let Ok(to): Result<String, _> = env.get_string(&to).map(|s| s.into()) else {
+            return std::ptr::null_mut();
+        };
+        match crate::subtitle::convert(&text, &from, &to) {
+            Ok(out) => match env.new_string(out) {
+                Ok(s) => s.into_raw(),
+                Err(_) => std::ptr::null_mut(),
+            },
+            Err(_) => std::ptr::null_mut(),
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}

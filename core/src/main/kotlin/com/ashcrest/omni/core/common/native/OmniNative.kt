@@ -28,7 +28,7 @@ import java.io.InputStream
 object OmniNative {
 
     /** 原生 ABI 版本；必须与 `rust/src/lib.rs` 的 `ABI_VERSION` 一致。 */
-    const val ABI_VERSION: Int = 2
+    const val ABI_VERSION: Int = 3
 
     private const val LIBRARY_NAME = "omni_native"
 
@@ -124,6 +124,12 @@ object OmniNative {
      * 安全约束（zip-slip、条目数、解压总量）由 Rust 实时执行。
      */
     private external fun nativeExtractZip(zipPath: String, targetDir: String): Int
+
+    /**
+     * 字幕格式转换。成功返回转换结果；失败返回 null（调用方回退 Kotlin 实现）。
+     * 用 String 传参：字幕是纯文本、体积小，走 JNI 字符串比文件往返更直接。
+     */
+    private external fun nativeConvertSubtitle(text: String, from: String, to: String): String?
 
     /** 把目录打包成 ZIP，返回条目数或负错误码。 */
     private external fun nativePackZip(sourceDir: String, outputZip: String): Int
@@ -237,6 +243,16 @@ object OmniNative {
         val n = nativeExtractZip(zip.absolutePath, targetDir.absolutePath)
         if (n < 0) throw IOException("nativeExtractZip 失败：${errorName(n)}")
         return n
+    }
+
+    /**
+     * 字幕格式转换（SRT / VTT / ASS / LRC / TXT）。
+     *
+     * @return 转换结果；原生不可用或转换失败时返回 null，调用方应回退 Kotlin 实现。
+     */
+    fun convertSubtitle(text: String, from: String, to: String): String? {
+        if (!ensureLoaded()) return null
+        return runCatching { nativeConvertSubtitle(text, from, to) }.getOrNull()
     }
 
     /** 把 [sourceDir] 打包为 [outputZip]，返回条目数。 */

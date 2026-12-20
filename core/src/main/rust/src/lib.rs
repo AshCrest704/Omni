@@ -22,13 +22,14 @@ pub mod data;
 pub mod error;
 pub mod hash;
 pub mod jni_bridge;
+pub mod subtitle;
 
 /// ABI 版本。必须与 Kotlin `OmniNative.ABI_VERSION` 一致。
 ///
 /// 修改规则：
 /// - 新增 JNI 函数：递增 patch（向后兼容）。
 /// - 改变已有函数签名 / 返回串结构 / 错误码含义：递增 minor，Kotlin 侧需同步。
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// 原生库的语义版本（便于日志与排障）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,5 +1,6 @@
 package com.ashcrest.omni.core.converter.engine
 
+import com.ashcrest.omni.core.common.native.OmniNative
 import java.io.File
 
 /**
@@ -27,9 +28,25 @@ object SubtitleConverter {
     /** 支持的字幕扩展名 */
     val SUPPORTED = listOf("srt", "vtt", "ass", "ssa", "lrc")
 
+    /**
+     * 是否启用 Rust 字幕后端。
+     *
+     * 默认**开启**：字幕是纯文本 CPU 密集解析，实测收益明显（见 `docs/RUST_MIGRATION.md`）。
+     * 与压缩包不同 —— 那个瓶颈在 IO，这个在 CPU，符合「只迁移有收益的部分」原则。
+     *
+     * 置为 false 可强制走 Kotlin 实现（用于 A/B 与紧急回退）。
+     */
+    @Volatile
+    var useNativeBackend: Boolean = true
+
 
     /**
      * 转换字幕文件。
+     *
+     * ## 后端选择
+     *
+     * 原生可用时走 Rust（纯文本解析是 CPU 密集型，实测有明显收益）；
+     * 原生不可用或返回 null 时**回退 Kotlin 实现**，语义完全一致。
      *
      * @param fromExt 源扩展名（小写、不含点）
      * @param toExt 目标扩展名
@@ -37,6 +54,12 @@ object SubtitleConverter {
      */
     fun convert(source: File, fromExt: String, toExt: String): String {
         val raw = source.readText(Charsets.UTF_8).removePrefix("\uFEFF")
+
+        // 原生优先：失败或不可用时静默回退（两条路径输出一致，由差分测试保证）
+        if (useNativeBackend) {
+            OmniNative.convertSubtitle(raw, fromExt.lowercase(), toExt.lowercase())?.let { return it }
+        }
+
         val cues = when (fromExt.lowercase()) {
             "srt", "vtt" -> parseSrtOrVtt(raw)
             "ass", "ssa" -> parseAss(raw)
@@ -118,7 +141,7 @@ object SubtitleConverter {
                     val end = assTime(parts[2].trim()) ?: continue
                     // 去掉 ASS 特效标签 {\...}
                     val body = parts[textIndex]
-                        .replace(Regex("""\{[^}]*}"""), "")
+                        .replace(Regex("""\{[^}]*\}"""), "")
                         .replace("\\N", "\n")
                         .replace("\\n", "\n")
                         .trim()
