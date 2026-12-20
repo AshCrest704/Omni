@@ -303,14 +303,20 @@ jobs:
       - name: Assemble release APK
         run: ./gradlew assembleRelease --console=plain --stacktrace -PskipApkPublish
 
-      # 把产物改成带版本号的可读文件名（与本地发布命名一致）。
-      # debug 与 release 分目录，避免 release 的 glob 把 debug APK 也匹配进去。
+      # 把产物改成带版本号的可读文件名（与本地发布命名一致）：
+      # 软件名 + 版本名 (code版本) + 构建类型标签，如 Omni-1.0.0(188)-release.apk / Omni-1.0.0(188)-debug.apk。
+      #
+      # **版本号直接取 version.properties**：本地维护机构建会 +1 并回写该文件
+      # （= 本地最新构建版本号）；CI 传 -PskipApkPublish 不回写，app/build.gradle.kts
+      # 在 isCiBuild 时直接沿用文件里的值 —— 因此 CI 产物与本地最新构建同号同名。
+      # 最后用 aapt2 校验 APK 内部 versionCode/versionName 与文件名一致。
       - name: Rename APK artifacts
         if: always()
         run: |
           set -euo pipefail
-          VERSION=$(grep '^versionName=' version.properties | cut -d= -f2)
-          CODE=$(grep '^versionCode=' version.properties | cut -d= -f2)
+          VERSION=$(grep '^versionName=' version.properties | cut -d= -f2 | tr -d '\r')
+          CODE=$(grep '^versionCode=' version.properties | cut -d= -f2 | tr -d '\r')
+          echo "versionName=$VERSION versionCode=$CODE"
           mkdir -p out/debug out/release
           for f in app/build/outputs/apk/debug/*.apk; do
             [ -f "$f" ] || continue
@@ -318,10 +324,32 @@ jobs:
           done
           for f in app/build/outputs/apk/release/*.apk; do
             [ -f "$f" ] || continue
-            cp "$f" "out/release/Omni-${VERSION}(${CODE}).apk"
+          cp "$f" "out/release/Omni-${VERSION}(${CODE})-release.apk"
           done
           echo "--- debug ---"; ls -lh out/debug/
           echo "--- release ---"; ls -lh out/release/
+
+      # 校验：APK 内部的 versionCode/versionName 必须与文件名一致（防止再次错位）。
+      # 注意 debug 变体有 versionNameSuffix="-debug"，内部 versionName 是 "1.0.0-debug"，
+      # 文件名标签是 "-debug"；release 内部是 "1.0.0"。
+      - name: Verify APK version matches file name
+        if: always()
+        run: |
+          set -euo pipefail
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 | head -1)
+          for f in out/debug/*.apk out/release/*.apk; do
+            [ -f "$f" ] || continue
+            BADGE=$("$AAPT" dump badging "$f" | head -1)
+            echo "$f -> $BADGE"
+            CODE=$(basename "$f" | sed -E 's/.*\(([0-9]+)\).*/\1/')
+            NAME=$(basename "$f" | sed -E 's/^Omni-([0-9.]+)\(.*/\1/')
+            if echo "$f" | grep -q -- '-debug\.apk$'; then EXPECT_NAME="${NAME}-debug"; else EXPECT_NAME="$NAME"; fi
+            echo "$BADGE" | grep -q "versionCode='${CODE}'" \
+              || { echo "::error::versionCode 与文件名不一致：$f"; exit 1; }
+            echo "$BADGE" | grep -q "versionName='${EXPECT_NAME}'" \
+              || { echo "::error::versionName 与文件名不一致：$f"; exit 1; }
+          done
+          echo "OK: APK 版本号与文件名一致。"
 
       # 打印签名指纹，确认 CI 产物用的是哪个密钥。
       - name: Verify APK signatures

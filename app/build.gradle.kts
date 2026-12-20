@@ -26,7 +26,18 @@ val baseVersionCode: Int = versionProps.getProperty("versionCode")?.toIntOrNull(
 /** 语义版本名，直接取自 version.properties，与 code 无关 */
 val appVersionName: String = versionProps.getProperty("versionName")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
-val buildVersionCode: Int = baseVersionCode + 1
+/**
+ * CI 构建标记：CI 用 `-PskipApkPublish`（非 Windows 也天然不发布）。
+ *
+ * 本地维护机构建会 +1 并在发布任务里回写 version.properties（= 本地最新构建版本号）；
+ * CI 构建**不**回写，因此它直接沿用 version.properties 里已回写的值 ——
+ * 这样 CI 产物的版本号与本地最新构建完全一致，不会再出现「本地 188、CI 187」的错位。
+ */
+val isCiBuild: Boolean =
+    gradle.startParameter.projectProperties.containsKey("skipApkPublish") ||
+        !System.getProperty("os.name").startsWith("Windows", ignoreCase = true)
+
+val buildVersionCode: Int = if (isCiBuild) baseVersionCode else baseVersionCode + 1
 val buildVersionName: String = appVersionName
 
 /**
@@ -336,9 +347,10 @@ fun publishApk(variant: String, bumpVersion: Boolean = true) {
         return
     }
 
-    // 产物命名：软件名 + 版本号 + （code版本），如 Omni-1.0.0(1).apk
-    // debug 在末尾追加 -debug 标记，便于与 release 区分。
-    val suffix = if (variant == "release") "" else "-debug"
+    // 产物命名：软件名 + 版本名 + （code版本）+ 构建类型标签，
+    // 如 Omni-1.0.0(188)-release.apk / Omni-1.0.0(188)-debug.apk。
+    // release 与 debug 都带标签，便于直接区分。
+    val suffix = "-$variant"
     val code = if (variant == "release") buildVersionCode else debugVersionCode
     val name = if (variant == "release") buildVersionName else debugVersionName
     val fileName = "Omni-${name}(${code})${suffix}.apk"
