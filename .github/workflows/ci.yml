@@ -194,6 +194,24 @@ jobs:
           distribution: temurin
           java-version: '25'
 
+      # Rust 原生核心（core/src/main/rust）需要 cargo + aarch64 目标。
+      # 版本与本地一致（stable），并由 rust-toolchain 之外的 rustup target 显式安装。
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      # Cargo 依赖缓存：首次编译 ~30s，命中后几乎为 0。
+      - name: Cache Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            core/src/main/rust/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('core/src/main/rust/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
       # setup-gradle v6：缓存开关默认由 action 自己按分支决定（默认分支写、PR 只读）。
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -267,6 +285,11 @@ jobs:
           sed -i "s|^org.gradle.java.installations.paths=.*|org.gradle.java.installations.paths=$JAVA_HOME|" \
             gradle.properties
           grep '^org.gradle.java.installations' gradle.properties
+
+      # Rust 侧单测（纯逻辑，不依赖设备）：哈希实现的正确性由它保证，
+      # 设备上的 JNI 集成测试再验证跨语言一致性。
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path core/src/main/rust/Cargo.toml --lib
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --console=plain --stacktrace -PskipApkPublish

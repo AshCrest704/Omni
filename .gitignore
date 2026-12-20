@@ -35,3 +35,5 @@ signing.properties
 .jvm/
 # FFmpegKitNext 的 AAR（上游不发布预编译产物，由 CI 构建后拉取，不入 git）
 third_party/maven/
+# Rust 原生核心的构建产物（每次构建由 Cargo 生成，不入库）
+core/src/main/rust/target/

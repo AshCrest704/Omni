@@ -305,6 +305,10 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(kotlin("test"))
+    // JNI 集成测试（真机/模拟器）：验证 loadLibrary、ABI 校验与 fd 传递
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
 
 // ---------------------------------------------------------------------------

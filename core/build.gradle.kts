@@ -16,6 +16,8 @@ android {
 
     defaultConfig {
         minSdk = 36
+        // JNI 集成测试跑在设备上；测试 APK 与 app 用同一个 runner。
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -25,6 +27,26 @@ android {
 
     // 含原 core:ui，必须开 Compose
     buildFeatures { compose = true }
+
+    // Rust 原生核心（libomni_native.so）的打包来源：
+    // 由 rust.gradle.kts 的 buildRustNative 任务生成到 build/rust/jniLibs，
+    // Gradle 只负责打包。Android SourceSet 的 jniLibs 不接受 Provider，
+    // 这里取具体 File 路径；目录在任务执行前可能不存在，Gradle 会忽略缺失的 srcDir。
+    sourceSets.getByName("main").jniLibs.srcDir(
+        layout.buildDirectory.dir("rust/jniLibs").get().asFile,
+    )
+
+    // jniLibs 必须以传统方式（未压缩 + 页对齐）打包。
+    //
+    // 默认情况下 AGP 会把 .so 压进 APK 的一个特殊 zip 段，运行时通过
+    // `base.apk!<n>` 定位；但 Android 15+ 要求 native 库页对齐，压缩存储时
+    // 部分 ROM/翻译层会报 `dlopen failed: library "libomni_native.so" not found`。
+    // 与 app 模块保持一致（FFmpegKitNext 同样要求 legacy packaging）。
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 
     testOptions {
         // MonetGlassThemeTest 直接驱动 Compose Runtime 跑最小组合。
@@ -106,4 +128,12 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
+    // JNI 集成测试需要设备：验证 loadLibrary / ABI 校验 / fd 传递 / 哈希一致性
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
+
+// Rust 原生核心（libomni_native.so）的 Cargo 构建。
+// 单独成文件：属于构建基础设施，与业务依赖声明分开；产物不提交 Git。
+apply(from = "rust.gradle.kts")
