@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -38,6 +40,7 @@ import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
 import com.ashcrest.omni.core.ui.component.LocalTopBarStartInset
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
+import com.ashcrest.omni.core.ui.component.liquid.rememberMiuixNavBottomPadding
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import com.ashcrest.omni.feature.convert.ConvertScreen
 import com.ashcrest.omni.feature.home.HomeScreen
@@ -398,20 +401,36 @@ private fun MainShellContent(
                     contentAlignment = Alignment.BottomCenter,
                 ) {
                     when (bottomBarStyle) {
-                        BottomBarStyle.DEFAULT -> GlassNavigationBar(
-                            items = navItems,
-                            selectedIndex = tabState.selectedPage,
-                            onSelect = { index -> tabState.animateToPage(index) },
-                            backdrop = if (blurEnabled) backdrop else null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                // 左右留白：把底栏收窄，两侧露出更多背景。
-                                // 24dp 时底栏几乎贴满，观感偏「实心长条」；加宽到 48dp 后
-                                // 悬浮感明显，也符合 HyperOS 胶囊底栏的留白比例。
-                                // 只收窄外层容器，不缩小单个导航项的触摸目标
-                                // （`GlassNavigationBar` 内部按可用宽度均分，项仍够大）。
-                                .padding(horizontal = BottomBarHorizontalInset),
-                        )
+                        BottomBarStyle.DEFAULT -> {
+                            // Miuix 参考源码把普通底部留白的最小值由 24dp 调到 21dp
+                            // （NavigationBarMinimumBottomPadding，与 iOS 的 21pt 间隙对齐）。
+                            // 我们依赖的 0.9.5-rc06 发布产物内部仍是 24dp，且该 Modifier 是
+                            // internal，因此关闭 `defaultWindowInsetsPadding` 并在此等价补齐：
+                            // 横向 = displayCutout ∪ navigationBars 的 Horizontal；
+                            // 底部 = rememberMiuixNavBottomPadding()（min 21dp）。
+                            val cutout = WindowInsets.displayCutout
+                            val navBars = WindowInsets.navigationBars
+                            val horizontalInsets = remember(cutout, navBars) {
+                                cutout.union(navBars).only(WindowInsetsSides.Horizontal)
+                            }
+                            GlassNavigationBar(
+                                items = navItems,
+                                selectedIndex = tabState.selectedPage,
+                                onSelect = { index -> tabState.animateToPage(index) },
+                                backdrop = if (blurEnabled) backdrop else null,
+                                defaultWindowInsetsPadding = false,
+                                modifier = Modifier
+                                    .windowInsetsPadding(horizontalInsets)
+                                    .fillMaxWidth()
+                                    // 左右留白：把底栏收窄，两侧露出更多背景。
+                                    // 24dp 时底栏几乎贴满，观感偏「实心长条」；加宽到 48dp 后
+                                    // 悬浮感明显，也符合 HyperOS 胶囊底栏的留白比例。
+                                    // 只收窄外层容器，不缩小单个导航项的触摸目标
+                                    // （`GlassNavigationBar` 内部按可用宽度均分，项仍够大）。
+                                    .padding(horizontal = BottomBarHorizontalInset)
+                                    .then(rememberMiuixNavBottomPadding()),
+                            )
+                        }
 
                         BottomBarStyle.IOS -> IosLiquidGlassNavigationBar(
                             items = navItems,
