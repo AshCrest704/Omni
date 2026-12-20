@@ -73,9 +73,10 @@ class JimengParser @Inject constructor(
         return ParseResult.Success(listOf(media))
     }
 
+
     private fun extractItem(html: String, itemId: String): JsonObject? {
         // Next.js 的 __NEXT_DATA__ 是标准 JSON，优先用它
-        Regex("""<script[^>]+id=["']__NEXT_DATA__["'][^>]*>(.*?)</script>""", RegexOption.DOT_MATCHES_ALL)
+        NEXT_DATA_SCRIPT
             .find(html)?.groupValues?.getOrNull(1)?.let { raw ->
                 runCatching {
                     ParseSupport.lenientJson.parseToJsonElement(raw).obj()
@@ -140,6 +141,12 @@ class JimengParser @Inject constructor(
     )
     private companion object {
         val MARKERS = ParseSupport.ROUTER_MARKERS
+
+        /** Next.js 内嵌数据脚本。每次解析都会用到，必须只编译一次。 */
+        val NEXT_DATA_SCRIPT = Regex(
+            """<script[^>]+id=["']__NEXT_DATA__["'][^>]*>(.*?)</script>""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
 
         val ID_PATTERNS = listOf(
             Regex("""/(?:ai-tool|work|share|detail)/([a-zA-Z0-9_-]{8,})"""),

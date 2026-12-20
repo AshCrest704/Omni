@@ -456,9 +456,14 @@ internal object DouyinMapper {
         ).toString()
     }.getOrDefault(url)
 
-    /** 只在 query 里没有该参数时追加，避免覆盖平台已给的值 */
+    /**
+     * 只在 query 里没有该参数时追加，避免覆盖平台已给的值。
+     *
+     * 不用正则：key 是动态参数，每次 `Regex(...)` 都要重新编译模式；
+     * 直接用「分隔符 + key + =」的子串查找，语义等价且无编译开销。
+     */
     private fun appendQueryIfAbsent(url: String, key: String, value: String): String {
-        if (Regex("""[?&]$key=""").containsMatchIn(url)) return url
+        if (url.contains("?$key=") || url.contains("&$key=")) return url
         val separator = if (url.contains('?')) '&' else '?'
         return "$url$separator$key=$value"
     }

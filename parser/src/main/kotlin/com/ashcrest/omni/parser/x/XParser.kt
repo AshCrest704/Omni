@@ -179,7 +179,7 @@ class XParser @Inject constructor(
 
         val bitrate = node.long("bitrate")
         // 从 URL 里推断分辨率：形如 /vid/avc1/1280x720/xxx.mp4
-        val sizeMatch = Regex("""/(\d{2,4})x(\d{2,4})/""").find(url)
+        val sizeMatch = DIMENSION_IN_PATH.find(url)
         val width = sizeMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
         val height = sizeMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
 
@@ -218,6 +218,14 @@ class XParser @Inject constructor(
 
     private companion object {
         const val SYNDICATION_API = "https://cdn.syndication.twimg.com/tweet-result"
+
+        /**
+         * 从 CDN 路径里提取分辨率，形如 `/vid/avc1/1280x720/xxx.mp4`。
+         *
+         * 提到 companion 而非常量在调用点构造：每条 track 都会走这里，
+         * 每次 `Regex(...)` 都要重新编译模式，属于纯浪费。
+         */
+        val DIMENSION_IN_PATH = Regex("""/(\d{2,4})x(\d{2,4})/""")
 
         val ID_PATTERNS = listOf(
             Regex("""/status(?:es)?/(\d{10,25})"""),
