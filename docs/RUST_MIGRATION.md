@@ -251,7 +251,123 @@ versionCode 比历史 APK 还小（172 vs 已发布的 180），会造成「装�
 
 ---
 
-## 阶段 4 起：后续计划
+## 阶段 4：平台解析器（结论：不迁移 Rust）
+
+### Profiling 数据（JVM，真实结构模拟）
+
+| 场景 | 耗时 |
+|---|---|
+| 典型 API 响应（50 条 / 12 KB） | **0.95 ms** |
+| 大型响应（1000 条 / 0.2 MB） | **7.19 ms** |
+| 单次正则匹配（3 条模式） | **0.19 ms** |
+
+### 决策依据
+
+JNI 往返约 0.1 ms。在 0.95 ms 的场景下，光过桥就占 >10%，收益被抵消；
+在 7.19 ms 的场景下绝对收益只有几毫秒，用户完全感知不到，还要承担
+「Kotlin/Rust 两套解析器语义漂移」的长期维护成本。
+
+v3.0 文档 8.2 明确写道：**「单次短文本解析通常不值得跨 JNI 边界」**。
+因此 Parser 保持纯 Kotlin，不迁移。
+
+基准保留为 `ParserPerfBaselineTest`，后续若解析器结构大变可重新测量。
+
+---
+
+## 阶段 5：字幕转换（完成，**默认开启**，实测 16.37x）
+
+### 这是本次迁移收益最大的模块
+
+字幕是**纯文本 CPU 密集解析**：无 IO、无网络、大量正则与字符串拼接，
+正是 Rust 的优势区间。
+
+| 场景 | Kotlin | Rust | 加速 |
+|---|---|---|---|
+| srt→ass（5000 条 / 0.3 MB，设备实测） | 1588.8 ms | 97.1 ms | **16.37x** |
+| srt→vtt（2000 条 / 193 KB，JVM） | 107.5 ms | — | — |
+| srt→ass（50000 条 / 4.8 MB，JVM） | 590.6 ms | — | — |
+
+### 实现
+
+| 文件 | 作用 |
+|---|---|
+| `core/src/main/rust/src/subtitle.rs` | SRT/VTT/ASS/LRC 解析与序列化 + 12 个单测 |
+| `jni_bridge.rs` | `nativeConvertSubtitle(text, from, to)` |
+| `SubtitleConverter.kt` | `useNativeBackend` 开关，**默认 true** |
+
+**关键优化**：用字节扫描替代正则。Kotlin 版的 `parseSrtOrVtt` 每一行都跑一次
+复杂时间轴正则，这是 1588 ms 的主要来源；Rust 版手写 `parse_timeline` 后降到 97 ms。
+
+### 顺带修复的真实 bug
+
+`SubtitleConverter.kt` 里 ASS 解析用 `Regex("""\{[^}]*}""")` —— **`{` 未转义**。
+JVM 的 `java.util.regex` 容忍这种写法，但 Android 的 ICU 正则把它当量词起始，
+直接抛 `PatternSyntaxException`。结果：**带样式标签的 ASS 字幕在真机上必然转换失败，
+JVM 单测却能通过**。已改为 `\{[^}]*\}`。
+
+这个 bug 说明：涉及正则的代码必须在设备上跑，JVM 单测不够。
+
+---
+
+## 阶段 6：Kotlin 层优化（完成）
+
+按 v3.0 文档的原则「先优化 Kotlin，再考虑 Rust」，处理了解析器的热路径正则重复编译：
+
+| 位置 | 问题 | 修复 |
+|---|---|---|
+| `DouyinMapper.appendQueryIfAbsent` | 动态 key 的 `Regex(...)` 每次调用都重新编译 | 改为等价子串查找 `"?" + key + "="` |
+| `XParser` 分辨率提取 | 每条 track 都 `Regex(...)` | 提到 companion 的 `DIMENSION_IN_PATH` |
+| `JimengParser.__NEXT_DATA__` | 每次解析都编译 | 提到 companion 的 `NEXT_DATA_SCRIPT` |
+| `XiaohongshuParser.undefined 清洗` | 每条笔记都编译两条正则 | 提到 companion |
+
+这些改动**零行为变化**，只是把「每次调用重新编译正则」变成「进程内编译一次」。
+
+---
+
+## 全部阶段汇总
+
+| 阶段 | 结论 | 关键数据 |
+|---|---|---|
+| 0 审计 | 完成 | 定位 `DataConverter` 整文件读等 6 处问题 |
+| 1 基础设施 | 完成 | Cargo 构建、ABI 校验、JNI 桥、流式 SHA-256 |
+| 2 数据转换 | **启用** | JSONL↔JSON，**3.37x / 2.85x**，11 例差分字节级一致 |
+| 3 压缩包 | **默认关闭** | 实测 **1.03x**（瓶颈在磁盘 IO） |
+| 4 Parser | **不迁移** | 解析仅 0.95–7.19 ms，JNI 过桥成本占比过高 |
+| 5 字幕 | **启用** | 实测 **16.37x**（1588 ms → 97 ms） |
+| 6 Kotlin 优化 | 完成 | 消除 4 处热路径正则重复编译 |
+
+### 最终设备端验证
+
+| 项 | 结果 |
+|---|---|
+| 设备端原生测试 | ✅ **36/36 全部通过**（0 失败 0 跳过） |
+| `OmniNativeIntegrationTest` | 5（ABI/哈希） |
+| `RustDataDiffTest` | 11（JSONL↔JSON 差分） |
+| `RustDataPerfTest` | 2（性能） |
+| `ArchiveNativeTest` | 8（含 5 个安全用例） |
+| `SubtitleNativeTest` | 10（含大文件差分） |
+| Rust 单测 | ✅ 48 passed |
+| Kotlin 单测 | ✅ 全部通过 |
+| Release APK | ✅ 17.85 MB，`libomni_native.so` 693.2 KB |
+
+### ABI 版本演进
+
+| 版本 | 新增能力 |
+|---|---|
+| 1 | 流式 SHA-256 |
+| 2 | ZIP 解压/打包 |
+| 3 | 字幕转换 |
+
+### 核心经验
+
+1. **不是所有模块都值得 Rust 化**。三个阶段里只有 2 个（数据转换、字幕）真正获益，
+   1 个无收益（压缩包），1 个不值得（Parser）。这正是文档反复强调的「先测量后迁移」。
+2. **JNI 过桥有固定成本**。输入越小，Rust 越不划算 —— 0.95 ms 的解析加 0.1 ms 过桥
+   就是 10% 的额外开销。
+3. **设备端测试不可省**。ASS 正则的 `PatternSyntaxException` 只在 Android ICU 上出现，
+   JVM 单测完全测不出来。
+4. **差分测试是迁移的安全网**。11 个 JSONL 与 10 个字幕差分用例保证 Rust 与 Kotlin
+   输出逐字节一致，才敢默认启用。
 
 | 阶段 | 内容 | 首步 |
 |---|---|---|
