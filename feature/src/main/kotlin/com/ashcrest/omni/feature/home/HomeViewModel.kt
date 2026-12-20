@@ -64,17 +64,33 @@ class HomeViewModel @Inject constructor(
         /** 该作品可下载的内容类型 */
         val availableKinds: Set<MediaType>,
         /**
-         * 主产物的大小（字节），由解析成功后异步 HEAD 探测填充；0 表示尚未就绪。
+         * 当前选中的清晰度（[selectedVariant]）对应主产物的大小（字节）；
+         * 由异步 HEAD 探测填充，0 表示尚未就绪。
          *
          * 为什么不在解析阶段同步探测：一次解析可能返回多个作品，每个都要发 HEAD，
          * 串行会把「解析」这一步从 1 秒拖到 5 秒以上。改成**先出结果、再逐个补大小**，
          * 用户能立刻看到标题与选项，大小徽标稍后出现。
+         *
+         * 切换清晰度时由 [selectVariant] 重新取值 / 重新探测（见 [sizeCache]）。
          */
         val sizeBytes: Long = 0,
+        /**
+         * 各清晰度已探测到的大小缓存：key 是 variant.id（无档位时为 ""）。
+         *
+         * 切回已探测过的清晰度时直接命中缓存，不必再发 HEAD，也不会闪一下空白。
+         */
+        val sizeCache: Map<String, Long> = emptyMap(),
     ) {
         val selectedVariant: TrackVariant?
             get() = media.variants.firstOrNull { it.id == selectedVariantId }
                 ?: media.variants.firstOrNull()
+
+        /**
+         * 当前大小对应的缓存 key：有档位用解析后的 variant.id，无档位用空串
+         * （大小对应 media.url 或首张图片）。
+         */
+        val sizeKey: String
+            get() = selectedVariant?.id ?: selectedVariantId.orEmpty()
 
         val downloadCount: Int
             get() {
@@ -304,30 +320,58 @@ class HomeViewModel @Inject constructor(
      * 一次解析通常只有 1~3 个作品，串行足够快且不会同时打十几个 HEAD 触发限流。
      * 失败（CDN 不支持 HEAD、403 等）就跳过 —— 大小只是锦上添花，
      * 不能因为它报错或重试而影响用户查看解析结果。
+     *
+     * 每个作品各自启动 [probeSize]（协程内串行发 HEAD），切换清晰度时重新探测。
      */
     private fun probeSizes(items: List<ResultItem>) {
-        if (items.isEmpty()) return
-        viewModelScope.launch {
-            items.forEach { item ->
-                val url = item.selectedVariant?.url
-                    ?: item.media.url
-                    ?: item.media.images.firstOrNull()
-                    ?: return@forEach
-                val size = runCatching {
-                    val response = httpFetcher.head(url)
-                    // `HttpResponse` 没有 `contentLength` 便捷属性，
-                    // 且不同 CDN 的 header 大小写不一致，必须用 header() 做大小写不敏感读。
-                    response.header("Content-Length")?.toLongOrNull()
-                }.getOrNull() ?: return@forEach
-                if (size <= 0) return@forEach
+        items.forEach { item -> probeSize(item.media.workId) }
+    }
 
-                // 只回写仍存在的那一条
-                _state.value = _state.value.copy(
-                    results = _state.value.results.map {
-                        if (it.media.workId == item.media.workId) it.copy(sizeBytes = size) else it
-                    },
-                )
-            }
+    /**
+     * 探测某个作品**当前选中清晰度**的文件大小并回写。
+     *
+     * ## 为什么必须按「档位」写回（修 bug）
+     *
+     * 旧实现只在解析完成后跑一次 `probeSizes`，`selectVariant` 只改 id 不重算大小
+     * → 切换清晰度后大小固定不变；而且 HEAD 回来只按 `workId` 匹配，
+     * 用户中途切档时，旧档位的结果可能覆盖新档位。
+     *
+     * 现在：探测前记下当时的 [ResultItem.sizeKey]；HEAD 回来后写进该 key 的缓存，
+     * **只有当前仍选中这个 key 时才更新 sizeBytes**。晚到的旧档位结果只进缓存，不影响显示。
+     */
+    private fun probeSize(workId: String) {
+        val snapshot = _state.value.results.firstOrNull { it.media.workId == workId } ?: return
+        val key = snapshot.sizeKey
+        // 该清晰度已经探测过 → 直接命中缓存，不发请求
+        if (snapshot.sizeCache.containsKey(key)) return
+
+        val url = snapshot.selectedVariant?.url
+            ?: snapshot.media.url
+            ?: snapshot.media.images.firstOrNull()
+            ?: return
+        viewModelScope.launch {
+            val size = runCatching {
+                val response = httpFetcher.head(url)
+                // `HttpResponse` 没有 `contentLength` 便捷属性，
+                // 且不同 CDN 的 header 大小写不一致，必须用 header() 做大小写不敏感读。
+                response.header("Content-Length")?.toLongOrNull()
+            }.getOrNull() ?: return@launch
+            if (size <= 0) return@launch
+
+            _state.value = _state.value.copy(
+                results = _state.value.results.map { item ->
+                    if (item.media.workId != workId) {
+                        item
+                    } else {
+                        val cache = item.sizeCache + (key to size)
+                        item.copy(
+                            sizeCache = cache,
+                            // 只有仍停留在探测时的档位才更新显示值；否则只记缓存
+                            sizeBytes = if (item.sizeKey == key) size else item.sizeBytes,
+                        )
+                    }
+                },
+            )
         }
     }
     private fun toResultItem(media: MediaInfo, settings: OmniSettings): ResultItem {
@@ -354,17 +398,30 @@ class HomeViewModel @Inject constructor(
         )
     }
 
-    /** 切换清晰度 */
+    /**
+     * 切换清晰度。
+     *
+     * 切换后必须重新计算当前下载文件大小：先取该档位的缓存（有则立即显示），
+     * 没有就清零并异步 HEAD 新档位的直链（见 [probeSize]）。
+     * 旧实现只改 `selectedVariantId`、不重算 `sizeBytes`，导致大小一直固定为
+     * 首次探测（默认档位）的值。
+     */
     fun selectVariant(workId: String, variantId: String) {
         _state.value = _state.value.copy(
             results = _state.value.results.map { item ->
                 if (item.media.workId == workId) {
-                    item.copy(selectedVariantId = variantId)
+                    // 用解析后的 variant.id 取缓存，与 ResultItem.sizeKey 的取法保持一致
+                    val resolvedId = item.media.variants.firstOrNull { it.id == variantId }?.id ?: variantId
+                    item.copy(
+                        selectedVariantId = variantId,
+                        sizeBytes = item.sizeCache[resolvedId] ?: 0,
+                    )
                 } else {
                     item
                 }
             },
         )
+        probeSize(workId)
     }
 
     /** 切换内容勾选 */
