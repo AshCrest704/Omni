@@ -48,17 +48,5 @@ class PlatformCookieJar : CookieJar {
         }
     }
 
-    /** 清空全部 Cookie（设置页「清除会话」用） */
-    fun clear() {
-        synchronized(store) { store.clear() }
-    }
 
-    /** 直接注入一条 Cookie（解析器手工设置时用） */
-    fun put(host: String, cookie: Cookie) {
-        synchronized(store) {
-            val list = store.getOrPut(host) { mutableListOf() }
-            list.removeAll { it.name == cookie.name && it.path == cookie.path }
-            list.add(cookie)
-        }
-    }
 }

@@ -57,20 +57,6 @@ enum class MonetColorSpecOption(val storage: String, val label: String) {
     }
 }
 
-/** 色彩风格（TonalSpot 是 Miuix 默认，最接近 HyperOS 观感） */
-enum class PaletteStyleOption(val storage: String, val label: String) {
-    TonalSpot("TonalSpot", "柔和"),
-    Neutral("Neutral", "中性"),
-    Vibrant("Vibrant", "鲜艳"),
-    Expressive("Expressive", "表现力"),
-    Content("Content", "内容取色"),
-    ;
-
-    companion object {
-        fun fromStorage(value: String?): PaletteStyleOption =
-            entries.firstOrNull { it.storage == value } ?: TonalSpot
-    }
-}
 
 /**
  * Omni 主题（Miuix / HyperOS 设计语言）。

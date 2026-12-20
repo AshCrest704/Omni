@@ -108,35 +108,3 @@ enum class ThemeMode(val storage: String, val label: String) {
     }
 }
 
-/**
- * 下载器选择。
- */
-enum class DownloaderKind(val storage: String, val label: String) {
-    /** 自建下载引擎（分片、断点续传、进度聚合） */
-    BUILTIN("builtin", "内置下载器"),
-
-    /** 系统 DownloadManager（省电，但请求头受限） */
-    SYSTEM("system", "系统下载器"),
-    ;
-
-    companion object {
-        fun fromStorage(value: String?): DownloaderKind =
-            entries.firstOrNull { it.storage == value } ?: BUILTIN
-    }
-}
-
-/**
- * 清晰度偏好。
- */
-enum class QualityPreference(val storage: String, val label: String) {
-    HIGHEST("highest", "最高清晰度"),
-    P1080("1080", "优先 1080P"),
-    P720("720", "优先 720P"),
-    SMALLEST("smallest", "最小体积"),
-    ;
-
-    companion object {
-        fun fromStorage(value: String?): QualityPreference =
-            entries.firstOrNull { it.storage == value } ?: HIGHEST
-    }
-}

@@ -29,8 +29,6 @@ data class HttpResponse(
     val code: Int,
     val headers: Map<String, String>,
     val body: String,
-    /** 跟随重定向后的最终 URL —— 短链展开的最省事实现 */
-    val finalUrl: String,
 ) {
     val isSuccessful: Boolean get() = code in 200..299
 
@@ -212,7 +210,6 @@ class HttpFetcher @Inject constructor(
                                 code = res.code,
                                 headers = headers,
                                 body = body,
-                                finalUrl = res.request.url.toString(),
                             )
                         }
                     }

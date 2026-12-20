@@ -48,7 +48,6 @@ import coil3.compose.AsyncImage
 import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.converter.FormatKind
-import com.ashcrest.omni.core.converter.TargetFormat
 import com.ashcrest.omni.core.system.picker.VendorGalleryPickContract
 import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.GroupGutter
@@ -86,7 +85,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Start
 import top.yukonga.miuix.kmp.icon.symbol.Video
 import top.yukonga.miuix.kmp.icon.symbol.ViewWatchOnWrist
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -318,8 +316,7 @@ fun ConvertScreen(
 
             // ---- 目标格式：下拉选择----
             //
-            // 原来是 `TargetCard` 里一排 `RadioButtonPreference`，格式一多就占半屏。
-            // 现在收成一行「目标格式 → 当前值」，点开才展开选项 ——
+            // 收成一行「目标格式 → 当前值」，点开才展开选项（多格式时不占半屏）——
             // 与设置页的「下载位置」「转换格式后保存到」同一套交互
             // （`DropdownSettingRow` + `DropdownPopup`）。
             if (state.availableTargets.isNotEmpty()) {
@@ -342,8 +339,8 @@ fun ConvertScreen(
 
                 // 「开始转换」主按钮。
                 //
-                // 曾经在把 `TargetCard` 换成下拉行时被误删（只留了选择、没有动作），
-                // 页面因此变成「选了格式但无法提交」。这里恢复，并保持原有语义：
+                // 注意：这一段曾因重构被误删（只留了选择、没有动作），
+                // 页面因此变成「选了格式但无法提交」。保持原有语义：
                 // 未选目标时禁用（`enabled` 由 `selectedTarget != null` 决定）。
                 item(key = "start") {
                     Button(
@@ -578,35 +575,6 @@ private enum class SourceKind(
     FILE("文件", MiuixIcons.Symbol.File),
 }
 
-/**
- * 目标格式卡片。
- *
- * 每行用 `RadioButtonPreference`：选中态、右侧圆点、点击反馈全部由 Miuix 提供，
- * 不再自绘「文字 + 已选/选择按钮」的行。
- */
-@Composable
-private fun TargetCard(
-    targets: List<TargetFormat>,
-    selected: TargetFormat?,
-    onSelect: (TargetFormat) -> Unit,
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GroupGutter)
-            .padding(bottom = GroupGutter),
-        cornerRadius = CardDefaults.CornerRadius,
-    ) {
-        targets.forEach { target ->
-            RadioButtonPreference(
-                title = target.label,
-                summary = target.engine.label,
-                selected = target == selected,
-                onClick = { onSelect(target) },
-            )
-        }
-    }
-}
 
 /**
  * 能力说明卡片。

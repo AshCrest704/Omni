@@ -15,7 +15,6 @@ import com.ashcrest.omni.core.converter.engine.TextFormatConverter
 import com.ashcrest.omni.core.database.ConvertTaskDao
 import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.database.DownloadStatus
-import com.ashcrest.omni.core.datastore.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -57,7 +56,7 @@ import timber.log.Timber
 class ConvertManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val dao: ConvertTaskDao,
-    private val settingsRepository: SettingsRepository,
+
     private val imageConverter: ImageConverter,
     private val muxerConverter: MuxerConverter,
     private val audioTranscoder: AudioTranscoder,

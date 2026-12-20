@@ -16,8 +16,6 @@ android {
 
     defaultConfig {
         minSdk = 36
-        // JNI 集成测试跑在设备上；测试 APK 与 app 用同一个 runner。
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -71,7 +69,6 @@ dependencies {
 
     // ---- 原 core:network（api 暴露 okhttp，HttpFetcher 签名用到） ----
     api(libs.okhttp)
-    api(libs.okhttp.logging)
 
     // ---- 原 core:datastore（api 暴露 preferences，SettingsRepository 公开签名用到） ----
     api(libs.androidx.datastore.preferences)
@@ -125,13 +122,6 @@ dependencies {
 
     // ---- 测试 ----
     testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.core)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.okhttp.mockwebserver)
-    // JNI 集成测试需要设备：验证 loadLibrary / ABI 校验 / fd 传递 / 哈希一致性
-    androidTestImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.test.junit)
-    androidTestImplementation(libs.androidx.test.runner)
 }
 
 // Rust 原生核心（libomni_native.so）的 Cargo 构建。

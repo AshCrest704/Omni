@@ -142,7 +142,6 @@ class WebViewScriptRunner @Inject constructor(
             destroyOnMain(web)
         }
 
-        if (request.progressText.isNotBlank()) WebCaptureProgress.publish(request.progressText)
         try {
             web.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -221,7 +220,6 @@ class WebViewScriptRunner @Inject constructor(
             outcome ?: WebScriptOutcome.Unavailable("捕获流程异常结束")
         } finally {
             destroy()
-            if (request.progressText.isNotBlank()) WebCaptureProgress.publish(null)
         }
     }
 

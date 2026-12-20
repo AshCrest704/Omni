@@ -37,7 +37,6 @@ data class AppError(
         // ---- 2xx 网络 ----
         const val NETWORK_UNAVAILABLE = 200
         const val TIMEOUT = 201
-        const val HTTP_ERROR = 202
         const val EMPTY_RESPONSE = 203
 
         // ---- 3xx 解析 ----
@@ -45,17 +44,5 @@ data class AppError(
         const val PARSE_STRUCTURE_CHANGED = 301
         const val PARSE_NEED_LOGIN = 302
         const val PARSE_NO_MEDIA = 303
-
-        // ---- 4xx 下载 ----
-        const val DOWNLOAD_FAILED = 400
-        const val DOWNLOAD_DISK_FULL = 401
-
-        // ---- 5xx 转换 ----
-        const val CONVERT_UNSUPPORTED = 500
-        const val CONVERT_FAILED = 501
-
-        // ---- 9xx 系统与权限 ----
-        const val PERMISSION_DENIED = 900
-        const val UNKNOWN = 999
     }
 }

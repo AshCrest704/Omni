@@ -48,7 +48,6 @@ class DouyinWebCaptureAdapter @Inject constructor(
                 referer = request.referer,
                 interceptPathPrefixes = request.interceptPathPrefixes,
                 allowedHosts = request.allowedHosts,
-                progressText = PROGRESS_TEXT,
             ),
         )
         return when (outcome) {
@@ -69,8 +68,4 @@ class DouyinWebCaptureAdapter @Inject constructor(
         }
     }
 
-    private companion object {
-        /** 捕获期间唯一的用户可见文案；UI 通过 `WebCaptureProgress.message` 读取 */
-        const val PROGRESS_TEXT = "正在加载抖音页面，请稍候…"
-    }
 }

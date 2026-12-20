@@ -1,7 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
@@ -47,7 +46,6 @@ dependencies {
     // 由 hilt-navigation-compose 提供（包名不带 navigation，容易误判为无用）。
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.kotlinx.serialization.json)
     ksp(libs.hilt.compiler)
     // 覆盖 dagger-compiler 传递的 2.3.21：其内置解析器最高只认元数据 2.4.0，
     // Kotlin 2.5.0 编译产物会触发 Hilt 的 Metadata 版本异常

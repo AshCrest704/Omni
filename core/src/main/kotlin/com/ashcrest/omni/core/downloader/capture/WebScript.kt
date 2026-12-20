@@ -1,8 +1,5 @@
 package com.ashcrest.omni.core.downloader.capture
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 一次「不可见 WebView 打开页面 + 注入脚本取数据」请求。
@@ -45,8 +42,7 @@ data class WebScriptRequest(
     val allowedHosts: Set<String> = emptySet(),
     /** 轮询探测脚本的间隔 */
     val pollIntervalMs: Long = 500,
-    /** 捕获期间发布的用户可见提示（为空表示不发布） */
-    val progressText: String = "",
+
 )
 
 /** 一次脚本执行的结果 */
@@ -66,32 +62,4 @@ sealed interface WebScriptOutcome {
 
     /** WebView 无法使用 / 页面加载失败 / 参数不合法；[reason] 为中文原因 */
     data class Unavailable(val reason: String) : WebScriptOutcome
-}
-
-/**
- * 页面捕获的进行中状态（供 UI 显示「正在加载抖音页面，请稍候」）。
- *
- * ## 用法
- *
- * 解析期间 UI 可以观察 [message]：非空即在捕获中。当前版本解析入口在
- * `feature-home`，本模块只暴露状态、不依赖 UI；接线方（feature 层）只需：
- *
- * ```kotlin
- * val captureMessage by WebCaptureProgress.message.collectAsStateWithLifecycle()
- * // captureMessage != null 时把「正在解析，请稍候…」换成 captureMessage
- * ```
- *
- * 未接线时行为不变（仍然有首页既有的「正在解析，请稍候…」卡片兜底提示），
- * 绝不会因为捕获而弹窗或显示任何悬浮窗。
- */
-object WebCaptureProgress {
-
-    private val _message = MutableStateFlow<String?>(null)
-
-    /** 当前捕获提示；null 表示没有捕获在进行 */
-    val message: StateFlow<String?> = _message.asStateFlow()
-
-    internal fun publish(text: String?) {
-        _message.value = text
-    }
 }

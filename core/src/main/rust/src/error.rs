@@ -3,8 +3,6 @@
 //! 0 表示成功；负数是错误。JNI 返回 `jint`（错误码），大块数据通过
 //! Kotlin 侧预分配的 ByteArray 写回，避免让 Rust 直接构造 Java 对象。
 
-/// 操作成功。
-pub const OK: i32 = 0;
 /// 参数为空或类型不对（例如 ByteArray 为 null）。
 pub const ERR_INVALID_ARG: i32 = -1;
 /// 文件描述符无效、不可读或复制 fd 失败。
