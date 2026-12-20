@@ -93,7 +93,7 @@ fun MediaThumbnail(
                 model = url,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().size(size),
+                modifier = Modifier.size(size),
             )
         }
     }

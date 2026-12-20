@@ -104,9 +104,16 @@ class TextFormatConverter @Inject constructor(
     private fun copyToCache(uriString: String): File {
         val uri = uriString.toUri()
         val file = File(context.cacheDir, "src-${System.nanoTime()}")
-        context.contentResolver.openInputStream(uri)?.use { ins ->
-            file.outputStream().use { ins.copyTo(it) }
-        } ?: throw IOException("无法读取源文件")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { ins ->
+                file.outputStream().use { ins.copyTo(it) }
+            } ?: throw IOException("无法读取源文件")
+        } catch (t: Throwable) {
+            // 复制失败（读权限失效/中断/磁盘满）时不留半成品缓存；此前这个函数在
+            // 外层 try 之前调用，失败后文件会一直留在 cacheDir
+            runCatching { file.delete() }
+            throw t
+        }
         return file
     }
 

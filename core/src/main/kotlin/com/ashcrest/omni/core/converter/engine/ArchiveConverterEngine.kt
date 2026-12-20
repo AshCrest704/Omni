@@ -108,9 +108,15 @@ class ArchiveConverterEngine @Inject constructor(
     private fun copyToCache(uriString: String): File {
         val uri = uriString.toUri()
         val file = File(context.cacheDir, "arc-src-${System.nanoTime()}")
-        context.contentResolver.openInputStream(uri)?.use { ins ->
-            file.outputStream().use { ins.copyTo(it) }
-        } ?: throw IOException("无法读取压缩包")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { ins ->
+                file.outputStream().use { ins.copyTo(it) }
+            } ?: throw IOException("无法读取压缩包")
+        } catch (t: Throwable) {
+            // 复制失败时清掉半成品，避免 cacheDir 残留 arc-src-*
+            runCatching { file.delete() }
+            throw t
+        }
         return file
     }
 

@@ -483,10 +483,16 @@ class DownloadManager @Inject constructor(
 
                 if (!succeeded) {
                     val isCancel = cancelled.remove(task.taskKey)
+                    val wasPaused = paused.contains(task.taskKey)
                     val status = when {
                         isCancel -> DownloadStatus.CANCELLED
-                        paused.contains(task.taskKey) -> DownloadStatus.PAUSED
+                        wasPaused -> DownloadStatus.PAUSED
                         else -> DownloadStatus.FAILED
+                    }
+                    if (!wasPaused) {
+                        // 取消/失败：不再有续传价值，清理临时文件。
+                        // 旧实现只在成功路径删，失败/取消的 .part / .partN / .jpg 会一直留在 cache。
+                        runCatching { deleteTempFiles(task.taskKey) }
                     }
                     dao.updateStatus(
                         key = task.taskKey,
@@ -502,6 +508,8 @@ class DownloadManager @Inject constructor(
                     Timber.d("任务 %s 被取消", task.taskKey)
                 } else {
                     Timber.w(t, "任务 %s 异常", task.taskKey)
+                    // 异常（例如落盘失败）时同样清掉暂存文件，避免 cache 泄漏
+                    runCatching { deleteTempFiles(task.taskKey) }
                     dao.updateStatus(
                         key = task.taskKey,
                         status = DownloadStatus.FAILED.name,
@@ -712,6 +720,8 @@ class DownloadManager @Inject constructor(
 
         // 3. 删记录
         val deleted = dao.deleteByKeys(keys.toList())
+        // 4. 任务被删除后临时文件也没有意义了（成功任务早已删除，这里主要清残留）
+        keys.forEach { runCatching { deleteTempFiles(it) } }
         liveProgress.update { current -> current - keys }
         return deleted
     }
@@ -798,7 +808,11 @@ class DownloadManager @Inject constructor(
      */
     suspend fun resumeInterrupted() {
         // 系统下载器任务不归内部引擎恢复（由 syncSystemTasks 从系统查询状态）
-        val active = dao.loadActive().filter { !it.isSystemTask }
+        val allActive = dao.loadActive()
+        val active = allActive.filter { !it.isSystemTask }
+        // 启动时清理孤儿暂存：只保留属于活动任务（QUEUED/RUNNING/PAUSED）的文件，
+        // 失败/取消/被强杀留下的 .part / .partN / .jpg 没有续传价值
+        runCatching { cleanupOrphanTempFiles(allActive.map { it.taskKey }.toSet()) }
         if (active.isEmpty()) {
             startSystemSync()
             return
@@ -1000,6 +1014,42 @@ class DownloadManager @Inject constructor(
 
     private fun sanitize(key: String): String =
         key.replace(Regex("""[^a-zA-Z0-9_-]"""), "_").take(80)
+
+    /** 某任务的暂存文件：`<base>.part`、分片 `<base>.part.partN`、WebP→JPG 的 `<base>.jpg`。 */
+    private fun tempFilesOf(taskKey: String): List<File> {
+        val dir = File(context.cacheDir, "omni_download")
+        if (!dir.isDirectory) return emptyList()
+        val base = sanitize(taskKey)
+        return dir.listFiles()?.filter { f ->
+            f.isFile && (
+                f.name == "$base.part" ||
+                    f.name.startsWith("$base.part.") ||
+                    f.name == "$base.jpg"
+                )
+        } ?: emptyList()
+    }
+
+    /** 删除某任务的全部暂存文件（任务成功发布/失败/取消/被删除时调用）。 */
+    private fun deleteTempFiles(taskKey: String) {
+        tempFilesOf(taskKey).forEach { runCatching { it.delete() } }
+    }
+
+    /**
+     * 启动时清理不属于任何活动任务的暂存文件。
+     *
+     * 活动任务的暂存必须保留（断点续传依赖它们）；其余视为进程被杀/失败/取消
+     * 留下的垃圾。`sanitize` 不含 `.`，所以按第一个 `.` 截断即可还原 base。
+     */
+    private fun cleanupOrphanTempFiles(activeKeys: Set<String>) {
+        val dir = File(context.cacheDir, "omni_download")
+        if (!dir.isDirectory) return
+        val keep = activeKeys.map { sanitize(it) }.toSet()
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && f.name.substringBefore('.') !in keep) {
+                runCatching { f.delete() }
+            }
+        }
+    }
 
     private companion object {
         /** 常态化持久化间隔：5 秒 */

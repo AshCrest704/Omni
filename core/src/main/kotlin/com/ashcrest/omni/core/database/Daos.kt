@@ -106,6 +106,15 @@ interface ParseCacheDao {
 
     @Query("DELETE FROM parse_cache")
     suspend fun clear()
+
+    /**
+     * 删除早于 [cutoff] 的缓存行。
+     *
+     * 旧实现只在读到过期项时返回 null，从不删除 → parse_cache 只增不减，
+     * 长期使用后表无限膨胀。读取到过期项时顺手清理。
+     */
+    @Query("DELETE FROM parse_cache WHERE cachedAt < :cutoff")
+    suspend fun deleteOlderThan(cutoff: Long): Int
 }
 
 /**
@@ -131,6 +140,16 @@ interface ConvertTaskDao {
 
     @Query("UPDATE convert_tasks SET status = :status, progress = :progress, errorMessage = :error, updatedAt = :now WHERE taskKey = :key")
     suspend fun updateProgress(key: String, status: String, progress: Int, error: String, now: Long)
+
+    /**
+     * 进度写入（仅当任务仍在 RUNNING 时生效）。
+     *
+     * 转换器回调频率很高，进度落库走节流；但节流仍可能让最后一次写与终态写入竞争。
+     * 这个 `AND status = 'RUNNING'` 保证晚到的进度永远不会把 COMPLETED/FAILED/CANCELLED
+     * 改回 RUNNING（旧实现会触发这种"永远转换中"的 bug）。
+     */
+    @Query("UPDATE convert_tasks SET progress = :progress, updatedAt = :now WHERE taskKey = :key AND status = 'RUNNING'")
+    suspend fun updateProgressIfRunning(key: String, progress: Int, now: Long)
 
     @Query("UPDATE convert_tasks SET status = :status, errorMessage = :error, outputUri = :outputUri, outputSize = :outputSize, updatedAt = :now, finishedAt = :now WHERE taskKey = :key")
     suspend fun updateFinished(

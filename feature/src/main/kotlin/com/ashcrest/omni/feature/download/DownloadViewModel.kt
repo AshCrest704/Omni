@@ -7,13 +7,11 @@ import com.ashcrest.omni.core.database.DownloadTaskEntity
 import com.ashcrest.omni.core.downloader.DownloadManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private val ACTIVE_STATUSES: Set<DownloadStatus> = setOf(
     DownloadStatus.QUEUED,
@@ -130,7 +128,7 @@ class DownloadViewModel @Inject constructor(
     fun resumeAll(onDone: (Int) -> Unit = {}) {
         viewModelScope.launch {
             val count = downloadManager.resumeAll()
-            withContext(Dispatchers.Main) { onDone(count) }
+            onDone(count)
         }
     }
 
@@ -142,7 +140,7 @@ class DownloadViewModel @Inject constructor(
     fun pauseAll(onDone: (Int) -> Unit = {}) {
         viewModelScope.launch {
             val count = downloadManager.pauseAll()
-            withContext(Dispatchers.Main) { onDone(count) }
+            onDone(count)
         }
     }
 
@@ -164,7 +162,7 @@ class DownloadViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val count = downloadManager.delete(taskKeys, deleteLocalFiles)
-            withContext(Dispatchers.Main) { onDone(count) }
+            onDone(count)
         }
     }
 
@@ -172,7 +170,7 @@ class DownloadViewModel @Inject constructor(
     fun rename(taskKey: String, newName: String, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val ok = downloadManager.rename(taskKey, newName)
-            withContext(Dispatchers.Main) { onDone(ok) }
+            onDone(ok)
         }
     }
 }

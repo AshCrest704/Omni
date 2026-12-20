@@ -131,6 +131,11 @@ class HeifConverter @Inject constructor(
                     "设备 HEVC 编码器无法编码该图片（${bitmap.width}×${bitmap.height}）：${e.message ?: "参数不被支持"}",
                 )
             }
+        } catch (t: Throwable) {
+            // 第一段（codec/mux 构造与编码）失败时也清理临时文件；
+            // 此前只有第二段的 finally 才删，失败会留下 heif-* 半成品
+            ignoreFailure { tempFile.delete() }
+            throw t
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
         }
@@ -219,21 +224,24 @@ class HeifConverter @Inject constructor(
         bitmap: Bitmap,
         onProgress: (ConvertProgress) -> Unit,
     ) {
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        val surface = codec.createInputSurface()
-        codec.start()
-
+        // 把 configure/createInputSurface/start 也放进 try：设备缺 HEVC 编码器或
+        // configure() 抛 IllegalArgumentException（模拟器常见）时，codec 也必须被释放
+        var surface: android.view.Surface? = null
         var muxerStarted = false
         var trackIndex = -1
         val info = MediaCodec.BufferInfo()
 
         try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            surface = codec.createInputSurface()
+            codec.start()
+
             // 把位图画进 Surface
-            val canvas = surface.lockHardwareCanvas()
+            val canvas = surface!!.lockHardwareCanvas()
             try {
                 canvas.drawBitmap(bitmap, 0f, 0f, null)
             } finally {
-                surface.unlockCanvasAndPost(canvas)
+                surface!!.unlockCanvasAndPost(canvas)
             }
 
             // 送 EOS：Surface 输入只能用 signalEndOfInputStream
@@ -272,11 +280,13 @@ class HeifConverter @Inject constructor(
             }
             onProgress(ConvertProgress.Running(0.8f, "封装 HEIF"))
         } finally {
-            ignoreFailure { surface.release() }
+            ignoreFailure { surface?.release() }
             ignoreFailure { codec.stop() }
             ignoreFailure { codec.release() }
             // `stop()` 写出容器索引；必须在调用方拷贝文件之前完成。
             if (muxerStarted) ignoreFailure { mux.stop() }
+            // MediaMuxer 必须 release；此前只 stop 不 release（native 资源未释放）
+            ignoreFailure { mux.release() }
         }
     }
 

@@ -22,7 +22,9 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -132,6 +134,26 @@ class ConvertManager @Inject constructor(
         if (running.containsKey(request.taskKey)) return
 
         val job = scope.launch {
+            // 进度落库节流：转换器（FFmpeg/Audio/Muxer）的回调频率很高（每个 PCM chunk
+            // 或每个 sample 一次）。此前每次回调都 `scope.launch { dao.updateProgress }`，
+            // 1GB 重封装会触发上千次独立 UPDATE；更糟的是晚到的进度协程可能在终态
+            // 写入之后才执行，把已经 COMPLETED 的行又改回 RUNNING。
+            //
+            // 现在：回调只写一个 conflated StateFlow（同值自动合并），单一消费者最多每
+            // 200ms 落库一次；DAO 的 updateProgressIfRunning 用 `AND status='RUNNING'`
+            // 兜底，即使有在途写也绝不可能覆盖终态。
+            val progressFlow = MutableStateFlow(-1)
+            val progressWriter = scope.launch {
+                progressFlow.collect { percent ->
+                    if (percent < 0) return@collect
+                    delay(200)
+                    dao.updateProgressIfRunning(
+                        key = request.taskKey,
+                        progress = percent,
+                        now = System.currentTimeMillis(),
+                    )
+                }
+            }
             try {
                 dao.updateProgress(
                     key = request.taskKey,
@@ -154,19 +176,20 @@ class ConvertManager @Inject constructor(
 
                 val result = converter.convert(request) { progress ->
                     if (progress is ConvertProgress.Running) {
-                        val percent = ((progress.fraction ?: 0f) * 100).toInt()
-                        scope.launch {
-                            dao.updateProgress(
-                                key = request.taskKey,
-                                status = DownloadStatus.RUNNING.name,
-                                progress = percent,
-                                error = "",
-                                now = System.currentTimeMillis(),
-                            )
-                        }
+                        val percent = ((progress.fraction ?: 0f) * 100).toInt().coerceIn(0, 100)
+                        progressFlow.value = percent
                     }
                 }
 
+                // 先停掉节流器，再写终态：避免最后一个进度值在终态之后才落库
+                progressWriter.cancel()
+                dao.updateProgress(
+                    key = request.taskKey,
+                    status = DownloadStatus.COMPLETED.name,
+                    progress = 100,
+                    error = "",
+                    now = System.currentTimeMillis(),
+                )
                 dao.updateFinished(
                     key = request.taskKey,
                     status = DownloadStatus.COMPLETED.name,
@@ -192,6 +215,7 @@ class ConvertManager @Inject constructor(
                     )
                 }
             } finally {
+                progressWriter.cancel()
                 running.remove(request.taskKey)
             }
         }

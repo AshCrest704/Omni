@@ -13,7 +13,6 @@ import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,7 +20,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
@@ -296,7 +294,7 @@ class ConvertViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val count = convertManager.delete(taskKeys, deleteLocalFiles)
-            withContext(Dispatchers.Main) { onDone(count) }
+            onDone(count)
         }
     }
 
@@ -308,7 +306,7 @@ class ConvertViewModel @Inject constructor(
     fun rename(taskKey: String, newName: String, onDone: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val ok = convertManager.rename(taskKey, newName)
-            withContext(Dispatchers.Main) { onDone(ok) }
+            onDone(ok)
         }
     }
 }

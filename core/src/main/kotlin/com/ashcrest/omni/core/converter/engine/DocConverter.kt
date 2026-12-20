@@ -433,9 +433,15 @@ class DocConverter @Inject constructor(
     private fun copyUriToCache(uriString: String): File {
         val uri = android.net.Uri.parse(uriString)
         val file = File(context.cacheDir, "doc-src-${System.nanoTime()}.pdf")
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            file.outputStream().use { input.copyTo(it) }
-        } ?: throw IOException("无法读取源文件")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            } ?: throw IOException("无法读取源文件")
+        } catch (t: Throwable) {
+            // 复制失败时清掉半成品，避免 cacheDir 残留 doc-src-*
+            runCatching { file.delete() }
+            throw t
+        }
         return file
     }
 

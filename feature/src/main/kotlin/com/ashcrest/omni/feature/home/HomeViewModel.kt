@@ -19,11 +19,13 @@ import com.ashcrest.omni.parser.core.TrackVariant
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
@@ -256,18 +258,26 @@ class HomeViewModel @Inject constructor(
     private suspend fun readCache(url: String): List<MediaInfo>? {
         val key = cacheKeyOf(url)
         val entry = parseCacheDao.find(key) ?: return null
-        if (System.currentTimeMillis() - entry.cachedAt > cacheTtlMs) return null
-        return MediaInfoJson.decodeList(entry.payload)
+        if (System.currentTimeMillis() - entry.cachedAt > cacheTtlMs) {
+            // 过期即清理：否则 parse_cache 只增不减，长期使用后表无限膨胀
+            parseCacheDao.deleteOlderThan(System.currentTimeMillis() - cacheTtlMs)
+            return null
+        }
+        // JSON 解析放到 Default 线程：此方法运行在 viewModelScope（Main）里，
+        // 旧实现把整个 payload 的 JSON 解码放在主线程做
+        return withContext(Dispatchers.Default) { MediaInfoJson.decodeList(entry.payload) }
     }
 
     /** 把解析结果写入缓存（key = 规范化链接的哈希） */
     private suspend fun writeCache(url: String, items: List<MediaInfo>) {
         if (items.isEmpty()) return
+        // 编码同样移出主线程（旧实现在 viewModelScope 里同步做 JSON 编码）
+        val payload = withContext(Dispatchers.Default) { MediaInfoJson.encodeList(items) }
         parseCacheDao.put(
             com.ashcrest.omni.core.database.ParseCacheEntity(
                 workId = cacheKeyOf(url),
                 platform = items.first().platform.key,
-                payload = MediaInfoJson.encodeList(items),
+                payload = payload,
                 cachedAt = System.currentTimeMillis(),
             ),
         )

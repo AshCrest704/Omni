@@ -4,7 +4,6 @@ import android.app.Application
 import com.ashcrest.omni.BuildConfig
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.downloader.DownloadManager
-import com.ashcrest.omni.core.downloader.service.BootResumeReceiver
 import com.ashcrest.omni.core.system.MemoryPressure
 import com.ashcrest.omni.core.system.MemoryPressureMonitor
 import dagger.hilt.android.HiltAndroidApp
@@ -19,11 +18,11 @@ import timber.log.Timber
 /**
  * 应用入口。
  *
- * ## 启动时做的四件事
+ * ## 启动时做的三件事
  *
  * 1. 初始化日志（仅 debug）
  * 2. **应用「预测性返回手势」设置**（必须在任何窗口创建之前完成）
- * 3. 恢复未完成的下载任务
+ * 3. 启动下载管理器（[DownloadManager.start] 内部先读设置再 `resumeInterrupted()`）
  * 4. 注册内存压力监听（金标联盟「公平运行内存」）
  *
  * ## 关于「强行停止」的限制
@@ -31,6 +30,10 @@ import timber.log.Timber
  * 用户强行停止应用后，静态广播被系统冻结，`BootResumeReceiver`
  * 收不到事件。所以这里再调一次恢复 —— 用户手动打开应用总能触发，
  * 这条路径兜住了所有场景。
+ *
+ * 说明：恢复动作只在 [DownloadManager.start] 里做一次。此前这里还额外
+ * `appScope.launch { BootResumeReceiver.resumeInterrupted(...) }`，与 start()
+ * 里的恢复并发，导致冷启动时重复读活动任务、重复写 QUEUED、重复调度一次。
  */
 @HiltAndroidApp
 class OmniApp : Application() {
@@ -55,14 +58,8 @@ class OmniApp : Application() {
         // 用户设置等于没生效。详见 PredictiveBackSwitch 的注释。
         applyPredictiveBackSetting()
 
-        // 启动时恢复一次未完成任务。
-        // 这条路径比开机广播更可靠：用户手动打开应用总能触发，
-        // 即使之前被「强行停止」过、静态广播被冻结也不受影响。
-        appScope.launch {
-            BootResumeReceiver.resumeInterrupted(this@OmniApp, downloadManager)
-        }
-
-        // 启动下载管理器的常态化持久化
+        // 启动下载管理器：内部会先读设置、恢复未完成任务、再开启常态化持久化。
+        // 这条路径比开机广播更可靠：用户手动打开应用总能触发。
         downloadManager.start()
 
         // 公平运行内存广播监听
