@@ -1,0 +1,166 @@
+name: Build FFmpegKitNext AAR
+
+# 手动触发：在官方 runner 上本地构建 arthenica/ffmpeg-kit-next，产出带原生 .so 的 Android AAR。
+#
+# 为什么需要这个工作流
+#   FFmpegKitNext（v9.x）是 FFmpegKit 的官方延续，但上游**不发布任何预编译包**
+#   （Maven Central / JitPack 上的 AAR 只有 Kotlin 包装层，jni/ 为空）。
+#   官方明确要求「自行构建后再集成」，因此这里把构建搬到 CI：
+#     - 本机是 Windows，缺少 bash + autotools + meson/ninja/nasm 等构建链；
+#     - runner 上装这些工具是标准操作（与上游 android-build-scripts.yml 一致）。
+#
+# 产出去向
+#   1. 工作流 artifact（保留 90 天），用于排查；
+#   2. 若填了 release_tag 输入，同时把本地 Maven 仓库打成 zip 挂到该 Release，
+#      供项目和本地开发通过 tools/fetch-ffmpeg-kit-next 脚本拉取。
+#
+# 构建参数：只构建 arm64-v8a（与 app 的 abiFilters 一致），开启项目转换所需的
+# 外部库，保持与旧 ffmpeg-kit-full 的能力等价：
+#   lame(MP3) / libvpx(VP8-VP9) / opus / libvorbis(OGG) / libaom(AV1/AVIF) /
+#   libwebp(WebP) / android-media-codec(H.264 & H.265 硬件编解码)
+# 不含任何 GPL 库，许可证维持 LGPL-3.0。
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: '可选的 Release tag（填写则把 Maven 仓库 zip 挂到该 Release）'
+        required: false
+        default: ''
+      extra_options:
+        description: '追加给 android.sh 的额外参数'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+env:
+  FFMPEG_KIT_NEXT_REF: v9.0.2
+  ANDROID_PLATFORM_VERSION: '34'
+  ANDROID_BUILD_TOOLS_VERSION: '35.0.0'
+  ANDROID_NDK_VERSION: '27.3.13750724'
+  ANDROID_CMAKE_VERSION: '3.22.1'
+
+jobs:
+  build-aar:
+    name: Build AAR (arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout FFmpegKitNext
+        uses: actions/checkout@v7
+        with:
+          repository: arthenica/ffmpeg-kit-next
+          ref: ${{ env.FFMPEG_KIT_NEXT_REF }}
+          fetch-depth: 0
+          path: ffmpeg-kit-next
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 与上游 android-build-scripts.yml 相同的宿主依赖集合。
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf automake libtool pkg-config gettext autopoint \
+            cmake bison meson ninja-build nasm yasm gperf ragel texinfo autogen \
+            groff gtk-doc-tools libtasn1-6-dev tcl doxygen \
+            gcc g++ make patch file findutils gawk rsync \
+            python3 perl ruby curl wget git zip unzip xz-utils tar gzip sed grep diffutils \
+            bash which
+
+      - name: Install Android SDK and NDK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDK_MANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          yes 2>/dev/null | "${SDK_MANAGER}" --licenses >/dev/null || true
+          "${SDK_MANAGER}" --install \
+            "platform-tools" \
+            "platforms;android-${ANDROID_PLATFORM_VERSION}" \
+            "build-tools;${ANDROID_BUILD_TOOLS_VERSION}" \
+            "ndk;${ANDROID_NDK_VERSION}" \
+            "cmake;${ANDROID_CMAKE_VERSION}"
+          {
+            echo "ANDROID_SDK_ROOT=${SDK_ROOT}"
+            echo "ANDROID_HOME=${SDK_ROOT}"
+            echo "ANDROID_NDK_ROOT=${SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build FFmpegKitNext for Android
+        working-directory: ffmpeg-kit-next
+        env:
+          EXTRA_OPTIONS: ${{ inputs.extra_options }}
+        run: |
+          set -euo pipefail
+          ./android.sh \
+            --arch=arm64-v8a \
+            --enable-lib-lame \
+            --enable-lib-libvpx \
+            --enable-lib-opus \
+            --enable-lib-libvorbis \
+            --enable-lib-libaom \
+            --enable-lib-libwebp \
+            --enable-lib-android-media-codec \
+            ${EXTRA_OPTIONS}
+
+      - name: Print build log
+        if: always()
+        working-directory: ffmpeg-kit-next
+        run: '[[ -f build.log ]] && tail -200 build.log || echo "no build.log"'
+
+      - name: Print ffmpeg configure log on failure
+        if: failure()
+        working-directory: ffmpeg-kit-next
+        run: '[[ -f src/ffmpeg/ffbuild/config.log ]] && tail -80 src/ffmpeg/ffbuild/config.log || true'
+
+      # 校验产物真的带原生库，避免再次拿到「只有包装层」的空 AAR。
+      - name: Verify native libraries exist
+        working-directory: ffmpeg-kit-next
+        run: |
+          set -euo pipefail
+          AAR=$(find prebuilt -name 'ffmpeg-kit-next-*.aar' | head -1)
+          [ -n "$AAR" ] || { echo "::error::没有生成 AAR"; exit 1; }
+          echo "AAR: $AAR ($(du -h "$AAR" | cut -f1))"
+          unzip -l "$AAR" | grep -E 'jni/.*\.so' | head -20
+          COUNT=$(unzip -l "$AAR" | grep -cE 'jni/.*\.so')
+          echo "native .so count = $COUNT"
+          [ "$COUNT" -gt 0 ] || { echo "::error::AAR 内没有 jni/*.so"; exit 1; }
+
+      - name: Package local Maven repository
+        working-directory: ffmpeg-kit-next
+        run: |
+          set -euo pipefail
+          REPO=$(find prebuilt -maxdepth 1 -type d -name 'bundle-android-aar-*-maven' | head -1)
+          [ -n "$REPO" ] || { echo "::error::没有生成本地 Maven 仓库"; exit 1; }
+          echo "Maven repo: $REPO"
+          find "$REPO" -type f | head -20
+          (cd "$REPO" && zip -qr "$GITHUB_WORKSPACE/ffmpeg-kit-next-android-maven.zip" .)
+
+      - name: Upload Maven repository artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-kit-next-android-maven
+          path: ffmpeg-kit-next-android-maven.zip
+          retention-days: 90
+
+      - name: Attach to release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "FFmpegKitNext Android AAR ($TAG)" \
+              --notes "FFmpegKitNext ${FFMPEG_KIT_NEXT_REF} arm64-v8a AAR（LGPL-3.0），由 CI 本地构建。"
+          gh release upload "$TAG" ffmpeg-kit-next-android-maven.zip --clobber
