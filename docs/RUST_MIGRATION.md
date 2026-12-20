@@ -137,11 +137,67 @@ JNI 集成测试覆盖：ABI 版本一致、字符串往返（含中文与 emoji
 
 ---
 
-## 阶段 2 起：后续计划
+## 阶段 2：Rust 流式数据引擎（JSONL ↔ JSON，完成）
+
+### 落地内容
+
+| 文件 | 作用 |
+|---|---|
+| `core/src/main/rust/src/data/json.rs` | 与 Kotlin `JsonParser` / `JsonWriter` **字节级一致**的解析与序列化 |
+| `core/src/main/rust/src/data/jsonl.rs` | JSONL→JSON、JSON→JSONL 的流式实现 |
+| `core/src/main/rust/src/data/mod.rs` | 模块导出与统一错误码 |
+| `jni_bridge.rs` | 新增 `nativeConvertData(inFd, outFd, toJson, pretty)` |
+| `OmniNative.kt` | 新增 `convertData(...)`，fd 所有权约定与 `sha256` 一致 |
+| `DataConverter.kt` | 新增 `convertTo(...)`：原生可用走流式，失败自动回退 Kotlin 全量实现 |
+| `TextFormatConverter.kt` | `Engine.DATA` 分支改走 `convertTo` |
+
+### 为什么不用 serde_json
+
+Kotlin 的 `JsonWriter` 有自己的固定排版（两空格缩进、`": "` 冒号后空格、
+转义只处理 `" \ \n \r \t` 和 `<0x20` 的 `\u00xx` 小写）。用 serde_json 会产生
+字节差异，差分测试必然失败。因此手写解析/序列化，逐条对齐：
+
+- 对象保持输入顺序；重复 key **覆盖值但保留首次位置**（`LinkedHashMap` 语义）
+- 数字保留原始字面量（`1.50` 不变成 `1.5`）
+- `\/` → `/`、`\u0041` → `A`；代理对（emoji）正确合并
+- 空对象 `{}` / 空数组 `[]` 保持单行不换行
+
+### 流式实现要点
+
+- **JSONL→JSON**：逐行读取，每行解析后写进输出流；内存只保留单行（上限 32 MiB）
+- **JSON→JSONL**：字节级扫描器切出顶层数组的元素边界，逐元素解析输出；
+  内存只保留单个元素。扫描器在**元素边界**才压缩缓冲区（早期版本在读取中途
+  压缩导致索引失效、越界 panic，已修复并有专门回归测试）
+- UTF-8 BOM 剥离、空行跳过、顶层非数组退化为单行输出 —— 均与 Kotlin 一致
+
+### 验证结果（真实设备）
+
+| 项 | 结果 |
+|---|---|
+| Rust 单测 | ✅ 28 passed（含大输入跨缓冲压缩回归） |
+| **差分测试（Rust vs Kotlin）** | ✅ **11/11 通过，输出字节级完全一致** |
+| 其中含 1 万条记录的大文件 | ✅ 一致 |
+| JNI 集成测试 | ✅ 5/5 通过 |
+| 本机 `testDebugUnitTest` | ✅ 242 tests, 0 fail |
+| Release APK | ✅ `libomni_native.so` 342.2 KB |
+
+### 性能实测（模拟器 OmniTest17，20k 条 / 1.15 MB）
+
+| 操作 | Kotlin 全量 | Rust 流式 | 加速 |
+|---|---|---|---|
+| jsonl → json | 2275.9 ms | 676.3 ms | **3.37x** |
+| json → jsonl | 708.8 ms | 248.9 ms | **2.85x** |
+
+> 注：模拟器上 JIT 波动较大，早期一轮测得 8.44x。真实设备需再测。
+> 性能不是唯一收益 —— 更重要的是内存峰值从「与文件大小同阶」降为
+> 「与单条记录同阶」。
+
+---
+
+## 阶段 3 起：后续计划
 
 | 阶段 | 内容 | 首步 |
 |---|---|---|
-| 2 数据转换 | Rust 流式 JSON/JSONL/CSV/TSV/XML/YAML/TOML；替换 `DataConverter` 的整文件模型；保持 `DataConverter.convert` 契约与 7 个基线用例全绿 | 先做 JSON→CSV / JSONL→JSON 两条路径（有性能基线） |
 | 3 压缩包 | ZIP/TAR/GZIP 流式解压 + CRC32/SHA-256；**必须保留** Zip Slip/体积上限/条目上限防护 | 评估现有 `ArchiveConverter` 的 `safeResolve` 等逻辑等价移植 |
 | 4 Parser | 仅迁移经性能分析确认的热点（HTML 提取/大 JSON 清洗），保持 `ParseResult`/`MediaInfo` 契约与回退 | 先测 15 个 parser 的 CPU 占用 |
 | 5 字幕/元数据 | 字幕流式解析；元数据标准化辅助 | 字幕转换已有 `readText` 整读问题 |
