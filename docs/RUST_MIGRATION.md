@@ -194,7 +194,64 @@ Kotlin 的 `JsonWriter` 有自己的固定排版（两空格缩进、`": "` 冒�
 
 ---
 
-## 阶段 3 起：后续计划
+## 阶段 3：ZIP 压缩包原生后端（完成，默认关闭）
+
+### 关键结论：**没有性能收益，所以默认不启用**
+
+| 场景 | Kotlin | Rust | 加速 |
+|---|---|---|---|
+| 200 条目 / 19.55 MB（不可压缩伪随机） | 185.6 ms | 179.7 ms | **1.03x** |
+| 200 条目 / 0.5 MB（高可压缩文本） | 4549 ms | 4026 ms | 1.13x |
+
+第一组才是真实场景（真实媒体压缩比约 1.0–1.2）。第二组的 4.5 秒几乎全是
+「写 240 MB 到磁盘」，两端都在等 IO，不能作为 Rust 优势。
+
+结论：**ZIP 解压的瓶颈是磁盘 IO 与系统调用，不是 CPU**。按 v3.0 文档 1.3
+「没有性能收益就保留 Kotlin 实现，不要为了使用 Rust 而迁移」，
+`ArchiveConverter.useNativeZipBackend` **默认 false**，生产走 Kotlin。
+
+### 仍保留 Rust 实现的原因
+
+1. 安全校验更完整：Rust 侧实时执行 zip-slip 拒绝、绝对路径拒绝、条目数
+   20000、解压总量 256 MB、单条目 64 MB、符号链接跳过，且**不信任归档声明的
+   元数据**（边解边累加）。Kotlin 侧对单条目上限没有独立限制。
+2. 有完整测试覆盖（11 个 Kotlin 基线 + 8 个设备端），未来若遇到「海量小文件」
+   这类系统调用开销占比更高的场景，可直接打开开关做 A/B。
+
+### 落地内容
+
+| 文件 | 作用 |
+|---|---|
+| `core/src/main/rust/src/archive.rs` | ZIP 流式解压/打包 + 安全约束 + 7 个单测 |
+| `jni_bridge.rs` | `nativeExtractZip` / `nativePackZip` |
+| `OmniNative.kt` | `extractZip` / `packZip` + 错误码 -7/-8/-9 |
+| `ArchiveConverter.kt` | `useNativeZipBackend` 开关 + 原生后端实现 |
+| `ArchiveConverterBaselineTest.kt` | 11 个 Kotlin 侧功能与安全用例 |
+| `app/.../ArchiveNativeTest.kt` | 8 个设备端用例（5 个安全） |
+
+### 错误码
+
+| 码 | 含义 |
+|---|---|
+| -7 | 路径不安全（zip-slip / 绝对路径 / 盘符） |
+| -8 | 超出条目数或体积上限 |
+| -9 | 归档损坏或不是合法 ZIP |
+
+### ABI 版本
+
+JNI 接口新增两个函数，`ABI_VERSION` 从 1 提升到 **2**（Kotlin 与 Rust 两侧同步）。
+原生库体积从 342 KB 增至 656 KB（+314 KB，主要来自 zip 解码与 deflate）。
+
+### 踩过的坑
+
+**`git reset --hard` 会连 `version.properties` 一起回退**。版本号由构建脚本自动
+递增并写回该文件，但它同时又被 git 跟踪 —— 回退到旧提交后重新构建，产出的
+versionCode 比历史 APK 还小（172 vs 已发布的 180），会造成「装不上/覆盖安装失败」。
+已单独提交修正（182），后续重构应避免对含构建状态的文件做 hard reset。
+
+---
+
+## 阶段 4 起：后续计划
 
 | 阶段 | 内容 | 首步 |
 |---|---|---|
