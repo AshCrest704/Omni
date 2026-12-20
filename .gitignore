@@ -37,3 +37,7 @@ signing.properties
 third_party/maven/
 # Rust 原生核心的构建产物（每次构建由 Cargo 生成，不入库）
 core/src/main/rust/target/
+
+# Python 字节码缓存（tools 下的脚本会产生）
+__pycache__/
+*.pyc

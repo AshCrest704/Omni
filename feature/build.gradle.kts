@@ -25,7 +25,6 @@ android {
 }
 
 dependencies {
-    implementation(libs.androidx.core.ktx)
     implementation(libs.timber)
     // 原 4 个模块都通过 implementation 依赖 core:* 与 parser:parser-core。
     // 合并后 :feature 只需要 :core 与 :parser 两个项目依赖。
@@ -46,9 +45,9 @@ dependencies {
     // 由 hilt-navigation-compose 提供（包名不带 navigation，容易误判为无用）。
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.android)
     ksp(libs.hilt.compiler)
     // 覆盖 dagger-compiler 传递的 2.3.21：其内置解析器最高只认元数据 2.4.0，
     // Kotlin 2.5.0 编译产物会触发 Hilt 的 Metadata 版本异常
     ksp(libs.kotlin.metadata.jvm)
-    debugImplementation(libs.androidx.compose.ui.tooling)
 }

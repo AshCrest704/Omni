@@ -272,12 +272,10 @@ dependencies {
     implementation(project(":parser"))
     implementation(project(":feature"))
 
-    implementation(libs.androidx.core.ktx)
     // appcompat：themes.xml 的父主题 Theme.AppCompat.DayNight.NoActionBar 依赖它。
     // Kotlin 代码里没有 import，但**不能删** —— 删了 AAPT 链接会失败。
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(platform(libs.androidx.compose.bom))
@@ -288,8 +286,6 @@ dependencies {
     // hiltViewModel() 来自 androidx.hilt.lifecycle.viewmodel.compose，
     // 由 hilt-navigation-compose 提供（包名不带 navigation，容易误判为无用）。
     implementation(libs.androidx.hilt.navigation.compose)
-    implementation(libs.coil.compose)
-    implementation(libs.coil.network.okhttp)
     implementation(libs.timber)
     // HiddenApiBypass：仅用于解除 ApplicationInfo.setEnableOnBackInvokedCallback
     // 这一个 @SystemApi 的隐藏 API 拦截，让「预测性返回手势」开关在运行时真正生效。
@@ -303,7 +299,6 @@ dependencies {
     // Kotlin 2.5.0 编译产物会触发 Hilt 的 Metadata 版本异常
     ksp(libs.kotlin.metadata.jvm)
 
-    debugImplementation(libs.androidx.compose.ui.tooling)
     // JNI 集成测试（真机/模拟器）：验证 loadLibrary、ABI 校验与 fd 传递
     androidTestImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.junit)

@@ -57,8 +57,12 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    api(libs.timber)
+    implementation(libs.timber)
     implementation(libs.kotlinx.coroutines.core)
+    // Dispatchers.Main 由约定俗成的协程 Android 构件提供（此前库模块依赖 app 传递）
+    implementation(libs.kotlinx.coroutines.android)
+    // ActivityResultContract（VendorGalleryPickContract）所需；此前靠传递依赖
+    implementation(libs.androidx.activity.compose)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.javax.inject)
     implementation(libs.hilt.android)
@@ -103,7 +107,6 @@ dependencies {
     api(libs.androidx.compose.ui)
     api(libs.androidx.compose.ui.graphics)
     api(libs.androidx.compose.foundation)
-    api(libs.androidx.compose.material3)
 
     // Miuix：全量 UI 组件、设置行、符号图标、玻璃材质、导航
     api(libs.miuix.ui)
@@ -118,7 +121,6 @@ dependencies {
     api(libs.coil.network.okhttp)
     // 视频帧解码：本地 content:// 视频缩略图需要 VideoFrameDecoder
     api(libs.coil.video)
-    debugImplementation(libs.androidx.compose.ui.tooling)
 
     // ---- 测试 ----
     testImplementation(libs.junit)
