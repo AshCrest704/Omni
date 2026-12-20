@@ -45,13 +45,6 @@ class OmniNativeIntegrationTest {
         assertTrue("nativeVersion 不应为空", !OmniNative.nativeVersion.isNullOrBlank())
     }
 
-    @Test
-    fun 字符串往返保持UTF8无损() {
-        val samples = listOf("hello", "中文内容", "emoji 🚀🎬", "混合 mixed 文本 123", "")
-        samples.forEach { s ->
-            assertEquals("echo 往返应一致：[$s]", s, OmniNative.echo(s))
-        }
-    }
 
     @Test
     fun sha256与JDK实现一致_小文件() {

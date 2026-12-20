@@ -9,6 +9,12 @@ package com.ashcrest.omni.core.common.result
  * 2. [message] 必须是**可直接呈现给用户的中文**，不含堆栈、不含英文技术名词。
  * 3. [cause] 只用于日志，不参与任何逻辑判断。
  *
+ * ## 为什么只有常量、没有工厂函数
+ *
+ * 调用点一律用 `AppError(CODE, "面向用户的文案", cause)` 直接构造 —— 文案就在
+ * 出错的地方，读者不用跳转两次才能知道用户会看到什么。工厂函数（`AppError.timeout()`
+ * 之类）曾存在但生产代码零调用，属于冗余抽象，已移除。
+ *
  * 错误码分区：
  * - `1xx` 输入与链接
  * - `2xx` 网络
@@ -51,40 +57,5 @@ data class AppError(
         // ---- 9xx 系统与权限 ----
         const val PERMISSION_DENIED = 900
         const val UNKNOWN = 999
-
-        fun invalidInput(detail: String = "链接或参数不合法"): AppError =
-            AppError(INVALID_INPUT, detail)
-
-        fun unsupportedLink(detail: String = "暂不支持该链接"): AppError =
-            AppError(UNSUPPORTED_LINK, detail)
-
-        fun network(detail: String = "网络连接不可用，请检查网络后重试", cause: Throwable? = null): AppError =
-            AppError(NETWORK_UNAVAILABLE, detail, cause)
-
-        fun timeout(detail: String = "请求超时，请稍后重试", cause: Throwable? = null): AppError =
-            AppError(TIMEOUT, detail, cause)
-
-        fun http(code: Int, cause: Throwable? = null): AppError =
-            AppError(HTTP_ERROR, "服务器返回异常（HTTP $code），请稍后重试", cause)
-
-        fun parseStructure(cause: Throwable? = null): AppError =
-            AppError(PARSE_STRUCTURE_CHANGED, "平台接口已变更，暂时无法解析，请等待应用更新", cause)
-
-
-        fun download(detail: String, cause: Throwable? = null): AppError =
-            AppError(DOWNLOAD_FAILED, detail, cause)
-
-        fun diskFull(): AppError =
-            AppError(DOWNLOAD_DISK_FULL, "存储空间不足，请清理后重试")
-
-        fun convert(detail: String, cause: Throwable? = null): AppError =
-            AppError(CONVERT_FAILED, detail, cause)
-
-
-        fun permission(detail: String = "缺少必要权限，请在系统设置中授予"): AppError =
-            AppError(PERMISSION_DENIED, detail)
-
-        fun unknown(cause: Throwable? = null): AppError =
-            AppError(UNKNOWN, "出现未知问题，请重试", cause)
     }
 }

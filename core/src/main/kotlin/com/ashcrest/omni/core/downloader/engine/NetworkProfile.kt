@@ -286,13 +286,4 @@ object SmartScheduling {
 
         return minOf(networkCap, sizeFactor).coerceIn(1, ChunkPlanner.MAX_PARTS)
     }
-
-    /**
-     * 该任务是否值得走并行分片。
-     *
-     * 单独抽出来是因为「分片数 > 1」与「真的并行下载」是两件事：
-     * 后者还要求文件足够大（[ChunkPlanner.MIN_PARALLEL_BYTES]）。
-     */
-    fun shouldParallelize(fileBytes: Long, chunks: Int): Boolean =
-        chunks > 1 && fileBytes >= ChunkPlanner.MIN_PARALLEL_BYTES
 }

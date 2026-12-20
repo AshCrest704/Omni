@@ -257,11 +257,4 @@ class FormatsTest {
         assertEquals("0%", Formats.percent(Float.NaN))
     }
 
-    @Test
-    fun `eta formatting`() {
-        assertEquals("--", Formats.eta(0))
-        assertEquals("45 秒", Formats.eta(45))
-        assertEquals("1 分 20 秒", Formats.eta(80))
-        assertEquals("1 时 0 分", Formats.eta(3600))
-    }
 }

@@ -12,7 +12,7 @@
 //! 真实路径；拿 fd 是唯一同时覆盖 SAF 与普通文件的方式（开发文档 10.2）。
 
 use crate::error::{ERR_INTERNAL, ERR_INVALID_ARG};
-use jni::objects::{JByteArray, JObject, JString};
+use jni::objects::{JByteArray, JObject};
 use jni::sys::{jint, jstring};
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -84,26 +84,6 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
         }
     }));
     result.unwrap_or(ERR_INTERNAL)
-}
-
-/// `nativeEcho(text: String): String` —— 仅用于阶段 1 的 JNI 通路测试：
-/// 验证 String 参数/返回值与 UTF-8 编码在 Kotlin ↔ Rust 之间往返无损。
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeEcho(
-    mut env: JNIEnv,
-    _this: JObject,
-    text: JString,
-) -> jstring {    let result = catch_unwind(AssertUnwindSafe(|| {
-        let input: String = match env.get_string(&text) {
-            Ok(s) => s.into(),
-            Err(_) => return std::ptr::null_mut(),
-        };
-        match env.new_string(&input) {
-            Ok(s) => s.into_raw(),
-            Err(_) => std::ptr::null_mut(),
-        }
-    }));
-    result.unwrap_or(std::ptr::null_mut())
 }
 
 /// 供 Kotlin/测试查询：当前版本的描述串（编译期常量）。

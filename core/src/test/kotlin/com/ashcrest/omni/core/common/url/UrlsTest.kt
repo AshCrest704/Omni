@@ -91,13 +91,6 @@ class UrlsTest {
         assertEquals("https://a.com/x", Urls.normalize("//a.com/x"))
     }
 
-    @Test
-    fun `stripQuery removes query and fragment`() {
-        assertEquals(
-            "https://a.com/video/123",
-            Urls.stripQuery("https://a.com/video/123?x=1&y=2#t=5"),
-        )
-    }
 
     @Test
     fun `path extracts path without query`() {

@@ -1,7 +1,6 @@
 package com.ashcrest.omni.core.downloader.engine
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -209,38 +208,6 @@ class SmartSchedulingTest {
         }
     }
 
-    // ---------------------------------------------------------------- 并行判定
-
-    @Test
-    fun `should not parallelize below minimum bytes`() {
-        // 即使算出了 8 片，文件小于 8 MiB 也不该真的并行
-        assertFalse(
-            SmartScheduling.shouldParallelize(
-                fileBytes = ChunkPlanner.MIN_PARALLEL_BYTES - 1,
-                chunks = 8,
-            ),
-        )
-    }
-
-    @Test
-    fun `should parallelize large file with chunks`() {
-        assertTrue(
-            SmartScheduling.shouldParallelize(
-                fileBytes = ChunkPlanner.MIN_PARALLEL_BYTES,
-                chunks = 4,
-            ),
-        )
-    }
-
-    @Test
-    fun `single chunk never parallelizes`() {
-        assertFalse(
-            SmartScheduling.shouldParallelize(
-                fileBytes = 10L * 1024 * 1024 * 1024,
-                chunks = 1,
-            ),
-        )
-    }
 
     // ---------------------------------------------------------------- 文件档位
 

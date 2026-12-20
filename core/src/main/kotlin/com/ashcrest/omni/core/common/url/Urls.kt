@@ -71,11 +71,6 @@ object Urls {
         java.net.URI(normalize(url)).path.orEmpty()
     }.getOrDefault("")
 
-    /** 去掉 query 与 fragment，便于去重比较 */
-    fun stripQuery(url: String): String {
-        val noFragment = url.substringBefore('#')
-        return noFragment.substringBefore('?')
-    }
 
     /**
      * 协议相对 URL 补全。

@@ -76,45 +76,6 @@ class HtmlMarkdownTest {
         assertTrue("应转义 >", html.contains("&gt;"))
     }
 
-    // ------------------------------------------------------------------ HTML → Markdown
-
-    @Test
-    fun `html 标题转 markdown`() {
-        val md = HtmlMarkdown.htmlToMarkdown("<h2>标题</h2>")
-        assertTrue("应有 ##", md.contains("## 标题"))
-    }
-
-    @Test
-    fun `html 列表转 markdown`() {
-        val md = HtmlMarkdown.htmlToMarkdown("<ul><li>条目一</li><li>条目二</li></ul>")
-        assertTrue("应有 - 前缀", md.contains("- 条目一"))
-        assertTrue(md.contains("- 条目二"))
-    }
-
-    @Test
-    fun `html 粗体与链接转 markdown`() {
-        val md = HtmlMarkdown.htmlToMarkdown("<p><strong>重点</strong> 与 <a href=\"https://x.com\">链接</a></p>")
-        assertTrue("粗体", md.contains("**重点**"))
-        assertTrue("链接", md.contains("[链接](https://x.com)"))
-    }
-
-    // ------------------------------------------------------------------ HTML → 纯文本
-
-    @Test
-    fun `html 转纯文本去掉所有标签`() {
-        val text = HtmlMarkdown.htmlToText("<h1>标题</h1><p>段落<strong>粗</strong></p>")
-        assertTrue("应保留文字", text.contains("标题"))
-        assertTrue(text.contains("段落粗"))
-        assertTrue("不应有标签", !text.contains("<"))
-    }
-
-    @Test
-    fun `html 转文本保留换行语义`() {
-        val text = HtmlMarkdown.htmlToText("<p>第一段</p><p>第二段</p>")
-        assertTrue("两段之间应换行", text.contains("第一段") && text.contains("第二段"))
-        assertTrue("不应挤成一行", text.lines().size >= 2)
-    }
-
     // ------------------------------------------------------------------ 纯文本 → Markdown
 
     @Test
@@ -142,30 +103,10 @@ class HtmlMarkdownTest {
         assertTrue("标题应转义", page.contains("a&lt;b&gt;&amp;c"))
     }
 
-    // ------------------------------------------------------------------ 往返一致性
-
-    @Test
-    fun `markdown 转 html 再转文本应保留文字`() {
-        val source = "# 标题\n\n正文内容\n\n- 列表项"
-        val html = HtmlMarkdown.markdownToHtml(source)
-        val text = HtmlMarkdown.htmlToText(html)
-        assertTrue("标题文字", text.contains("标题"))
-        assertTrue("正文文字", text.contains("正文内容"))
-        assertTrue("列表文字", text.contains("列表项"))
-    }
-
-    @Test
-    fun `转义与反转义互为逆运算`() {
-        val original = "a<b>&c\"d"
-        val escaped = HtmlMarkdown.escape(original)
-        assertEquals(original, HtmlMarkdown.unescape(escaped))
-    }
 
     @Test
     fun `空输入不崩溃`() {
         assertEquals("", HtmlMarkdown.markdownToHtml(""))
-        assertEquals("", HtmlMarkdown.htmlToMarkdown(""))
-        assertEquals("", HtmlMarkdown.htmlToText(""))
         assertEquals("", HtmlMarkdown.textToMarkdown(""))
     }
 }

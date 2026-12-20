@@ -90,7 +90,6 @@ object OmniNative {
 
     private external fun nativeVersion(): String
 
-    private external fun nativeEcho(text: String): String
 
     /**
      * 对 fd 做流式 SHA-256，结果以 ASCII 小写 hex 写进 [out]，返回写入字节数或负错误码。
@@ -101,11 +100,6 @@ object OmniNative {
 
     // ---------------------------------------------------------------- 公开能力
 
-    /** 供阶段 1 的 JNI 通路测试：字符串往返应原样返回。 */
-    fun echo(text: String): String {
-        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
-        return nativeEcho(text)
-    }
 
     /**
      * 计算 [stream] 的 SHA-256（小写 hex），以**流式**方式读取（内存占用与文件大小无关）。

@@ -37,18 +37,6 @@ object Formats {
     fun speed(bytesPerSecond: Long): String =
         if (bytesPerSecond <= 0) "--" else "${bytes(bytesPerSecond)}/s"
 
-    /** 剩余时间，如 `1 分 20 秒`；无法估算时返回 `--` */
-    fun eta(seconds: Long): String {
-        if (seconds <= 0 || seconds > 86_400) return "--"
-        val h = seconds / 3600
-        val m = (seconds % 3600) / 60
-        val s = seconds % 60
-        return when {
-            h > 0 -> "$h 时 $m 分"
-            m > 0 -> "$m 分 $s 秒"
-            else -> "$s 秒"
-        }
-    }
 
     /** 媒体时长，如 `03:21` / `1:02:33` */
     fun duration(millis: Long): String {

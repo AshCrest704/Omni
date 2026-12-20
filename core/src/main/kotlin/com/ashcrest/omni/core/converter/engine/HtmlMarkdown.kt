@@ -130,59 +130,6 @@ internal object HtmlMarkdown {
         return s.replace("\n", "<br>\n")
     }
 
-    // ------------------------------------------------------------------ HTML → Markdown / 文本
-
-    private val htmlBlockTag = Regex(
-        "(?i)</?(p|div|br|hr|h[1-6]|li|ul|ol|blockquote|pre|tr|table)[^>]*>",
-    )
-    private val htmlAnyTag = Regex("<[^>]+>")
-
-    fun htmlToMarkdown(src: String): String {
-        var s = src
-        // 标题
-        for (level in 1..6) {
-            s = s.replace(Regex("(?is)<h$level[^>]*>(.*?)</h$level>")) {
-                "#".repeat(level) + " " + stripInline(it.groupValues[1]).trim() + "\n\n"
-            }
-        }
-        // 列表
-        s = s.replace(Regex("(?is)<li[^>]*>(.*?)</li>")) { "- " + stripInline(it.groupValues[1]).trim() + "\n" }
-        // 代码块
-        s = s.replace(Regex("(?is)<pre[^>]*>(.*?)</pre>")) { "```\n" + unescape(stripInline(it.groupValues[1]).trim()) + "\n```\n\n" }
-        // 引用
-        s = s.replace(Regex("(?is)<blockquote[^>]*>(.*?)</blockquote>")) {
-            stripInline(it.groupValues[1]).trim().lines().joinToString("\n") { line -> "> $line" } + "\n\n"
-        }
-        // 粗体 / 斜体
-        s = s.replace(Regex("(?is)<(strong|b)[^>]*>(.*?)</\\1>")) { "**" + stripInline(it.groupValues[2]).trim() + "**" }
-        s = s.replace(Regex("(?is)<(em|i)[^>]*>(.*?)</\\1>")) { "*" + stripInline(it.groupValues[2]).trim() + "*" }
-        // 链接
-        s = s.replace(Regex("(?is)<a[^>]*href=\"([^\"]*)\"[^>]*>(.*?)</a>")) {
-            "[" + stripInline(it.groupValues[2]).trim() + "](" + it.groupValues[1] + ")"
-        }
-        // 段落 / 换行 / 水平线
-        s = s.replace(Regex("(?i)<br\\s*/?>"), "\n")
-        s = s.replace(Regex("(?i)<hr\\s*/?>"), "\n---\n\n")
-        s = s.replace(Regex("(?is)</p>"), "\n\n")
-        // 剩余标签去掉
-        s = htmlAnyTag.replace(s, "")
-        return unescape(s).replace(Regex("\n{3,}"), "\n\n").trim()
-    }
-
-    /** HTML → 纯文本：块级标签转换行，其余去掉。 */
-    fun htmlToText(src: String): String {
-        var s = src
-        s = s.replace(Regex("(?i)<br\\s*/?>"), "\n")
-        s = s.replace(Regex("(?i)</(p|div|h[1-6]|li|tr|blockquote|pre)>"), "\n")
-        s = s.replace(Regex("(?i)<hr\\s*/?>"), "\n")
-        s = htmlBlockTag.replace(s, "")
-        s = htmlAnyTag.replace(s, "")
-        return unescape(s)
-            .replace(Regex("[ \t]+\n"), "\n")
-            .replace(Regex("\n{3,}"), "\n\n")
-            .trim()
-    }
-
     fun textToMarkdown(src: String): String {
         // 纯文本按空行分段，段落内的行用硬换行（两个空格 + 换行）保留原样
         return src.replace("\r\n", "\n")
@@ -191,7 +138,6 @@ internal object HtmlMarkdown {
             .joinToString("\n\n") { para -> para.trimEnd().lines().joinToString("  \n") { it } }
     }
 
-    private fun stripInline(html: String): String = htmlAnyTag.replace(html, "")
 
     // ------------------------------------------------------------------ 页面模板
 
@@ -230,10 +176,4 @@ $body
         .replace("<", "&lt;")
         .replace(">", "&gt;")
         .replace("\"", "&quot;")
-
-    fun unescape(text: String): String = text
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")}
+}

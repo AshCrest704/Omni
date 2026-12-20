@@ -15,17 +15,3 @@ pub const ERR_BUFFER_TOO_SMALL: i32 = -3;
 pub const ERR_INTERNAL: i32 = -4;
 /// 功能尚未实现（占位，阶段 2+ 会逐步替换）。
 pub const ERR_UNSUPPORTED: i32 = -5;
-
-/// 把错误码翻译成给日志看的字符串。只用于 Rust 内部/Rust 测试；
-/// Kotlin 侧有自己的错误映射（保持两边文案解耦）。
-pub fn describe(code: i32) -> &'static str {
-    match code {
-        OK => "ok",
-        ERR_INVALID_ARG => "invalid argument",
-        ERR_IO => "io error",
-        ERR_BUFFER_TOO_SMALL => "buffer too small",
-        ERR_INTERNAL => "internal error (panic caught)",
-        ERR_UNSUPPORTED => "unsupported",
-        _ => "unknown error",
-    }
-}
