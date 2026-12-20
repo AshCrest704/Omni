@@ -347,10 +347,10 @@ fun publishApk(variant: String, bumpVersion: Boolean = true) {
         return
     }
 
-    // 产物命名：软件名 + 版本名 + （code版本）+ 构建类型标签，
-    // 如 Omni-1.0.0(188)-release.apk / Omni-1.0.0(188)-debug.apk。
-    // release 与 debug 都带标签，便于直接区分。
-    val suffix = "-$variant"
+    // 本地产物命名：软件名 + 版本名 + （code版本），如 Omni-1.0.0(188).apk；
+    // debug 只在末尾追加 -debug（release 不加标签）。
+    // CI 产物（.github/workflows/ci.yml）统一加 -release / -debug 标签，与本地不同。
+    val suffix = if (variant == "release") "" else "-debug"
     val code = if (variant == "release") buildVersionCode else debugVersionCode
     val name = if (variant == "release") buildVersionName else debugVersionName
     val fileName = "Omni-${name}(${code})${suffix}.apk"
