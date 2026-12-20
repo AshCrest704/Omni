@@ -12,7 +12,7 @@
 //! 真实路径；拿 fd 是唯一同时覆盖 SAF 与普通文件的方式（开发文档 10.2）。
 
 use crate::error::{ERR_INTERNAL, ERR_INVALID_ARG};
-use jni::objects::{JByteArray, JObject};
+use jni::objects::{JByteArray, JObject, JString};
 use jni::sys::{jboolean, jint, jstring};
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -152,6 +152,68 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
         match convert_fd_to_fd(in_fd, out_fd, pretty != 0, to_json != 0) {
             Ok(n) => n,
             Err(code) => code,
+        }
+    }));
+    result.unwrap_or(ERR_INTERNAL)
+}
+
+// ---------------------------------------------------------------------- 压缩包
+
+/// 从 Java String 取 UTF-8 路径；null/非法返回 None。
+fn jstring_to_path(env: &mut JNIEnv, s: &JString) -> Option<std::path::PathBuf> {
+    let text: String = env.get_string(s).ok()?.into();
+    Some(std::path::PathBuf::from(text))
+}
+
+/// `nativeExtractZip(zipPath: String, targetDir: String): Int`
+///
+/// 流式解压 ZIP 到目录，返回解出的文件数；失败返回负错误码：
+/// `ERR_INVALID_ARG`(-1)、`ERR_IO`(-2)、`ERR_INTERNAL`(-4)、
+/// `-7` 路径不安全（zip-slip/绝对路径）、`-8` 超出上限、`-9` 归档损坏。
+///
+/// 安全约束与 Kotlin 实现一致且实时执行，见 `archive` 模块文档。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeExtractZip(
+    mut env: JNIEnv,
+    _this: JObject,
+    zip_path: JString,
+    target_dir: JString,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(zip) = jstring_to_path(&mut env, &zip_path) else {
+            return ERR_INVALID_ARG;
+        };
+        let Some(dir) = jstring_to_path(&mut env, &target_dir) else {
+            return ERR_INVALID_ARG;
+        };
+        match crate::archive::extract_zip(&zip, &dir) {
+            Ok(n) => n as jint,
+            Err(e) => e.code(),
+        }
+    }));
+    result.unwrap_or(ERR_INTERNAL)
+}
+
+/// `nativePackZip(sourceDir: String, outputZip: String): Int`
+///
+/// 把目录打包成 ZIP，返回条目数；错误码同 `nativeExtractZip`。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativePackZip(
+    mut env: JNIEnv,
+    _this: JObject,
+    source_dir: JString,
+    output_zip: JString,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(src) = jstring_to_path(&mut env, &source_dir) else {
+            return ERR_INVALID_ARG;
+        };
+        let Some(out) = jstring_to_path(&mut env, &output_zip) else {
+            return ERR_INVALID_ARG;
+        };
+        match crate::archive::pack_zip(&src, &out) {
+            Ok(n) => n as jint,
+            Err(e) => e.code(),
         }
     }));
     result.unwrap_or(ERR_INTERNAL)

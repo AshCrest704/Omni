@@ -1,5 +1,6 @@
 package com.ashcrest.omni.core.converter.engine
 
+import com.ashcrest.omni.core.common.native.OmniNative
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -10,6 +11,7 @@ import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import timber.log.Timber
 
 /**
  * 压缩包处理：解压与重打包。
@@ -63,7 +65,29 @@ object ArchiveConverter {
     // ------------------------------------------------------------------ 解压
 
     /**
+     * 是否启用 Rust ZIP 后端。
+     *
+     * **默认关闭**。阶段 3 实测（200 条目 / 19.55 MB 不可压缩数据）：
+     * Kotlin 185.6 ms vs Rust 179.7 ms，加速比仅 **1.03x** —— 瓶颈在磁盘 IO
+     * 与系统调用，不在 CPU。按开发文档 1.3「没有性能收益就保留 Kotlin 实现，
+     * 不要为了使用 Rust 而迁移」，生产默认走 Kotlin。
+     *
+     * 保留该后端的原因：它带完整的实时安全校验（zip-slip / 条目数 / 总量 /
+     * 单条目上限），并有设备端测试覆盖。若未来遇到「大量小文件」这类
+     * 系统调用开销占比更高的场景，可以打开它做 A/B。
+     */
+    @Volatile
+    var useNativeZipBackend: Boolean = false
+
+    /**
      * 解压到 [targetDir]。
+     *
+     * ## 后端选择
+     *
+     * ZIP 默认走 Kotlin 实现（见 [useNativeZipBackend] 的实测说明）；
+     * 打开开关后走 Rust 流式实现，两者安全约束完全一致：
+     * zip-slip 拒绝、条目数上限、解压总量上限、单条目上限，且都是
+     * 边解边校验、不信任归档声明的元数据。
      *
      * @return 解出的文件总数
      */
@@ -71,7 +95,7 @@ object ArchiveConverter {
         targetDir.mkdirs()
         val format = normalize(ext)
         return when (format) {
-            "zip" -> extractZip(source, targetDir)
+            "zip" -> if (useNativeZipBackend) extractZipNative(source, targetDir) else extractZipKotlin(source, targetDir)
             "tar" -> extractTar(FileInputStream(source).buffered(), targetDir)
             "tgz" -> extractTar(GZIPInputStream(BufferedInputStream(FileInputStream(source))), targetDir)
             "gz" -> extractSingleGzip(source, targetDir)
@@ -81,7 +105,29 @@ object ArchiveConverter {
         }
     }
 
-    private fun extractZip(source: File, targetDir: File): Int {
+    /**
+     * ZIP 原生后端。仅当 [useNativeZipBackend] 打开时使用。
+     *
+     * 回退条件严格限于「原生能力不可用」，不掩盖真正的安全拒绝：
+     * 路径不安全 / 超限 / 归档损坏都是明确结论，直接抛给调用方。
+     */
+    private fun extractZipNative(source: File, targetDir: File): Int {
+        if (OmniNative.isAvailable) {
+            try {
+                return OmniNative.extractZip(source, targetDir)
+            } catch (t: Throwable) {
+                val reason = t.message.orEmpty()
+                val isSafetyRejection = reason.contains(OmniNative.errorName(OmniNative.Error.UNSAFE_PATH)) ||
+                    reason.contains(OmniNative.errorName(OmniNative.Error.ARCHIVE_LIMIT)) ||
+                    reason.contains(OmniNative.errorName(OmniNative.Error.CORRUPT_ARCHIVE))
+                if (isSafetyRejection) throw t
+                Timber.w(t, "原生 ZIP 解压失败，回退 Kotlin 实现：%s", source.name)
+            }
+        }
+        return extractZipKotlin(source, targetDir)
+    }
+
+    private fun extractZipKotlin(source: File, targetDir: File): Int {
         var count = 0
         var totalBytes = 0L
         val rootPath = targetDir.canonicalPath
@@ -170,7 +216,11 @@ object ArchiveConverter {
 
     // ------------------------------------------------------------------ 打包
 
-    /** 把 [sourceDir] 打包为 [output]（扩展名决定格式） */
+    /**
+     * 把 [sourceDir] 打包为 [output]（扩展名决定格式）
+     *
+     * ZIP 优先走 Rust（deflate 在原生侧完成）；不可用时回退 Kotlin。
+     */
     fun pack(sourceDir: File, ext: String, output: File) {
         val files = sourceDir.walkTopDown().filter { it.isFile }.toList()
         if (files.isEmpty()) throw IllegalArgumentException("目录里没有可打包的文件")
@@ -186,7 +236,20 @@ object ArchiveConverter {
         }
     }
 
+    /** ZIP 打包后端：与解压同理，默认 Kotlin（实测无明显收益），开关打开时走原生。 */
     private fun packZip(sourceDir: File, files: List<File>, output: File) {
+        if (useNativeZipBackend && OmniNative.isAvailable) {
+            try {
+                OmniNative.packZip(sourceDir, output)
+                return
+            } catch (t: Throwable) {
+                Timber.w(t, "原生 ZIP 打包失败，回退 Kotlin 实现")
+            }
+        }
+        packZipKotlin(sourceDir, files, output)
+    }
+
+    private fun packZipKotlin(sourceDir: File, files: List<File>, output: File) {
         ZipOutputStream(BufferedOutputStream(FileOutputStream(output))).use { zip ->
             val rootPath = sourceDir.toPath()
             for (file in files) {

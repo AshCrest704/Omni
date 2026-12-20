@@ -28,7 +28,7 @@ import java.io.InputStream
 object OmniNative {
 
     /** 原生 ABI 版本；必须与 `rust/src/lib.rs` 的 `ABI_VERSION` 一致。 */
-    const val ABI_VERSION: Int = 1
+    const val ABI_VERSION: Int = 2
 
     private const val LIBRARY_NAME = "omni_native"
 
@@ -40,6 +40,12 @@ object OmniNative {
         const val BUFFER_TOO_SMALL = -3
         const val INTERNAL = -4
         const val UNSUPPORTED = -5
+        /** 压缩包条目路径不安全（zip-slip / 绝对路径） */
+        const val UNSAFE_PATH = -7
+        /** 压缩包超出条目数或体积上限 */
+        const val ARCHIVE_LIMIT = -8
+        /** 压缩包损坏或不是合法 ZIP */
+        const val CORRUPT_ARCHIVE = -9
     }
 
     /**
@@ -112,6 +118,15 @@ object OmniNative {
         toJson: Boolean,
         pretty: Boolean,
     ): Int
+
+    /**
+     * 流式解压 ZIP 到目录，返回文件数或负错误码。
+     * 安全约束（zip-slip、条目数、解压总量）由 Rust 实时执行。
+     */
+    private external fun nativeExtractZip(zipPath: String, targetDir: String): Int
+
+    /** 把目录打包成 ZIP，返回条目数或负错误码。 */
+    private external fun nativePackZip(sourceDir: String, outputZip: String): Int
 
     // ---------------------------------------------------------------- 公开能力
 
@@ -211,6 +226,27 @@ object OmniNative {
         return result
     }
 
+    /**
+     * 流式解压 ZIP 到 [targetDir]，返回解出的文件数。
+     *
+     * @throws IOException 原生不可用、路径不安全、超出限制或归档损坏时。
+     *   调用方应捕获后回退 Kotlin 实现（回退是刻意的降级路径）。
+     */
+    fun extractZip(zip: File, targetDir: File): Int {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        val n = nativeExtractZip(zip.absolutePath, targetDir.absolutePath)
+        if (n < 0) throw IOException("nativeExtractZip 失败：${errorName(n)}")
+        return n
+    }
+
+    /** 把 [sourceDir] 打包为 [outputZip]，返回条目数。 */
+    fun packZip(sourceDir: File, outputZip: File): Int {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        val n = nativePackZip(sourceDir.absolutePath, outputZip.absolutePath)
+        if (n < 0) throw IOException("nativePackZip 失败：${errorName(n)}")
+        return n
+    }
+
     // ---------------------------------------------------------------- 内部工具
 
     /**
@@ -245,6 +281,9 @@ object OmniNative {
         Error.BUFFER_TOO_SMALL -> "BUFFER_TOO_SMALL"
         Error.INTERNAL -> "INTERNAL"
         Error.UNSUPPORTED -> "UNSUPPORTED"
+        Error.UNSAFE_PATH -> "UNSAFE_PATH"
+        Error.ARCHIVE_LIMIT -> "ARCHIVE_LIMIT"
+        Error.CORRUPT_ARCHIVE -> "CORRUPT_ARCHIVE"
         else -> "UNKNOWN($code)"
     }
 }

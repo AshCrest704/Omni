@@ -17,6 +17,7 @@
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+pub mod archive;
 pub mod data;
 pub mod error;
 pub mod hash;
@@ -27,7 +28,7 @@ pub mod jni_bridge;
 /// 修改规则：
 /// - 新增 JNI 函数：递增 patch（向后兼容）。
 /// - 改变已有函数签名 / 返回串结构 / 错误码含义：递增 minor，Kotlin 侧需同步。
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// 原生库的语义版本（便于日志与排障）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
