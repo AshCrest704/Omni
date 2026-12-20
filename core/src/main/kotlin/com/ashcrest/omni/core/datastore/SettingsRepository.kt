@@ -66,12 +66,9 @@ class SettingsRepository @Inject constructor(
 
             predictiveBack = prefs[Keys.PREDICTIVE_BACK] ?: true,
             edgeBackGesture = prefs[Keys.EDGE_BACK] ?: true,
-            pagerInterceptionMode = prefs[Keys.PAGER_MODE] ?: "Default",
             bottomBarStyle = prefs[Keys.BOTTOM_BAR] ?: "Glass",
 
             convertOutputTreeUri = prefs[Keys.CONVERT_TREE] ?: "",
-            convertKeepSource = prefs[Keys.CONVERT_KEEP_SOURCE] ?: true,
-            convertConcurrency = prefs[Keys.CONVERT_CONCURRENCY] ?: 1,
         )
     }
 
@@ -189,11 +186,8 @@ class SettingsRepository @Inject constructor(
 
         val PREDICTIVE_BACK = booleanPreferencesKey("predictive_back")
         val EDGE_BACK = booleanPreferencesKey("edge_back_gesture")
-        val PAGER_MODE = stringPreferencesKey("pager_interception_mode")
         val BOTTOM_BAR = stringPreferencesKey("bottom_bar_style")
 
         val CONVERT_TREE = stringPreferencesKey("convert_tree_uri")
-        val CONVERT_KEEP_SOURCE = booleanPreferencesKey("convert_keep_source")
-        val CONVERT_CONCURRENCY = intPreferencesKey("convert_concurrency")
     }
 }

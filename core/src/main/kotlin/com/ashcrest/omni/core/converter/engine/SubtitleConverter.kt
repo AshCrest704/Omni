@@ -25,9 +25,6 @@ object SubtitleConverter {
     /** 一段字幕：起止时间（毫秒）与文本（多行用 `\n` 分隔） */
     data class Cue(val startMs: Long, val endMs: Long, val text: String)
 
-    /** 支持的字幕扩展名 */
-    val SUPPORTED = listOf("srt", "vtt", "ass", "ssa", "lrc")
-
     /**
      * 是否启用 Rust 字幕后端。
      *

@@ -41,9 +41,6 @@ import timber.log.Timber
  */
 object ArchiveConverter {
 
-    /** 支持的压缩包扩展名（含双扩展名形式） */
-    val SUPPORTED = listOf("zip", "tar", "tgz", "gz")
-
     /** 解压后的总体积上限：256 MB。手机端再大就该进磁盘管理了 */
     const val MAX_TOTAL_UNPACKED = 256L * 1024 * 1024
 

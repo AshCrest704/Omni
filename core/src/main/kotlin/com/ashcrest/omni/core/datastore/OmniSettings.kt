@@ -83,16 +83,11 @@ data class OmniSettings(
     // ---- 交互 ----
     val predictiveBack: Boolean = true,
     val edgeBackGesture: Boolean = true,
-    val pagerInterceptionMode: String = "Default",
     val bottomBarStyle: String = "Glass",
 
     // ---- 转换 ----
     /** 转换产物目录（SAF tree uri）；空串 = 与源文件同目录 */
     val convertOutputTreeUri: String = "",
-    /** 转换完成后是否保留源文件 */
-    val convertKeepSource: Boolean = true,
-    /** 转换并发数 */
-    val convertConcurrency: Int = 1,
 )
 
 /** 深浅模式 */

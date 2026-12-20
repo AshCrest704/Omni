@@ -183,10 +183,6 @@ enum class TargetFormat(
     companion object {
         fun fromKey(key: String?): TargetFormat? =
             entries.firstOrNull { it.key == key }
-
-        /** 某类源可选的转换目标 */
-        fun targetsFor(kind: FormatKind): List<TargetFormat> =
-            entries.filter { it.kind == kind }
     }
 }
 

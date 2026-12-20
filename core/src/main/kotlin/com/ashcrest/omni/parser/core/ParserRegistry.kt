@@ -262,17 +262,6 @@ object ParseSupport {
     /** 取对象 */
     fun JsonElement?.obj(): JsonObject? = runCatching { this?.jsonObject }.getOrNull()
 
-    /**
-     * 多个平台 SSR 页面共用的 JSON 标记集合（按尝试顺序）。
-     *
-     * 平台可在需要时自行传入不同的顺序（如 Toutiao 把 RENDER_DATA 排在前面）。
-     */
-    val DEFAULT_MARKERS: List<String> = listOf(
-        "window.__INITIAL_STATE__",
-        "window._ROUTER_DATA",
-        "RENDER_DATA",
-    )
-
     /** 豆包 / 即梦共用的 SSR 标记顺序（含 `_SSR_DATA`）。 */
     val ROUTER_MARKERS: List<String> = listOf(
         "window._ROUTER_DATA",

@@ -109,10 +109,9 @@ class XiaohongshuParser @Inject constructor(
     private fun extractNote(html: String, noteId: String): JsonObject? {
         val raw = ParseSupport.extractJsonAssignment(html, INITIAL_STATE_MARKER) ?: return null
 
-        // 裸 undefined → null（这是必踩的一步）
+        // 裸 undefined → null：ParseSupport.sanitizeJson 已处理 `:\s*undefined` 与
+        // `\[\s*undefined`，这里不再重复替换（旧实现多跑了两遍同样的正则）
         val sanitized = ParseSupport.sanitizeJson(raw)
-            .replace(UNDEFINED_VALUE, ":null")
-            .replace(UNDEFINED_ARRAY, "[null")
 
         val root = ParseSupport.lenientJson.parseToJsonElement(sanitized).obj() ?: return null
 
@@ -284,10 +283,6 @@ class XiaohongshuParser @Inject constructor(
 
     private companion object {
         const val INITIAL_STATE_MARKER = "window.__INITIAL_STATE__"
-
-        /** 裸 `undefined` → `null` 的清洗规则。每条笔记都会用到，只编译一次。 */
-        val UNDEFINED_VALUE = Regex(""":\s*undefined\b""")
-        val UNDEFINED_ARRAY = Regex("""\[\s*undefined\b""")
 
         /** 图片 CDN 主机 */
         const val IMG_HOST = "https://sns-img-hw.xhscdn.com"

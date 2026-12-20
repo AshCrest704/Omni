@@ -31,9 +31,6 @@ import timber.log.Timber
  */
 object DataConverter {
 
-    /** 支持的数据扩展名 */
-    val SUPPORTED = listOf("json", "jsonl", "ndjson", "yaml", "yml", "toml", "xml", "csv", "tsv")
-
 
     /**
      * 数据节点。用密封类而不是 `Any?`：
