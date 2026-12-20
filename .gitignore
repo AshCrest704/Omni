@@ -33,3 +33,5 @@ signing.properties
 # 本机工具链运行时产物
 *.hprof
 .jvm/
+# FFmpegKitNext 的 AAR（上游不发布预编译产物，由 CI 构建后拉取，不入 git）
+third_party/maven/

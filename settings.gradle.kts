@@ -21,6 +21,15 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // FFmpegKitNext 的 AAR：上游不发布预编译产物，本仓库 CI 自行构建后
+        // 由 tools/fetch-ffmpeg-kit-next.ps1 落到这里（不入 git）。
+        // 目录缺失时 Gradle 会静默跳过该仓库，随后在解析依赖时给出
+        // 「Could not find com.arthenica:ffmpeg-kit-next:9.0.2」——此时按提示
+        // 运行该脚本即可，报错信息里已写明来源。
+        maven {
+            name = "ffmpegKitNextLocal"
+            url = uri(file("third_party/maven"))
+        }
     }
 }
 

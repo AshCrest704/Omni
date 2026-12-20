@@ -1,8 +1,19 @@
 name: Android CI
 
-# 公开 CI：跑单元测试 + 构建并签名 Debug / Release 两个 APK 作为产物。
+# 公开 CI：构建 FFmpegKitNext → 跑单元测试 → 构建并签名 Debug / Release 两个 APK。
 #
-# 签名：
+# ## 为什么 CI 里要自己构建 FFmpegKitNext
+#
+# FFmpegKit 已停维护，项目改用官方延续版 arthenica/ffmpeg-kit-next。
+# 但上游**不发布任何预编译产物**（Maven Central / JitPack 上的 AAR 只有 Kotlin
+# 包装层，jni/ 为空），官方明确要求「自行构建后集成」。所以这里先用
+# android.sh 在 runner 上编出带 .so 的 AAR，再把它交给后面的 APK 构建。
+#
+# 产物会作为 artifact（ffmpeg-kit-next-android-maven）上传：
+#   - APK 构建 job 直接下载复用，不重复编译；
+#   - 本地开发运行 tools/fetch-ffmpeg-kit-next.ps1 即可拿到同一份 AAR。
+#
+# ## 签名
 #   release → AshCrest.jks（正式发布密钥）
 #   debug   → AndroidDebug.jks（调试密钥）
 # 与本地维护机使用同一套密钥，CI 产物可直接安装并覆盖本地安装的包。
@@ -10,7 +21,7 @@ name: Android CI
 # 密钥来自仓库 Secrets（Base64 编码的 keystore + properties 文本），
 # 在 runner 上解码到 $RUNNER_TEMP，构建完即随 runner 销毁。密钥不进仓库、不进缓存。
 #
-# 需要的 Secrets（4 个，均需配置；缺失时回退为 AGP 默认 debug 密钥，不阻断构建）：
+# 需要的 Secrets（4 个；缺失时回退为 AGP 默认 debug 密钥，不阻断构建）：
 #   RELEASE_KEYSTORE_BASE64        AshCrest.jks 的 base64
 #   RELEASE_SIGNING_PROPERTIES     keystore.properties 的 base64
 #   DEBUG_KEYSTORE_BASE64          AndroidDebug.jks 的 base64
@@ -33,8 +44,127 @@ permissions:
   contents: read
 
 jobs:
+  # 前置 job：构建 FFmpegKitNext 的 Android AAR（arm64-v8a）。
+  # 只在 AAR 缺失时才需要重跑；cache 命中时几秒完成。
+  ffmpeg-kit-next:
+    name: Build FFmpegKitNext AAR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    env:
+      FFMPEG_KIT_NEXT_REF: v9.0.2
+      ANDROID_PLATFORM_VERSION: '34'
+      ANDROID_BUILD_TOOLS_VERSION: '35.0.0'
+      ANDROID_NDK_VERSION: '27.3.13750724'
+      ANDROID_CMAKE_VERSION: '3.22.1'
+
+    steps:
+      - name: Restore cached AAR
+        id: aar-cache
+        uses: actions/cache@v6
+        with:
+          path: ffmpeg-kit-next-android-maven.zip
+          key: ffmpeg-kit-next-${{ env.FFMPEG_KIT_NEXT_REF }}-arm64-lame-vpx-opus-vorbis-aom-webp-mc
+
+      - name: Checkout FFmpegKitNext
+        if: steps.aar-cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: arthenica/ffmpeg-kit-next
+          ref: ${{ env.FFMPEG_KIT_NEXT_REF }}
+          fetch-depth: 0
+          path: ffmpeg-kit-next
+
+      - name: Set up JDK 21
+        if: steps.aar-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 与上游 android-build-scripts.yml 相同的宿主依赖集合。
+      - name: Install host build tools
+        if: steps.aar-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            autoconf automake libtool pkg-config gettext autopoint \
+            cmake bison meson ninja-build nasm yasm gperf ragel texinfo autogen \
+            groff gtk-doc-tools libtasn1-6-dev tcl doxygen \
+            gcc g++ make patch file findutils gawk rsync \
+            python3 perl ruby curl wget git zip unzip xz-utils tar gzip sed grep diffutils \
+            bash which
+
+      - name: Install Android SDK and NDK
+        if: steps.aar-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDK_MANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          yes 2>/dev/null | "${SDK_MANAGER}" --licenses >/dev/null || true
+          "${SDK_MANAGER}" --install \
+            "platform-tools" \
+            "platforms;android-${ANDROID_PLATFORM_VERSION}" \
+            "build-tools;${ANDROID_BUILD_TOOLS_VERSION}" \
+            "ndk;${ANDROID_NDK_VERSION}" \
+            "cmake;${ANDROID_CMAKE_VERSION}"
+          {
+            echo "ANDROID_SDK_ROOT=${SDK_ROOT}"
+            echo "ANDROID_HOME=${SDK_ROOT}"
+            echo "ANDROID_NDK_ROOT=${SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+          } >> "$GITHUB_ENV"
+
+      # 只开项目转换需要的外部库，保持与旧 ffmpeg-kit-full 的能力等价：
+      #   lame(MP3) / libvpx(VP8·VP9) / opus / libvorbis(OGG) / libaom(AV1·AVIF)
+      #   / libwebp / android-media-codec(H.264·H.265 硬编解码)
+      # 不含 GPL 库，许可证维持 LGPL-3.0。
+      - name: Build FFmpegKitNext for Android
+        if: steps.aar-cache.outputs.cache-hit != 'true'
+        working-directory: ffmpeg-kit-next
+        run: |
+          set -euo pipefail
+          ./android.sh \
+            --arch=arm64-v8a \
+            --enable-lib-lame \
+            --enable-lib-libvpx \
+            --enable-lib-opus \
+            --enable-lib-libvorbis \
+            --enable-lib-libaom \
+            --enable-lib-libwebp \
+            --enable-lib-android-media-codec
+
+      - name: Print build log
+        if: always() && steps.aar-cache.outputs.cache-hit != 'true'
+        working-directory: ffmpeg-kit-next
+        run: '[[ -f build.log ]] && tail -200 build.log || echo "no build.log"'
+
+      # 校验产物真的带原生库，避免拿到「只有包装层」的空 AAR。
+      - name: Verify native libraries and package Maven repo
+        if: steps.aar-cache.outputs.cache-hit != 'true'
+        working-directory: ffmpeg-kit-next
+        run: |
+          set -euo pipefail
+          AAR=$(find prebuilt -name 'ffmpeg-kit-next-*.aar' | head -1)
+          [ -n "$AAR" ] || { echo "::error::没有生成 AAR"; exit 1; }
+          echo "AAR: $AAR ($(du -h "$AAR" | cut -f1))"
+          COUNT=$(unzip -l "$AAR" | grep -cE 'jni/.*\.so')
+          echo "native .so count = $COUNT"
+          [ "$COUNT" -gt 0 ] || { echo "::error::AAR 内没有 jni/*.so"; exit 1; }
+          REPO=$(find prebuilt -maxdepth 1 -type d -name 'bundle-android-aar-*-maven' | head -1)
+          [ -n "$REPO" ] || { echo "::error::没有生成本地 Maven 仓库"; exit 1; }
+          (cd "$REPO" && zip -qr "$GITHUB_WORKSPACE/ffmpeg-kit-next-android-maven.zip" .)
+          ls -lh "$GITHUB_WORKSPACE/ffmpeg-kit-next-android-maven.zip"
+
+      - name: Upload FFmpegKitNext Maven repo
+        uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-kit-next-android-maven
+          path: ffmpeg-kit-next-android-maven.zip
+          retention-days: 90
+
   build:
     name: Build, Sign & Unit Test
+    needs: ffmpeg-kit-next
     runs-on: ubuntu-latest
     timeout-minutes: 90
 
@@ -42,6 +172,20 @@ jobs:
       # 以下 action 均使用 Node 24 运行时版本，避免 Node 20 弃用警告。
       - name: Checkout
         uses: actions/checkout@v7
+
+      # FFmpegKitNext 的 AAR 不在 Maven Central，用前置 job 的产物填 third_party/maven。
+      - name: Download FFmpegKitNext Maven repo
+        uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-kit-next-android-maven
+          path: ${{ runner.temp }}/ffmpeg-kit-next
+
+      - name: Install FFmpegKitNext into local Maven repo
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/maven
+          unzip -q "$RUNNER_TEMP/ffmpeg-kit-next/ffmpeg-kit-next-android-maven.zip" -d third_party/maven
+          find third_party/maven -name '*.aar' -exec ls -lh {} \;
 
       # 项目要求 JDK 25：AGP 9.5.3 + Gradle 9.9.4 的工具链基线。
       - name: Set up JDK 25

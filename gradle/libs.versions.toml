@@ -30,13 +30,16 @@ hiddenApiBypass = "6.2"
 
 junit = "4.13.2"
 
-# FFmpeg：Arthenica 官方 ffmpeg-kit 于 2025-04 停止维护，
-# 这是社区维护的 drop-in 替代（API 完全兼容 com.arthenica.ffmpegkit）。
-# 选 full 档（LGPL-3.0）而不是 full-gpl：
-#   full 已含 libmp3lame / libvpx / libopus / libaom + mediacodec 硬件编解码，
-#   足够覆盖本项目全部转换需求；full-gpl 额外带 libx264/libx265，
-#   但会传染 GPL-3.0 到整个应用。
-ffmpegKit = "8.1.9"
+# FFmpeg：ffmpeg-kit 已于 2025-04 停止维护，当前使用官方延续版
+# arthenica/ffmpeg-kit-next（LGPL-3.0，包名仍是 com.arthenica.ffmpegkit）。
+#
+# 上游**不发布预编译产物**，AAR 由本仓库 .github/workflows/ffmpeg-kit-next.yml
+# 在 CI 上本地构建，挂到 Release 后由 tools/fetch-ffmpeg-kit-next.ps1 拉到
+# third_party/maven。构建参数只开本项目需要的外部库：
+#   lame(MP3) / libvpx(VP8·VP9) / opus / libvorbis(OGG) / libaom(AV1·AVIF)
+#   / libwebp / android-media-codec(H.264·H.265 硬编解码)
+# 不含 GPL 组件（没有 libx264/libx265），H.264/H.265 编码走 MediaCodec。
+ffmpegKitNext = "9.0.2"
 
 # kotlin-metadata-jvm：Hilt/Dagger 用它读取 Kotlin 类的元数据。
 #
@@ -106,8 +109,9 @@ hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", vers
 
 javax-inject = { module = "javax.inject:javax.inject", version = "1" }
 
-# FFmpeg（LGPL-3.0，arm64-v8a）。API 与已停维护的 com.arthenica:ffmpeg-kit-full 完全一致。
-ffmpeg-kit-full = { module = "dev.ffmpegkit-maintained:ffmpeg-kit-full", version.ref = "ffmpegKit" }
+# FFmpeg（LGPL-3.0，arm64-v8a）。AAR 来自 third_party/maven 本地仓库，
+# 由 tools/fetch-ffmpeg-kit-next.ps1 从 CI 构建产物拉取。
+ffmpeg-kit-next = { module = "com.arthenica:ffmpeg-kit-next", version.ref = "ffmpegKitNext" }
 
 # 与 Kotlin 同版本，覆盖 dagger-compiler 传递进来的 2.3.21
 kotlin-metadata-jvm = { module = "org.jetbrains.kotlin:kotlin-metadata-jvm", version.ref = "kotlinMetadataJvm" }

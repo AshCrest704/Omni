@@ -53,12 +53,10 @@ class FfmpegRunner @Inject constructor(
     /**
      * 执行一次 ffmpeg。
      *
-     * ## 回调接口是 Java SAM，必须用对象表达式
+     * ## 回调类型
      *
      * `FFmpegSessionCompleteCallback` / `LogCallback` / `StatisticsCallback`
-     * 都是单方法接口，但它们是 **Java 接口而非 Kotlin 函数类型** ——
-     * 直接传 lambda 会得到 `ReturnCode!` 类型不匹配的编译错误。
-     * 用 `object : XxxCallback { override fun apply(...) }` 才是正确写法。
+     * 在 ffmpeg-kit-next 里都是 Kotlin `fun interface`，可以直接传 lambda。
      *
      * @param arguments 不含 `ffmpeg` 前缀的参数列表
      * @param durationUs 源时长（微秒），用于计算进度百分比；<=0 表示不确定
@@ -90,7 +88,9 @@ class FfmpegRunner @Inject constructor(
                 { completed ->
                     finished = true
                     if (continuation.isActive) {
-                        val code = completed.returnCode
+                        // 用方法而不是属性：AbstractSession 里 returnCode 是 protected 字段，
+                        // Kotlin 的属性语法会被它遮蔽，只有公开方法 getReturnCode() 可访问。
+                        val code = completed.getReturnCode()
                         val outcome = when {
                             ReturnCode.isCancel(code) -> Outcome.Cancelled
                             ReturnCode.isSuccess(code) -> {
@@ -99,19 +99,19 @@ class FfmpegRunner @Inject constructor(
                             }
                             else -> {
                                 // 失败原因优先取最后几行日志，比 exitCode 有用得多
-                                val tail = runCatching {
-                                    completed.output
+                                // output 同样是 protected 字段，走公开方法
+                                val tail: String = runCatching<String> {
+                                    completed.getOutput()
                                         .lineSequence()
                                         .filter { it.isNotBlank() }
                                         .toList()
                                         .takeLast(3)
                                         .joinToString(" ")
                                 }.getOrDefault("")
+                                val exitCode = code?.value ?: -1
                                 Outcome.Failure(
-                                    message = tail.ifBlank {
-                                        "转换失败（退出码 ${code.value}）"
-                                    },
-                                    exitCode = code.value,
+                                    message = tail.ifBlank { "转换失败（退出码 $exitCode）" },
+                                    exitCode = exitCode,
                                 )
                             }
                         }
@@ -130,7 +130,7 @@ class FfmpegRunner @Inject constructor(
 
             // 协程取消时同步取消 FFmpeg 会话，避免「UI 已取消但转码还在跑」
             continuation.invokeOnCancellation {
-                ignoreFailure { FFmpegKit.cancel(session.sessionId) }
+                ignoreFailure { FFmpegKit.cancel(session.getSessionId()) }
             }
         }
     }
@@ -166,38 +166,50 @@ class FfmpegRunner @Inject constructor(
     /**
      * 探测媒体信息摘要（用于 UI 展示与格式校验）。
      *
+     * @param reuseSafPath 调用方已用 [toSafPath] 创建好可复用 url 时传入，
+     *   此时本方法不再重复注册，也不会释放它（所有权归调用方）。
+     *
      * ## API 形态注意
      *
-     * `StreamInformation` 的真实签名（实测 8.1.9）：
-     * - `getWidth()` / `getHeight()` 返回 `Long?`，不是 `Int`
-     * - 帧率用 `getAverageFrameRate()`，返回 `"30000/1001"` 形式的分数串
+     * `StreamInformation` 的字段类型（ffmpeg-kit-next 9.0.2 与旧版一致）：
+     * - `width` / `height` 是 `Long?`，不是 `Int`
+     * - 帧率用 `averageFrameRate`，返回 `"30000/1001"` 形式的分数串
      * - 声道数用 `getNumberProperty("channels")`，没有 `getChannelCount()`
      */
-    suspend fun probeMedia(uri: String): MediaProbe? = withContext(Dispatchers.IO) {
-        val safPath = toSafPath(uri) ?: return@withContext null
-        runCatching {
-            val session = FFprobeKit.getMediaInformation(safPath)
-            val info = session.mediaInformation ?: return@runCatching null
+    suspend fun probeMedia(
+        uri: String,
+        reuseSafPath: String? = null,
+    ): MediaProbe? = withContext(Dispatchers.IO) {
+        val ownPath = reuseSafPath == null
+        val safPath = reuseSafPath ?: toSafPath(uri) ?: return@withContext null
+        try {
+            runCatching {
+                val session = FFprobeKit.getMediaInformation(safPath)
+                // mediaInformation 属性在 9.0.2 里是 private，用公开 getter
+                val info = session.getMediaInformation() ?: return@runCatching null
 
-            val video = info.streams?.firstOrNull { it.type == "video" }
-            val audio = info.streams?.firstOrNull { it.type == "audio" }
+                val video = info.getStreams()?.firstOrNull { it.getType() == "video" }
+                val audio = info.getStreams()?.firstOrNull { it.getType() == "audio" }
 
-            MediaProbe(
-                durationUs = ((info.duration?.toDoubleOrNull() ?: 0.0) * 1_000_000).toLong(),
-                format = info.format.orEmpty(),
-                sizeBytes = info.size?.toLongOrNull() ?: 0L,
-                bitrate = info.bitrate?.toLongOrNull() ?: 0L,
-                videoCodec = video?.codec.orEmpty(),
-                width = video?.width?.toInt() ?: 0,
-                height = video?.height?.toInt() ?: 0,
-                frameRate = parseRational(video?.averageFrameRate),
-                audioCodec = audio?.codec.orEmpty(),
-                sampleRate = audio?.sampleRate?.toIntOrNull() ?: 0,
-                channelCount = runCatching {
-                    audio?.getNumberProperty("channels")?.toInt()
-                }.getOrNull() ?: 0,
-            )
-        }.onFailure { Timber.w(it, "FFprobe 探测媒体失败") }.getOrNull()
+                MediaProbe(
+                    durationUs = ((info.getDuration()?.toDoubleOrNull() ?: 0.0) * 1_000_000).toLong(),
+                    format = info.getFormat().orEmpty(),
+                    sizeBytes = info.getSize()?.toLongOrNull() ?: 0L,
+                    bitrate = info.getBitrate()?.toLongOrNull() ?: 0L,
+                    videoCodec = video?.getCodec().orEmpty(),
+                    width = video?.getWidth()?.toInt() ?: 0,
+                    height = video?.getHeight()?.toInt() ?: 0,
+                    frameRate = parseRational(video?.getAverageFrameRate()),
+                    audioCodec = audio?.getCodec().orEmpty(),
+                    sampleRate = audio?.getSampleRate()?.toIntOrNull() ?: 0,
+                    channelCount = runCatching {
+                        audio?.getNumberProperty("channels")?.toInt()
+                    }.getOrNull() ?: 0,
+                )
+            }.onFailure { Timber.w(it, "FFprobe 探测媒体失败") }.getOrNull()
+        } finally {
+            if (ownPath) releaseSafPath(safPath)
+        }
     }
 
     /** 解析 `30000/1001` 形式的帧率 */
@@ -218,13 +230,21 @@ class FfmpegRunner @Inject constructor(
     /**
      * 把 SAF URI 转成 FFmpeg 能直接读的路径。
      *
-     * `FFmpegKitConfig.getSafParameterForRead` 会返回
-     * `saf:content://...` 形式，FFmpegKit 内部会转成 `/proc/self/fd/N`。
-     * 这样**不需要把大文件复制到缓存目录**，1 GB 视频也能秒开。
+     * `getSafParameterForRead` 返回 `ffkitsaf:<id>.<ext>`，FFmpegKit 内部会转成
+     * `/proc/self/fd/N`。这样**不需要把大文件复制到缓存目录**，1 GB 视频也能秒开。
+     *
+     * 传 `reusable = true`：同一份来源在一次转换里会被 probe 与 execute 各用一次，
+     * 默认的单次 url 语义会让第二次读到已释放的 fd。用完必须 [releaseSafPath]。
      */
-    private fun toSafPath(uri: String): String? = runCatching {
-        FFmpegKitConfig.getSafParameterForRead(context, uri.toUri())
-    }.getOrNull()
+    fun toSafPath(uri: String): String? = runCatching {
+        FFmpegKitConfig.getSafParameterForRead(context, uri.toUri(), true)
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    /** 释放 [toSafPath] 创建的 url，避免 SAF 注册项与 fd 泄漏 */
+    fun releaseSafPath(safPath: String?) {
+        if (safPath.isNullOrBlank()) return
+        ignoreFailure { FFmpegKitConfig.unregisterSafProtocolUrl(safPath) }
+    }
 
     /** 缓存目录下的临时输出路径 */
     fun tempOutput(extension: String): File {

@@ -484,7 +484,7 @@ private fun AboutContent(
                         .padding(horizontal = GroupGutter)
                         .padding(bottom = GroupGutter),
                     text = "各组件协议以对应项目仓库的 LICENSE 为准。" +
-                        "FFmpegKit 自带的开源许可全文随 APK 分发（res/raw/license_*.txt）；" +
+                        "FFmpegKitNext 自带的开源许可全文随 APK 分发（res/raw/license_*.txt）；" +
                         "本构建为 LGPL 变体，未启用 GPL 组件（不含 x264 / x265）。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -600,7 +600,7 @@ private val AppIconCornerRadius = 24.dp
  */
 private val RuntimeLibraries = listOf(
     LicenseItem("Miuix", "Apache-2.0", "HyperOS 设计语言的 Compose 组件库", "https://github.com/compose-miuix-ui/miuix"),
-    LicenseItem("FFmpegKit", "LGPL-3.0", "音视频转码", "https://github.com/ffmpegkit-maintained/ffmpeg-kit"),
+    LicenseItem("FFmpegKitNext", "LGPL-3.0", "音视频转码", "https://github.com/arthenica/ffmpeg-kit-next"),
     LicenseItem("FFmpeg", "LGPL-2.1+", "FFmpegKit 内置，未启用 GPL 组件", "https://ffmpeg.org"),
     LicenseItem("AndroidX / Jetpack Compose", "Apache-2.0", "基础框架与界面", "https://github.com/androidx/androidx"),
     LicenseItem("Room", "Apache-2.0", "本地数据库", "https://developer.android.com/jetpack/androidx/releases/room"),

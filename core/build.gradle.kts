@@ -61,7 +61,7 @@ dependencies {
 
     // ---- 原 core:converter / core:downloader ----
     implementation(libs.androidx.documentfile)
-    // FFmpeg（LGPL-3.0，仅 arm64-v8a）
+    // FFmpeg（LGPL-3.0，仅 arm64-v8a）：ffmpeg-kit-next 9.0.2。
     //
     // 这一条依赖让转换能力从「只能换容器」扩展到「真正的全格式转码」：
     //   - 视频 → MP4 / MKV / MOV / WebM / GIF / 动图 WebP
@@ -69,8 +69,10 @@ dependencies {
     //   - 任意容器互转（含 mkv 输出、remux 不重编码）
     //   - 图片格式批量转换、字幕格式转换
     //
-    // 代价：arm64 单 ABI 级 +15 MB（压缩后）。
-    implementation(libs.ffmpeg.kit.full)
+    // 该 AAR 不来自 Maven Central（上游不发布预编译包），而是由
+    // .github/workflows/ffmpeg-kit-next.yml 构建后经
+    // tools/fetch-ffmpeg-kit-next.ps1 拉到 third_party/maven。
+    implementation(libs.ffmpeg.kit.next)
 
     // ---- 原 core:ui（Compose + Miuix + Coil，全部 api 暴露给 :feature / :app） ----
     // BOM 必须是 api(platform(...))：合并后 :core 的 Compose/Miuix 依赖通过 api

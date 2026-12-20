@@ -67,21 +67,18 @@ class FfmpegConverter @Inject constructor(
     ): ConvertProgress.Done = withContext(Dispatchers.IO) {
         onProgress(ConvertProgress.Running(0.02f, "分析源文件"))
 
-        // SAF → FFmpeg 可读路径（不复制文件，大文件秒开）
-        val inputPath = runCatching {
-            com.arthenica.ffmpegkit.FFmpegKitConfig.getSafParameterForRead(
-                context,
-                request.sourceUri.toUri(),
-            )
-        }.getOrNull() ?: throw IOException("无法读取源文件，请重新选择")
-
-        val probe = runner.probeMedia(request.sourceUri)
-        val durationUs = probe?.durationUs ?: 0L
+        // SAF → FFmpeg 可读路径（不复制文件，大文件秒开）。
+        // 用 reusable url：probe 与 execute 共用同一份注册项，避免单次语义下第二次失效。
+        val inputPath = runner.toSafPath(request.sourceUri)
+            ?: throw IOException("无法读取源文件，请重新选择")
 
         val outputName = buildOutputName(request)
         val tempOutput = runner.tempOutput(request.target.extension)
 
         try {
+            val probe = runner.probeMedia(request.sourceUri, reuseSafPath = inputPath)
+            val durationUs = probe?.durationUs ?: 0L
+
             val args = buildArguments(
                 request = request,
                 inputPath = inputPath,
@@ -121,6 +118,7 @@ class FfmpegConverter @Inject constructor(
             ConvertProgress.Done(outputUri.toString(), outputName)
         } finally {
             runner.cleanup(tempOutput)
+            runner.releaseSafPath(inputPath)
         }
     }
 
