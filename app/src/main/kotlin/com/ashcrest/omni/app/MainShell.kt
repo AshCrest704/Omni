@@ -156,7 +156,7 @@ fun MainShell(
     blurEnabled: Boolean,
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
-    onOpenDefaultContent: () -> Unit,
+    onOpenDownloadSettings: () -> Unit,
     onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     /** 打开下载任务中心（`Route.Downloads` 二级页）。 */
@@ -199,7 +199,7 @@ fun MainShell(
             blurEnabled = blurEnabled,
             onOpenTheme = onOpenTheme,
             onOpenAbout = onOpenAbout,
-            onOpenDefaultContent = onOpenDefaultContent,
+            onOpenDownloadSettings = onOpenDownloadSettings,
             onOpenConvertRecords = onOpenConvertRecords,
             onOpenBackgroundSettings = onOpenBackgroundSettings,
             onOpenDownloads = onOpenDownloads,
@@ -218,7 +218,7 @@ private fun MainShellContent(
     blurEnabled: Boolean,
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
-    onOpenDefaultContent: () -> Unit,
+    onOpenDownloadSettings: () -> Unit,
     onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -503,7 +503,7 @@ private fun MainShellContent(
                         blurEnabled = blurEnabled,
                         onOpenTheme = onOpenTheme,
                         onOpenAbout = onOpenAbout,
-                        onOpenDefaultContent = onOpenDefaultContent,
+                        onOpenDownloadSettings = onOpenDownloadSettings,
                         onOpenBackgroundSettings = onOpenBackgroundSettings,
                     )
                 }

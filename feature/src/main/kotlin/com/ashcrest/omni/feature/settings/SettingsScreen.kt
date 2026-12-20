@@ -16,7 +16,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.media.OmniPaths
-import com.ashcrest.omni.core.datastore.OmniSettings
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
 import timber.log.Timber
@@ -29,7 +28,8 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
  *
  * ## 分组结构
  *
- * 1. **下载与转换** —— 默认下载内容（二级页）/ 下载器 / 任务并发 / 单文件分片 / 转换设置
+ * 1. **下载与转换** —— 下载设置（二级页：下载器 / 任务并发 / 单文件分片 / 下载位置 /
+ *    默认下载内容）/ 转换格式后保存到
  * 2. **文件组织** —— 文件名规则
  * 3. **通知** —— 进度与结果通知、通知权限
  * 4. **主题** —— 主题设置（二级页，内含深浅模式配图、Monet、界面分类）
@@ -48,7 +48,7 @@ fun SettingsScreen(
     blurEnabled: Boolean,
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
-    onOpenDefaultContent: () -> Unit,
+    onOpenDownloadSettings: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -66,43 +66,13 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // 四个下拉行各自持有独立的锚点状态，互不干扰
-    val downloaderDropdown = rememberDropdownState()
-    val concurrencyDropdown = rememberDropdownState()
-    val threadsDropdown = rememberDropdownState()
-    val downloadLocationDropdown = rememberDropdownState()
     // 转换输出位置（从「转换设置」二级页移出来）
     val convertOutputDropdown = rememberDropdownState()
-
-    val downloaderItems = DOWNLOADER_ITEMS
-    val concurrencyItems = CONCURRENCY_ITEMS
-    val threadsItems = THREAD_ITEMS
-    val downloadLocationItems = DOWNLOAD_LOCATION_ITEMS
     val convertOutputItems = DOWNLOAD_LOCATION_ITEMS
 
-    // 存储值 → 下拉下标（-1 / 0 这类语义值不能直接当 index 用）
-    val concurrencyIndex = CONCURRENCY_VALUES.indexOf(settings.concurrency).takeIf { it >= 0 } ?: 0
-    val threadsIndex = THREAD_VALUES.indexOf(settings.threadsPerFile).takeIf { it >= 0 } ?: 0
-    val downloadLocationIndex = if (settings.customDownloadTreeUri.isBlank()) 0 else 1
     val convertOutputIndex = if (settings.convertOutputTreeUri.isBlank()) 0 else 1
 
-    // SAF 目录选择：用户选完后持久化读写权限，否则进程重启后 uri 失效
-    val downloadTreePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree(),
-    ) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                )
-            }.onFailure { Timber.w(it, "下载目录持久化授权失败") }
-            viewModel.setCustomDownloadTreeUri(uri.toString())
-        }
-    }
-
-    // 转换输出目录选择（同上，但写进 convertOutputTreeUri）
+    // 转换输出目录选择（写进 convertOutputTreeUri）
     val convertTreePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -151,43 +121,7 @@ fun SettingsScreen(
         // 首页是 pager 里的一页，底部要给悬浮底栏让位
         extraBottomPadding = contentPadding.calculateBottomPadding(),
         popups = { backdrop ->
-            DropdownPopup(
-                state = downloaderDropdown,
-                backdrop = backdrop,
-                items = downloaderItems,
-                selectedIndex = if (settings.preferSystemDownloader) 1 else 0,
-                onSelect = { index -> viewModel.setPreferSystemDownloader(index == 1) },
-            )
-            DropdownPopup(
-                state = concurrencyDropdown,
-                backdrop = backdrop,
-                items = concurrencyItems,
-                selectedIndex = concurrencyIndex,
-                onSelect = { index -> viewModel.setConcurrency(CONCURRENCY_VALUES[index]) },
-            )
-            DropdownPopup(
-                state = threadsDropdown,
-                backdrop = backdrop,
-                items = threadsItems,
-                selectedIndex = threadsIndex,
-                onSelect = { index -> viewModel.setThreads(THREAD_VALUES[index]) },
-            )
-            DropdownPopup(
-                state = downloadLocationDropdown,
-                backdrop = backdrop,
-                items = downloadLocationItems,
-                selectedIndex = downloadLocationIndex,
-                onSelect = { index ->
-                    if (index == 0) {
-                        // 默认：清掉自定义 uri，回到 Omni/Download
-                        viewModel.setCustomDownloadTreeUri("")
-                    } else {
-                        // 自定义：立即拉起 SAF 选择器，选完再落库
-                        downloadTreePicker.launch(null)
-                    }
-                },
-            )
-            // 转换输出位置（与上面的下载位置同一套交互）
+            // 转换输出位置
             DropdownPopup(
                 state = convertOutputDropdown,
                 backdrop = backdrop,
@@ -206,44 +140,15 @@ fun SettingsScreen(
         item(key = "download") {
             SettingsGroup(title = "下载与转换") {
                 ArrowPreference(
-                    title = "默认下载内容",
-                    summary = defaultContentSummary(settings),
-                    onClick = onOpenDefaultContent,
-                )
-                DropdownSettingRow(
-                    title = "下载器",
-                    value = downloaderItems[if (settings.preferSystemDownloader) 1 else 0],
-                    summary = downloaderSummary(settings.preferSystemDownloader),
-                    state = downloaderDropdown,
-                )
-                DropdownSettingRow(
-                    title = "任务并发",
-                    value = concurrencyItems[concurrencyIndex],
-                    summary = concurrencySummary(CONCURRENCY_VALUES[concurrencyIndex]),
-                    state = concurrencyDropdown,
-                )
-                DropdownSettingRow(
-                    title = "单文件分片",
-                    value = threadsItems[threadsIndex],
-                    summary = threadsSummary(THREAD_VALUES[threadsIndex]),
-                    state = threadsDropdown,
-                )
-                DropdownSettingRow(
-                    title = "下载位置",
-                    value = downloadLocationItems[downloadLocationIndex],
-                    summary = OmniPaths.displayPath(
-                        treeUri = settings.customDownloadTreeUri,
-                        defaultDisplay = OmniPaths.DOWNLOAD_DISPLAY_PATH,
-                    ),
-                    state = downloadLocationDropdown,
+                    title = "下载设置",
+                    summary = "自定义更多下载选择",
+                    onClick = onOpenDownloadSettings,
                 )
                 // ## 「转换格式后保存到」直接放在设置主页
                 //
                 // 原来是「转换设置」二级页入口，需要点进去才能改输出位置。
-                // 现在把它移出来 —— 输出位置和上面的「下载位置」是同一层级的概念，
+                // 现在把它移出来 —— 输出位置和上面的「下载设置」是同一层级的概念，
                 // 放在一起更好找，也省掉一次跳转。
-                //
-                // 转换设置二级页已删除（它只剩这一项 + 一段说明文字）。
                 DropdownSettingRow(
                     title = "转换格式后保存到",
                     value = convertOutputItems[convertOutputIndex],
@@ -353,22 +258,134 @@ fun SettingsScreen(
 }
 
 /**
- * 「默认下载内容」二级页。
+ * 「下载设置」二级页。
  *
- * 用 `CheckboxPreference` 而不是 `SwitchPreference`：这里是**多选**语义
- * （勾选要下载哪几类资源），而开关的观感是「某个功能开 / 关」。
+ * 原「下载与转换」组里的四个卡片（下载器 / 任务并发 / 单文件分片 / 下载位置）
+ * 与「默认下载内容」二级页的四个勾选（视频 / 图片 / 实况动图 / 音频）合并到这里：
+ *
+ * - 分类一 **下载方式**：下载器 / 任务并发 / 单文件分片 / 下载位置
+ * - 分类二 **默认下载内容**：解析后默认勾选的资源类型（多选，用 `CheckboxPreference`
+ *   而不是 `SwitchPreference` —— 勾选语义是「要下载哪几类资源」）
+ *
+ * 入口有两个：设置首页「下载与转换」的「下载设置」行、下载页右上角菜单的「下载设置」。
  */
 @Composable
-fun DefaultContentScreen(
+fun DownloadSettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings = state.settings
+    val context = LocalContext.current
 
-    SettingsPage(title = "默认下载内容", onBack = onBack) {
-        item(key = "content") {
-            SettingsGroup(title = "解析后默认勾选") {
+    // 四个下拉行各自持有独立的锚点状态，互不干扰
+    val downloaderDropdown = rememberDropdownState()
+    val concurrencyDropdown = rememberDropdownState()
+    val threadsDropdown = rememberDropdownState()
+    val downloadLocationDropdown = rememberDropdownState()
+
+    val downloaderItems = DOWNLOADER_ITEMS
+    val concurrencyItems = CONCURRENCY_ITEMS
+    val threadsItems = THREAD_ITEMS
+    val downloadLocationItems = DOWNLOAD_LOCATION_ITEMS
+
+    // 存储值 → 下拉下标（-1 / 0 这类语义值不能直接当 index 用）
+    val concurrencyIndex = CONCURRENCY_VALUES.indexOf(settings.concurrency).takeIf { it >= 0 } ?: 0
+    val threadsIndex = THREAD_VALUES.indexOf(settings.threadsPerFile).takeIf { it >= 0 } ?: 0
+    val downloadLocationIndex = if (settings.customDownloadTreeUri.isBlank()) 0 else 1
+
+    // SAF 目录选择：用户选完后持久化读写权限，否则进程重启后 uri 失效
+    val downloadTreePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }.onFailure { Timber.w(it, "下载目录持久化授权失败") }
+            viewModel.setCustomDownloadTreeUri(uri.toString())
+        }
+    }
+
+    SettingsPage(
+        title = "下载设置",
+        onBack = onBack,
+        popups = { backdrop ->
+            DropdownPopup(
+                state = downloaderDropdown,
+                backdrop = backdrop,
+                items = downloaderItems,
+                selectedIndex = if (settings.preferSystemDownloader) 1 else 0,
+                onSelect = { index -> viewModel.setPreferSystemDownloader(index == 1) },
+            )
+            DropdownPopup(
+                state = concurrencyDropdown,
+                backdrop = backdrop,
+                items = concurrencyItems,
+                selectedIndex = concurrencyIndex,
+                onSelect = { index -> viewModel.setConcurrency(CONCURRENCY_VALUES[index]) },
+            )
+            DropdownPopup(
+                state = threadsDropdown,
+                backdrop = backdrop,
+                items = threadsItems,
+                selectedIndex = threadsIndex,
+                onSelect = { index -> viewModel.setThreads(THREAD_VALUES[index]) },
+            )
+            DropdownPopup(
+                state = downloadLocationDropdown,
+                backdrop = backdrop,
+                items = downloadLocationItems,
+                selectedIndex = downloadLocationIndex,
+                onSelect = { index ->
+                    if (index == 0) {
+                        // 默认：清掉自定义 uri，回到 Omni/Download
+                        viewModel.setCustomDownloadTreeUri("")
+                    } else {
+                        // 自定义：立即拉起 SAF 选择器，选完再落库
+                        downloadTreePicker.launch(null)
+                    }
+                },
+            )
+        },
+    ) {
+        item(key = "mode") {
+            SettingsGroup(title = "下载方式") {
+                DropdownSettingRow(
+                    title = "下载器",
+                    value = downloaderItems[if (settings.preferSystemDownloader) 1 else 0],
+                    summary = downloaderSummary(settings.preferSystemDownloader),
+                    state = downloaderDropdown,
+                )
+                DropdownSettingRow(
+                    title = "任务并发",
+                    value = concurrencyItems[concurrencyIndex],
+                    summary = concurrencySummary(CONCURRENCY_VALUES[concurrencyIndex]),
+                    state = concurrencyDropdown,
+                )
+                DropdownSettingRow(
+                    title = "单文件分片",
+                    value = threadsItems[threadsIndex],
+                    summary = threadsSummary(THREAD_VALUES[threadsIndex]),
+                    state = threadsDropdown,
+                )
+                DropdownSettingRow(
+                    title = "下载位置",
+                    value = downloadLocationItems[downloadLocationIndex],
+                    summary = OmniPaths.displayPath(
+                        treeUri = settings.customDownloadTreeUri,
+                        defaultDisplay = OmniPaths.DOWNLOAD_DISPLAY_PATH,
+                    ),
+                    state = downloadLocationDropdown,
+                )
+            }
+        }
+
+        item(key = "defaultContent") {
+            SettingsGroup(title = "默认下载内容") {
                 CheckboxPreference(
                     title = "视频",
                     summary = "解析到视频时默认勾选",
@@ -452,14 +469,3 @@ private fun downloaderSummary(preferSystem: Boolean): String =
     } else {
         "支持分片与断点续传"
     }
-
-/** 把四个勾选状态压成一行摘要，让二级页里的值在首页也能看见 */
-private fun defaultContentSummary(settings: OmniSettings): String {
-    val parts = buildList {
-        if (settings.defaultDownloadVideo) add("视频")
-        if (settings.defaultDownloadImage) add("图片")
-        if (settings.defaultDownloadLive) add("实况")
-        if (settings.defaultDownloadAudio) add("音频")
-    }
-    return if (parts.isEmpty()) "全部不勾选" else parts.joinToString(" · ")
-}

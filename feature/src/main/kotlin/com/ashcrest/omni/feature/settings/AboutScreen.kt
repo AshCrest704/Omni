@@ -313,7 +313,16 @@ private fun AboutContent(
                             scaleX = 1f - progress * 0.05f
                             scaleY = 1f - progress * 0.05f
                         }
-                        .squircleSurface(Color.White, cornerRadius = AppIconCornerRadius),
+                        // 图标容器的底色必须跟随深浅模式：
+                        // 自适应图标（getApplicationIcon 返回的 AdaptiveIconDrawable）是正方形位图，
+                        // 它的圆角由系统遮罩裁出。此前固定用 Color.White 打底，深色模式下图标自身
+                        // 背景是 #242424（values-night/colors.xml 的 omni_launcher_background），
+                        // 方形位图覆盖不到 squircle 圆角 → 圆角处露出白底，形成一圈白色毛边。
+                        // 这里与启动器图标背景色保持一致（深色 #242424 / 浅色白），消除该边缘。
+                        .squircleSurface(
+                            if (isInDark) AppIconBackdropDark else Color.White,
+                            cornerRadius = AppIconCornerRadius,
+                        ),
                 ) {
                     // 真正的启动器图标：`getApplicationIcon` 会返回系统处理好的自适应图标
                     // （含背景层与系统遮罩），比单独画 `ic_launcher_foreground` 更接近桌面观感。
@@ -588,6 +597,15 @@ private val AppIconSize = 88.dp
  * 与 88.dp 的容器比例接近启动器图标在桌面上的观感。
  */
 private val AppIconCornerRadius = 24.dp
+
+/**
+ * 深色模式下图标容器的打底色。
+ *
+ * 与 `values-night/colors.xml` 的 `omni_launcher_background`（`#FF242424`）一致：
+ * 自适应图标是方形位图、圆角由系统遮罩裁出，容器底色必须与图标自身背景同色，
+ * 否则圆角处会露出一圈异色边缘（深色模式下表现为白色毛边）。
+ */
+private val AppIconBackdropDark = Color(0xFF242424)
 
 /**
  * 第三方组件清单。

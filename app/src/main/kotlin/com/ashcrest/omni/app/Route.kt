@@ -32,9 +32,14 @@ sealed interface Route : NavKey {
     @Serializable
     data object About : Route
 
-    /** 默认下载内容（二级页）：视频 / 图片 / 实况动图 / 音频 */
+    /**
+     * 下载设置（二级页）。
+     *
+     * 从设置首页的「下载与转换」组进入：下载器 / 任务并发 / 单文件分片 / 下载位置
+     * + 默认下载内容（视频 / 图片 / 实况动图 / 音频）。也可以从下载页右上角菜单进入。
+     */
     @Serializable
-    data object DefaultContent : Route
+    data object DownloadSettings : Route
 
     /** 转换记录（二级页）：独立成页，布局对齐下载页，无 TabRow。 */
     @Serializable

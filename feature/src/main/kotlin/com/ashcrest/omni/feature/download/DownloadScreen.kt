@@ -169,6 +169,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 fun DownloadScreen(
     onBack: () -> Unit,
     blurEnabled: Boolean,
+    onOpenDownloadSettings: () -> Unit,
     viewModel: DownloadViewModel = hiltViewModel(),
 ) {
     // ## 兜底提供 TopLayer 宿主（关键）
@@ -186,6 +187,7 @@ fun DownloadScreen(
         DownloadScreenContent(
             onBack = onBack,
             blurEnabled = blurEnabled,
+            onOpenDownloadSettings = onOpenDownloadSettings,
             viewModel = viewModel,
         )
     }
@@ -196,6 +198,7 @@ fun DownloadScreen(
 private fun DownloadScreenContent(
     onBack: () -> Unit,
     blurEnabled: Boolean,
+    onOpenDownloadSettings: () -> Unit,
     viewModel: DownloadViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -594,6 +597,14 @@ private fun DownloadScreenContent(
                                     }
                                 }
                             }
+                        },
+                    )
+                    // 页面跳转：关闭菜单后打开「下载设置」二级页（与设置首页同一入口）
+                    GlassPopupItem(
+                        text = "下载设置",
+                        onClick = {
+                            moreMenuOpen = false
+                            onOpenDownloadSettings()
                         },
                     )
                 }
