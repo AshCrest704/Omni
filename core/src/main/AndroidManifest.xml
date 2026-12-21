@@ -29,6 +29,18 @@
             android:stopWithTask="false" />
 
         <!--
+          文件传输接收前台服务。
+          与下载服务同样用 `dataSync` 类型（传输用户主动发起的数据），
+          同样必须写全限定类名：:core 的 namespace 是 `com.ashcrest.omni.core`，
+          相对写法会被解析成错误包名，服务静默失效。
+        -->
+        <service
+            android:name="com.ashcrest.omni.core.transfer.service.TransferForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            android:stopWithTask="false" />
+
+        <!--
           开机 / 应用更新后恢复未完成下载。
 
           注意：用户「强行停止」应用后静态广播会被系统冻结，

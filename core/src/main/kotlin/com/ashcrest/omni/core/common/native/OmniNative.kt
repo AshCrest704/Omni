@@ -28,7 +28,7 @@ import java.io.InputStream
 object OmniNative {
 
     /** 原生 ABI 版本；必须与 `rust/src/lib.rs` 的 `ABI_VERSION` 一致。 */
-    const val ABI_VERSION: Int = 4
+    const val ABI_VERSION: Int = 5
 
     private const val LIBRARY_NAME = "omni_native"
 

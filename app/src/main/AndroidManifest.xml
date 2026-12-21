@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- 局域网 mDNS 发现（NsdManager）需要组播权限，否则部分 ROM 上发现不到设备 -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!--
+      Android 17（API 37）起，局域网访问是**运行时危险权限**：
+      mDNS 发现与设备间直连都需要它，否则系统会弹出自己的「选择设备」拦截框，
+      应用侧拿不到任何连接。必须在运行时申请并处理拒绝。
+    -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <!--
       仅 arm64-v8a。

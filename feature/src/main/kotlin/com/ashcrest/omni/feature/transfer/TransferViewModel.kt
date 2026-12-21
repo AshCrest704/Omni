@@ -1,13 +1,18 @@
 package com.ashcrest.omni.feature.transfer
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.transfer.DiscoveredPeer
 import com.ashcrest.omni.core.transfer.ReceivedFile
 import com.ashcrest.omni.core.transfer.TransferDiscovery
+import com.ashcrest.omni.core.transfer.TransferSessionState
 import com.ashcrest.omni.core.transfer.TransferRepository
+import com.ashcrest.omni.core.transfer.service.TransferForegroundService
+import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -42,6 +47,7 @@ class TransferViewModel @Inject constructor(
     private val repository: TransferRepository,
     private val discovery: TransferDiscovery,
     private val settingsRepository: SettingsRepository,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     /** 页面状态。 */
@@ -133,6 +139,22 @@ class TransferViewModel @Inject constructor(
                 }
             }
         }
+        // 接收跑在前台服务里：这里订阅它的状态快照，页面不需要自己跑长任务
+        viewModelScope.launch {
+            TransferSessionState.state.collect { snap ->
+                _state.update {
+                    it.copy(
+                        receiving = snap.running,
+                        progress = snap.progress,
+                        progressLabel = snap.phase,
+                        lastReceived = snap.received.lastOrNull()?.let { r ->
+                            ReceivedFile(r.fileName, r.size, r.sha256, null)
+                        },
+                        error = snap.error ?: it.error,
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             runCatching { repository.ensureIdentity() }
                 .onSuccess { fp ->
@@ -194,42 +216,16 @@ class TransferViewModel @Inject constructor(
             emit("端口不合法")
             return
         }
-        receiveJob = viewModelScope.launch {
-            _state.update { it.copy(receiving = true, error = null) }
-            // 广播本机服务，便于对端在局域网内直接发现
+        // 真正接收由前台服务托管（进程退到后台也不会被系统随手回收）
+        viewModelScope.launch {
             runCatching { repository.ensureIdentity() }.onSuccess { fp -> startAdvertising(port, fp) }
-            runCatching {
-                repository.serveMany(
-                    port = port,
-                    deviceName = DEVICE_NAME,
-                    allowOverwrite = _state.value.allowOverwrite,
-                )
-            }
-                .onSuccess { files ->
-                    files.forEach { f ->
-                        repository.recordHistory(
-                            direction = "receive",
-                            peerFingerprint = "",
-                            peerName = "",
-                            fileName = f.fileName,
-                            size = f.size,
-                            sha256 = f.sha256,
-                            status = "done",
-                        )
-                    }
-                    val first = files.firstOrNull()
-                    _state.update { it.copy(receiving = false, lastReceived = first) }
-                    emit(
-                        if (files.isEmpty()) "会话结束，没有收到文件"
-                        else "已接收 ${files.size} 个文件：${files.joinToString("、") { f -> f.fileName }}",
-                    )
-                }
-                .onFailure { t ->
-                    Timber.e(t, "接收失败")
-                    _state.update { it.copy(receiving = false, error = t.message) }
-                    emit(t.message ?: "接收失败")
-                }
         }
+        TransferForegroundService.startReceive(
+            context = appContext,
+            port = port,
+            allowOverwrite = _state.value.allowOverwrite,
+        )
+        emit("已开始监听 $port 端口")
     }
 
     /** 停止监听（取消协程；原生阻塞调用会在超时后返回）。 */
@@ -237,6 +233,7 @@ class TransferViewModel @Inject constructor(
         receiveJob?.cancel()
         receiveJob = null
         stopAdvertising()
+        TransferForegroundService.stopReceive(appContext)
         _state.update { it.copy(receiving = false) }
     }
 

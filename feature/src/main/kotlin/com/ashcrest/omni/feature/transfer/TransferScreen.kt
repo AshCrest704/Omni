@@ -1,5 +1,7 @@
 package com.ashcrest.omni.feature.transfer
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,10 +23,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -97,6 +102,37 @@ fun TransferScreen(
     val listState = rememberLazyListState()
     val isContentScrolled = rememberIsContentScrolled(scrollBehavior, listState)
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
+
+    // ---- 局域网运行时权限（Android 17+）----
+    //
+    // mDNS 发现与设备直连都受 ACCESS_LOCAL_NETWORK 管控；
+    // 没有它系统会用自己的「选择设备」弹窗接管，应用拿不到连接。
+    var pendingLocalNetworkAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val localNetworkLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val action = pendingLocalNetworkAction
+        pendingLocalNetworkAction = null
+        if (granted) {
+            action?.invoke()
+        } else {
+            Toast.makeText(context, "需要「附近的设备」权限才能收发文件", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** 确保局域网权限后执行 [action]。 */
+    fun withLocalNetwork(action: () -> Unit) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_LOCAL_NETWORK,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            action()
+        } else {
+            pendingLocalNetworkAction = action
+            localNetworkLauncher.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+        }
+    }
 
     // 一次性事件 → Toast
     LaunchedEffect(viewModel) {
@@ -224,7 +260,8 @@ fun TransferScreen(
                         TextButton(
                             text = if (state.receiving) "停止" else "开始",
                             onClick = {
-                                if (state.receiving) viewModel.stopReceive() else viewModel.startReceive()
+                                if (state.receiving) viewModel.stopReceive() else
+                                    withLocalNetwork { viewModel.startReceive() }
                             },
                         )
                     },
@@ -255,7 +292,8 @@ fun TransferScreen(
                             TextButton(
                                 text = if (state.discovering) "停止" else "搜索",
                                 onClick = {
-                                    if (state.discovering) viewModel.stopDiscovery() else viewModel.startDiscovery()
+                                    if (state.discovering) viewModel.stopDiscovery() else
+                                        withLocalNetwork { viewModel.startDiscovery() }
                                 },
                             )
                         }
@@ -283,7 +321,7 @@ fun TransferScreen(
                         endActions = {
                             TextButton(
                                 text = if (state.groupSending) "发送中" else "群发",
-                                onClick = viewModel::startGroupSend,
+                                onClick = { withLocalNetwork { viewModel.startGroupSend() } },
                                 enabled = !state.groupSending && state.pickedFiles.isNotEmpty(),
                             )
                         },
@@ -432,7 +470,7 @@ fun TransferScreen(
 
         item(key = "sendButton") {
             Button(
-                onClick = viewModel::sendPickedFile,
+                onClick = { withLocalNetwork { viewModel.sendPickedFile() } },
                 enabled = !state.sending && state.pickedFiles.isNotEmpty(),
                 colors = ButtonDefaults.buttonColorsPrimary(),
                 modifier = Modifier
@@ -459,7 +497,7 @@ fun TransferScreen(
                     endActions = {
                         TextButton(
                             text = if (state.syncPreviewing) "请稍候" else "预览",
-                            onClick = viewModel::previewSync,
+                            onClick = { withLocalNetwork { viewModel.previewSync() } },
                             enabled = !state.syncPreviewing && !state.syncApplying,
                         )
                     },
@@ -481,7 +519,7 @@ fun TransferScreen(
                         endActions = {
                             TextButton(
                                 text = if (state.syncApplying) "同步中" else "执行",
-                                onClick = viewModel::applySync,
+                                onClick = { withLocalNetwork { viewModel.applySync() } },
                                 enabled = !state.syncApplying,
                             )
                         },
