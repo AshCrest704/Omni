@@ -16,6 +16,7 @@
 pub mod discovery;
 pub mod identity;
 pub mod pairing;
+pub mod progress;
 pub mod protocol;
 pub mod server;
 pub mod tls;

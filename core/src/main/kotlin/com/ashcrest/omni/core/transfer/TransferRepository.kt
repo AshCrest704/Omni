@@ -139,6 +139,77 @@ class TransferRepository @Inject constructor(
         else -> "application/octet-stream"
     }
 
+    // ---------------------------------------------------------------- 多文件与进度（阶段 3）
+
+    /** 一次会话接收多个文件，返回每个文件的落盘结果。 */
+    suspend fun serveMany(
+        port: Int,
+        deviceName: String,
+        trustedClientFingerprints: List<String> = emptyList(),
+    ): List<ReceivedFile> = withContext(Dispatchers.IO) {
+        val fp = identityStore.ensureIdentity()
+        val cert = identityStore.certPem() ?: error("证书缺失（指纹 $fp）")
+        val key = identityStore.keyPem() ?: error("私钥缺失（指纹 $fp）")
+
+        val staging = File(context.cacheDir, "transfer/staging").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val raw = OmniNative.transferServeMulti(
+            bindAddr = "0.0.0.0:$port",
+            destDir = staging.absolutePath,
+            certPem = cert,
+            keyPem = key,
+            deviceName = deviceName,
+            trustedClientFingerprints = trustedClientFingerprints,
+        )
+        val rows = raw.lines().filter { it.isNotBlank() }
+        val out = mutableListOf<ReceivedFile>()
+        for (row in rows) {
+            val parts = row.split("|", limit = 3)
+            if (parts.size != 3) continue
+            val name = parts[0]
+            val size = parts[1].toLongOrNull() ?: 0L
+            val sha = parts[2]
+            val staged = File(staging, name)
+            val uri = runCatching {
+                MediaStoreWriter(context).publish(
+                    temp = staged,
+                    displayName = name,
+                    mimeType = guessMimeType(name),
+                    relativeDir = RECEIVE_RELATIVE_DIR,
+                )
+            }.onFailure { Timber.w(it, "发布接收文件失败：%s", name) }.getOrNull()
+            out += ReceivedFile(name, size, sha, uri)
+        }
+        staging.deleteRecursively()
+        out
+    }
+
+    /** 一次会话发送多个文件。 */
+    suspend fun sendMany(
+        host: String,
+        port: Int,
+        serverFingerprint: String,
+        files: List<File>,
+        deviceName: String,
+    ) = withContext(Dispatchers.IO) {
+        require(files.isNotEmpty()) { "没有待发送的文件" }
+        files.forEach { require(it.isFile) { "文件不存在：${it.name}" } }
+        OmniNative.transferSendMulti(
+            addr = "$host:$port",
+            serverFingerprint = serverFingerprint,
+            filePaths = files.map { it.absolutePath },
+            deviceName = deviceName,
+        )
+    }
+
+    /** 读取进度快照（phase|bytes|total|fileIndex|fileCount）。 */
+    fun progressSnapshot(): String = OmniNative.transferProgress()
+
+    /** 请求取消当前传输。 */
+    fun cancel() = OmniNative.transferCancel()
+
     // ---------------------------------------------------------------- 配对（阶段 2）
 
     /** 生成配对码（二维码内容）。 */

@@ -183,3 +183,57 @@ async fn hello_version_is_current() {
     // 握手超时不应挂死：给测试一个上界（此处仅确认常量可访问）
     let _ = Duration::from_secs(1);
 }
+
+#[tokio::test]
+async fn multi_file_session_transfers_all() {
+    use omni_transfer::server::{accept_session, send_many};
+
+    let dir = temp_dir("multi");
+    let receiver_id = Identity::generate().unwrap();
+    let sender_id = Identity::generate().unwrap();
+    let (listener, addr) = listen("127.0.0.1:0", &receiver_id).await.unwrap();
+    let dest = dir.join("dest");
+    let receiver_fp = receiver_id.fingerprint().to_string();
+
+    // 三个不同大小的文件
+    let mut files = Vec::new();
+    let mut expected = Vec::new();
+    for (i, len) in [1024usize, 65_536, 200_000].into_iter().enumerate() {
+        let p = dir.join(format!("f{i}.bin"));
+        let data = write_file(&p, len, i as u8);
+        expected.push((p.clone(), data));
+        files.push(p);
+    }
+
+    let config = ReceiveConfig {
+        dest_dir: dest.clone(),
+        device_name: "receiver".into(),
+        trusted_client_fingerprints: vec![sender_id.fingerprint().to_string()],
+        allow_overwrite: false,
+        confirm: Box::new(|_: &OfferInfo| Some(Decision::Accept { offset: 0 })),
+    };
+    let recv = tokio::spawn(async move {
+        let (stream, _) = __accept_with(listener).await;
+        accept_session(stream, &receiver_id, &config).await
+    });
+
+    let sent = send_many(&addr.to_string(), &receiver_fp, &sender_id, "sender", &files)
+        .await
+        .unwrap();
+    assert_eq!(sent, 3, "三个文件都应成功发送");
+
+    let got = recv.await.unwrap().expect("会话应成功");
+    assert_eq!(got.len(), 3, "三个文件都应落盘");
+    for (path, data) in expected {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let saved = dest.join(&name);
+        assert_eq!(std::fs::read(&saved).unwrap(), data, "内容必须一致：{name}");
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 辅助：从 listener accept 一个连接。
+async fn __accept_with(listener: tokio::net::TcpListener) -> (tokio::net::TcpStream, std::net::SocketAddr) {
+    listener.accept().await.unwrap()
+}

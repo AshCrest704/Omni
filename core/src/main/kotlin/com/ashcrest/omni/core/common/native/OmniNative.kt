@@ -186,6 +186,30 @@ object OmniNative {
     /** 解析配对码为 `host|port|fingerprint|deviceName`；非法返回 null。 */
     private external fun nativeTransferParsePairingCode(code: String): String?
 
+    /** 一次会话接收多个文件；返回多行 `名字|大小|sha256`。 */
+    private external fun nativeTransferServeMulti(
+        bindAddr: String,
+        destDir: String,
+        certPem: String,
+        keyPem: String,
+        deviceName: String,
+        trustedFingerprints: String,
+    ): String?
+
+    /** 一次会话发送多个文件（换行分隔的路径列表）；返回 0 成功。 */
+    private external fun nativeTransferSendMulti(
+        addr: String,
+        serverFingerprint: String,
+        filePaths: String,
+        deviceName: String,
+    ): Int
+
+    /** 进度快照：`phase|bytes|total|fileIndex|fileCount`。 */
+    private external fun nativeTransferProgress(): String
+
+    /** 请求取消当前传输。 */
+    private external fun nativeTransferCancel(): Int
+
     // ---------------------------------------------------------------- 公开能力
 
 
@@ -418,6 +442,66 @@ object OmniNative {
         check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
         return nativeTransferParsePairingCode(code)
             ?: throw IOException("配对码解析失败：${nativeTransferLastError().ifBlank { "格式不正确" }}")
+    }
+
+    /**
+     * 一次会话接收多个文件。
+     *
+     * @return 每项 `Received` 行（`名字|大小|sha256`）
+     */
+    fun transferServeMulti(
+        bindAddr: String,
+        destDir: String,
+        certPem: String,
+        keyPem: String,
+        deviceName: String,
+        trustedClientFingerprints: List<String> = emptyList(),
+    ): String {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        return nativeTransferServeMulti(
+            bindAddr,
+            destDir,
+            certPem,
+            keyPem,
+            deviceName,
+            trustedClientFingerprints.joinToString(","),
+        ) ?: throw IOException("接收失败：${nativeTransferLastError().ifBlank { "未知原因" }}")
+    }
+
+    /**
+     * 一次会话发送多个文件。
+     *
+     * @throws IOException 有文件失败或被拒绝时
+     */
+    fun transferSendMulti(
+        addr: String,
+        serverFingerprint: String,
+        filePaths: List<String>,
+        deviceName: String,
+    ) {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        require(filePaths.isNotEmpty()) { "没有待发送的文件" }
+        val code = nativeTransferSendMulti(
+            addr,
+            serverFingerprint,
+            filePaths.joinToString("\n"),
+            deviceName,
+        )
+        if (code != Error.OK) {
+            throw IOException(
+                "发送失败（${errorName(code)}）：${nativeTransferLastError().ifBlank { "未知原因" }}",
+            )
+        }
+    }
+
+    /** 读取当前传输进度快照。 */
+    fun transferProgress(): String =
+        if (ensureLoaded()) runCatching { nativeTransferProgress() }.getOrDefault("idle|0|0|0|0")
+        else "idle|0|0|0|0"
+
+    /** 请求取消当前传输（块边界生效）。 */
+    fun transferCancel() {
+        if (ensureLoaded()) runCatching { nativeTransferCancel() }
     }
 
     // ---------------------------------------------------------------- 内部工具

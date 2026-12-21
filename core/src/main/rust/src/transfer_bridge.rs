@@ -314,6 +314,160 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
     result.unwrap_or(std::ptr::null_mut())
 }
 
+
+/// `nativeTransferServeMulti(bindAddr, destDir, certPem, keyPem, deviceName, trusted): String?`
+///
+/// 一次会话接收**多个**文件（阶段 3）。成功返回 `名字|大小|sha256` 多行；
+/// 失败返回 null（原因见 `nativeTransferLastError`）。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferServeMulti(
+    mut env: JNIEnv,
+    _this: JObject,
+    bind_addr: JString,
+    dest_dir: JString,
+    cert_pem: JString,
+    key_pem: JString,
+    device_name: JString,
+    trusted_fingerprints: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let (Some(bind), Some(dest), Some(cert), Some(key), Some(name), Some(trusted)) = (
+            jstring_to_string(&mut env, &bind_addr),
+            jstring_to_string(&mut env, &dest_dir),
+            jstring_to_string(&mut env, &cert_pem),
+            jstring_to_string(&mut env, &key_pem),
+            jstring_to_string(&mut env, &device_name),
+            jstring_to_string(&mut env, &trusted_fingerprints),
+        ) else {
+            set_error("参数不合法");
+            return std::ptr::null_mut();
+        };
+        let trusted_list: Vec<String> = trusted
+            .split(',' )
+            .map(str::trim)
+            .filter(|s| s.len() == 64)
+            .map(|s| s.to_ascii_lowercase())
+            .collect();
+
+        let fut = async move {
+            let identity = identity_from_pem(&cert, &key)?;
+            let listener = tokio::net::TcpListener::bind(&bind)
+                .await
+                .map_err(|e| format!("监听 {bind} 失败：{e}"))?;
+            let config = omni_transfer::server::ReceiveConfig {
+                dest_dir: std::path::PathBuf::from(dest),
+                device_name: name,
+                trusted_client_fingerprints: trusted_list,
+                allow_overwrite: false,
+                confirm: Box::new(|_o| {
+                    Some(omni_transfer::server::Decision::Accept { offset: 0 })
+                }),
+            };
+            let (stream, _) = listener
+                .accept()
+                .await
+                .map_err(|e| format!("接受连接失败：{e}"))?;
+            let files = omni_transfer::server::accept_session(stream, &identity, &config)
+                .await
+                .map_err(|e| format!("接收失败：{e}"))?;
+            Ok(files
+                .into_iter()
+                .map(|f| format!("{}|{}|{}", f.file_name, f.size, f.sha256))
+                .collect::<Vec<_>>()
+                .join("\n"))
+        };
+
+        match block_on(fut) {
+            Ok(out) => match env.new_string(out) {
+                Ok(s) => s.into_raw(),
+                Err(_) => std::ptr::null_mut(),
+            },
+            Err(e) => {
+                set_error(e);
+                std::ptr::null_mut()
+            }
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// `nativeTransferSendMulti(addr, serverFp, filePathsJoinedByNewline, deviceName): Int`
+///
+/// 一次会话发送多个文件（阶段 3）。成功返回 0，失败返回负错误码。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferSendMulti(
+    mut env: JNIEnv,
+    _this: JObject,
+    addr: JString,
+    server_fingerprint: JString,
+    file_paths: JString,
+    device_name: JString,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let (Some(addr), Some(fp), Some(paths), Some(name)) = (
+            jstring_to_string(&mut env, &addr),
+            jstring_to_string(&mut env, &server_fingerprint),
+            jstring_to_string(&mut env, &file_paths),
+            jstring_to_string(&mut env, &device_name),
+        ) else {
+            set_error("参数不合法");
+            return ERR_INVALID_ARG;
+        };
+        let files: Vec<std::path::PathBuf> = paths
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .collect();
+        if files.is_empty() {
+            set_error("没有待发送的文件");
+            return ERR_INVALID_ARG;
+        }
+
+        let fut = async move {
+            let identity = omni_transfer::identity::Identity::generate()
+                .map_err(|e| format!("生成临时身份失败：{e}"))?;
+            omni_transfer::server::send_many(&addr, &fp, &identity, &name, &files)
+                .await
+                .map_err(|e| format!("发送失败：{e}"))?;
+            Ok("ok".to_string())
+        };
+
+        match block_on(fut) {
+            Ok(_) => 0,
+            Err(e) => set_error(e),
+        }
+    }));
+    result.unwrap_or(ERR_INTERNAL)
+}
+
+/// `nativeTransferProgress(): String`
+///
+/// 返回 `phase|bytes|total|fileIndex|fileCount`（进度轮询用）。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferProgress(
+    mut env: JNIEnv,
+    _this: JObject,
+) -> jstring {
+    let text = omni_transfer::progress::snapshot().encode();
+    match env.new_string(text) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// `nativeTransferCancel(): Int`
+///
+/// 请求取消当前传输（块边界生效）。返回 0。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferCancel(
+    _env: JNIEnv,
+    _this: JObject,
+) -> jint {
+    omni_transfer::progress::request_cancel();
+    0
+}
+
 /// 从 PEM 还原身份（证书 DER 从 PEM 解出，指纹由 DER 计算）。
 fn identity_from_pem(cert_pem: &str, key_pem: &str) -> Result<omni_transfer::identity::Identity, String> {
     let cert_der = pem_block_to_der(cert_pem).ok_or("证书 PEM 解析失败")?;

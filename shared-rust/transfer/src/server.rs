@@ -99,7 +99,14 @@ pub async fn accept_one(
     config: &ReceiveConfig,
 ) -> Result<ReceivedFile> {
     let (stream, _peer) = listener.accept().await?;
-    accept_stream(stream, identity, config).await
+    crate::progress::begin(1);
+    let out = accept_stream(stream, identity, config).await;
+    crate::progress::set_phase(match &out {
+        Ok(_) => crate::progress::Phase::Done,
+        Err(_) if crate::progress::is_cancelled() => crate::progress::Phase::Cancelled,
+        Err(_) => crate::progress::Phase::Failed,
+    });
+    out
 }
 
 /// 在一个已建立的 TCP 连接上完成一次接收会话（TLS 服务端）。
@@ -193,6 +200,7 @@ pub async fn accept_stream(
             )
             .await?;
             tokio::fs::create_dir_all(&config.dest_dir).await?;
+            crate::progress::set_file(0, offer.size);
             let n = receive_file(&mut reader, &dest, offset, offer.size, &offer.sha256).await?;
             write_message(
                 &mut wr,
@@ -210,6 +218,195 @@ pub async fn accept_stream(
             })
         }
     }
+}
+
+/// 在一个连接上接收**多个**文件（阶段 3）。
+///
+/// 协议：对端连续发 `Offer`，本端逐个 `Accept`/`Reject` 并接收数据；
+/// 对端发完最后一个文件后关闭连接。
+///
+/// 每个文件都独立走 `.part` → 校验 → rename，任何一个失败都不影响已完成的文件。
+pub async fn accept_session(
+    stream: TcpStream,
+    identity: &crate::identity::Identity,
+    config: &ReceiveConfig,
+) -> Result<Vec<ReceivedFile>> {
+    let acceptor = TlsAcceptor::from(server_config_with_client_auth(
+        identity,
+        &config.trusted_client_fingerprints,
+    )?);
+    let tls = acceptor
+        .accept(stream)
+        .await
+        .map_err(|e| TransferError::Tls(format!("TLS 握手失败：{e}")))?;
+
+    let peer_fingerprint = tls
+        .get_ref()
+        .1
+        .peer_certificates()
+        .and_then(|certs| certs.first())
+        .map(|c| crate::identity::sha256_hex(c.as_ref()))
+        .ok_or_else(|| TransferError::Tls("对端未出示客户端证书".into()))?;
+
+    let (rd, mut wr) = tokio::io::split(tls);
+    let mut reader = BufReader::new(rd);
+
+    let their_hello = read_message(&mut reader).await?;
+    let (device_id, device_name, _platform) = check_hello(&their_hello)?;
+    let _ = &device_id;
+    write_message(
+        &mut wr,
+        &Message::hello(identity.fingerprint(), &config.device_name, "receiver"),
+    )
+    .await?;
+
+    crate::progress::begin(0);
+    let mut received = Vec::new();
+    loop {
+        if crate::progress::is_cancelled() {
+            break;
+        }
+        let offer = match read_message(&mut reader).await {
+            Ok(Message::Offer { transfer_id, file_name, size, sha256, chunk_size: _ }) => {
+                OfferInfo {
+                    transfer_id,
+                    file_name,
+                    size,
+                    sha256,
+                    device_id: device_id.clone(),
+                    device_name: device_name.clone(),
+                    peer_fingerprint: peer_fingerprint.clone(),
+                }
+            }
+            Ok(Message::Error { .. }) => break,
+            Ok(_) => continue,
+            Err(_) => break,
+        };
+
+        let Some(safe_name) = sanitize_file_name(&offer.file_name) else {
+            let _ = write_message(
+                &mut wr,
+                &Message::Reject {
+                    transfer_id: offer.transfer_id.clone(),
+                    reason: "文件名不合法".into(),
+                },
+            )
+            .await;
+            continue;
+        };
+        let dest = config.dest_dir.join(&safe_name);
+        let mut decision = (config.confirm)(&offer)
+            .unwrap_or_else(|| Decision::Reject("接收方未确认".into()));
+        if let Decision::Accept { .. } = decision {
+            if dest.exists() && !config.allow_overwrite {
+                decision = Decision::Reject("目标目录已存在同名文件，且未开启自动覆盖".into());
+            }
+        }
+        match decision {
+            Decision::Reject(reason) => {
+                let _ = write_message(
+                    &mut wr,
+                    &Message::Reject { transfer_id: offer.transfer_id.clone(), reason },
+                )
+                .await;
+            }
+            Decision::Accept { offset } => {
+                write_message(
+                    &mut wr,
+                    &Message::Accept { transfer_id: offer.transfer_id.clone(), offset },
+                )
+                .await?;
+                tokio::fs::create_dir_all(&config.dest_dir).await?;
+                let n = receive_file(&mut reader, &dest, offset, offer.size, &offer.sha256).await?;
+                write_message(
+                    &mut wr,
+                    &Message::Complete { transfer_id: offer.transfer_id.clone() },
+                )
+                .await?;
+                wr.flush().await?;
+                received.push(ReceivedFile {
+                    file_name: safe_name,
+                    path: dest,
+                    size: n,
+                    sha256: offer.sha256,
+                    from_device_id: device_id.clone(),
+                    from_device_name: device_name.clone(),
+                });
+            }
+        }
+    }
+    crate::progress::set_phase(if crate::progress::is_cancelled() {
+        crate::progress::Phase::Cancelled
+    } else {
+        crate::progress::Phase::Done
+    });
+    Ok(received)
+}
+
+/// 发送方：在一个连接上依次发送多个文件（阶段 3）。
+pub async fn send_many(
+    addr: &str,
+    expected_server_fingerprint: &str,
+    identity: &crate::identity::Identity,
+    device_name: &str,
+    files: &[std::path::PathBuf],
+) -> Result<usize> {
+    ensure_crypto_provider();
+    let stream = TcpStream::connect(addr).await?;
+    let connector = tokio_rustls::TlsConnector::from(client_config_with_identity(
+        expected_server_fingerprint,
+        Some(identity),
+    )?);
+    let server_name = rustls::pki_types::ServerName::try_from("omni-device")
+        .map_err(|e| TransferError::Tls(format!("server name: {e}")))?
+        .to_owned();
+    let tls = connector
+        .connect(server_name, stream)
+        .await
+        .map_err(|e| TransferError::Tls(format!("TLS 握手失败：{e}")))?;
+
+    let (rd, mut wr) = tokio::io::split(tls);
+    let mut reader = BufReader::new(rd);
+
+    write_message(&mut wr, &Message::hello(identity.fingerprint(), device_name, "sender")).await?;
+    let their = read_message(&mut reader).await?;
+    check_hello(&their)?;
+
+    crate::progress::begin(files.len() as u64);
+    let mut sent = 0usize;
+    for (i, path) in files.iter().enumerate() {
+        if crate::progress::is_cancelled() {
+            break;
+        }
+        let offer = crate::transfer::build_offer(path, &format!("t-{i}")).await?;
+        let (size, chunk_size) = match &offer {
+            Message::Offer { size, chunk_size, .. } => (*size, *chunk_size),
+            _ => unreachable!(),
+        };
+        crate::progress::set_file(i as u64, size);
+        write_message(&mut wr, &offer).await?;
+        match read_message(&mut reader).await? {
+            Message::Accept { offset, .. } => {
+                crate::transfer::send_file(&mut wr, path, offset, chunk_size).await?;
+                write_message(&mut wr, &Message::Complete { transfer_id: format!("t-{i}") }).await?;
+                wr.flush().await?;
+                // 接收端会回一个 Complete 作为确认，读掉它
+                let _ = read_message(&mut reader).await;
+                sent += 1;
+            }
+            // 单个文件被拒不应中断整个会话（继续发下一个）
+            Message::Reject { .. } => continue,
+            other => {
+                return Err(TransferError::Protocol(format!("期望 Accept/Reject，收到 {other:?}")))
+            }
+        }
+    }
+    crate::progress::set_phase(if crate::progress::is_cancelled() {
+        crate::progress::Phase::Cancelled
+    } else {
+        crate::progress::Phase::Done
+    });
+    Ok(sent)
 }
 
 /// 过滤掉路径分隔符与 `..`，只保留一个纯文件名；不合法返回 None。
@@ -251,6 +448,8 @@ pub async fn send_one(
     let (rd, mut wr) = tokio::io::split(tls);
     let mut reader = BufReader::new(rd);
 
+    crate::progress::begin(1);
+
     // Hello 往返
     write_message(&mut wr, &Message::hello(identity.fingerprint(), device_name, "sender")).await?;
     let their = read_message(&mut reader).await?;
@@ -265,12 +464,14 @@ pub async fn send_one(
     write_message(&mut wr, &offer).await?;
 
     // 等 Accept / Reject
+    crate::progress::set_file(0, size);
     match read_message(&mut reader).await? {
         Message::Accept { offset, .. } => {
             crate::transfer::send_file(&mut wr, path, offset, chunk_size).await?;
             write_message(&mut wr, &Message::Complete { transfer_id: "t-1".into() }).await?;
             wr.flush().await?;
             let _ = (size, sha);
+            crate::progress::set_phase(crate::progress::Phase::Done);
             Ok(())
         }
         Message::Reject { reason, .. } => Err(TransferError::Rejected(reason)),

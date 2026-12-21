@@ -23,6 +23,7 @@ use sha2::{Digest, Sha256};
 use tokio::fs::{File, OpenOptions};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufReader};
 
+use crate::progress::{self, Phase};
 use crate::protocol::Message;
 use crate::{Result, TransferError, DEFAULT_CHUNK_SIZE};
 
@@ -48,7 +49,12 @@ pub async fn send_file<W: tokio::io::AsyncWrite + Unpin>(
     let mut buf = vec![0u8; chunk];
     let mut sent = 0u64;
     let mut index = 0u64;
+    progress::set_phase(Phase::Transferring);
     loop {
+        // 取消检查放在块边界：不会切断半块导致对端拿到不完整数据
+        if progress::is_cancelled() {
+            return Err(TransferError::Rejected("已取消".into()));
+        }
         let n = file.read(&mut buf).await?;
         if n == 0 {
             break;
@@ -57,6 +63,7 @@ pub async fn send_file<W: tokio::io::AsyncWrite + Unpin>(
         writer.write_all(header.as_bytes()).await?;
         writer.write_all(&buf[..n]).await?;
         sent += n as u64;
+        progress::add_bytes(n as u64);
         index += 1;
     }
     writer.flush().await?;
@@ -144,7 +151,11 @@ pub async fn receive_file<R: tokio::io::AsyncRead + Unpin>(
 
     let mut written = offset;
     let mut buf = vec![0u8; 64 * 1024];
+    progress::set_phase(Phase::Transferring);
     loop {
+        if progress::is_cancelled() {
+            return Err(TransferError::Rejected("已取消".into()));
+        }
         match read_chunk_header(reader).await? {
             Some((_idx, len)) => {
                 let mut left = len;
@@ -157,6 +168,7 @@ pub async fn receive_file<R: tokio::io::AsyncRead + Unpin>(
                     hasher.update(&buf[..n]);
                     out.write_all(&buf[..n]).await?;
                     written += n as u64;
+                    progress::add_bytes(n as u64);
                     left -= n;
                 }
             }
@@ -171,6 +183,7 @@ pub async fn receive_file<R: tokio::io::AsyncRead + Unpin>(
     out.sync_all().await?;
     drop(out);
 
+    progress::set_phase(Phase::Verifying);
     let actual = hex::encode(hasher.finalize());
     if !expected_sha256.is_empty() && actual != expected_sha256.to_ascii_lowercase() {
         return Err(TransferError::Checksum(format!(

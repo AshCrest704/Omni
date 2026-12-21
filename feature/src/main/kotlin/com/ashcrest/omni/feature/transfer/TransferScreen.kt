@@ -58,6 +58,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -106,11 +107,10 @@ fun TransferScreen(
 
     // 文件选择器（系统 SAF），只允许单选
     val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        uris.forEach { uri ->
             val name = queryDisplayName(context, uri) ?: uri.lastPathSegment ?: "未知文件"
-            val size = querySize(context, uri)
             // SAF uri 不能直接给原生路径：复制到应用缓存后再发，保证 Rust 能按路径流式读取
             scope.launch {
                 val copied = copyToCache(context, uri, name)
@@ -286,18 +286,55 @@ fun TransferScreen(
                     onValueChange = viewModel::setPeerFingerprint,
                 )
                 ArrowFileRow(
-                    name = state.pickedFileName,
-                    size = state.pickedFileSize,
+                    count = state.pickedFiles.size,
                     onClick = { filePicker.launch(arrayOf("*/*")) },
                     onClear = viewModel::clearPickedFile,
                 )
+                state.pickedFiles.forEach { f ->
+                    BasicComponent(
+                        title = f.name,
+                        summary = Formats.bytes(f.size),
+                        endActions = {
+                            TextButton(text = "移除", onClick = { viewModel.removePickedFile(f.path) })
+                        },
+                    )
+                }
+            }
+        }
+
+        if (state.sending) {
+            item(key = "progress") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = GroupGutter)
+                        .padding(bottom = GroupGutter),
+                    cornerRadius = CardDefaults.CornerRadius,
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = state.progressLabel.ifBlank { "传输中…" },
+                            style = MiuixTheme.textStyles.main,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { state.progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(
+                            text = "取消传输",
+                            onClick = viewModel::cancelTransfer,
+                        )
+                    }
+                }
             }
         }
 
         item(key = "sendButton") {
             Button(
                 onClick = viewModel::sendPickedFile,
-                enabled = !state.sending && state.pickedFilePath != null,
+                enabled = !state.sending && state.pickedFiles.isNotEmpty(),
                 colors = ButtonDefaults.buttonColorsPrimary(),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -423,18 +460,17 @@ private fun PortRow(
 /** 文件选择行：未选时显示「选择文件」，已选显示文件名与大小，可清除。 */
 @Composable
 private fun ArrowFileRow(
-    name: String?,
-    size: Long,
+    count: Int,
     onClick: () -> Unit,
     onClear: () -> Unit,
 ) {
     BasicComponent(
-        title = name ?: "选择文件",
-        summary = if (name == null) "从系统文件选择器挑一个文件" else Formats.bytes(size),
+        title = if (count == 0) "选择文件" else "已选 $count 个文件",
+        summary = "可多选；文件夹传输在后续阶段支持",
         onClick = onClick,
         endActions = {
-            if (name != null) {
-                TextButton(text = "清除", onClick = onClear)
+            if (count > 0) {
+                TextButton(text = "清空", onClick = onClear)
             }
         },
     )

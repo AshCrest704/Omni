@@ -75,7 +75,16 @@ class TransferViewModel @Inject constructor(
         val localAddress: String = "",
         /** 配对码（二维码内容）。 */
         val pairingCode: String = "",
+        /** 当前传输进度（0..1）。 */
+        val progress: Float = 0f,
+        /** 当前进度阶段文案。 */
+        val progressLabel: String = "",
+        /** 待发送文件列表（阶段 3：多文件）。 */
+        val pickedFiles: List<PickedFile> = emptyList(),
     )
+
+    /** 待发送文件。 */
+    data class PickedFile(val name: String, val path: String, val size: Long)
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -125,16 +134,20 @@ class TransferViewModel @Inject constructor(
     fun setPeerFingerprint(value: String) =
         _state.update { it.copy(peerFingerprint = value.trim().lowercase()) }
 
-    /** 选择待发送文件（由 UI 的文件选择器回调）。 */
+    /** 追加一个待发送文件（多文件支持）。 */
     fun onFilePicked(name: String, path: String, size: Long) {
         _state.update {
-            it.copy(pickedFileName = name, pickedFilePath = path, pickedFileSize = size)
+            val exists = it.pickedFiles.any { f -> f.path == path }
+            if (exists) it else it.copy(pickedFiles = it.pickedFiles + PickedFile(name, path, size))
         }
     }
 
-    fun clearPickedFile() = _state.update {
-        it.copy(pickedFilePath = null, pickedFileName = null, pickedFileSize = 0L)
+    /** 移除一个待发送文件。 */
+    fun removePickedFile(path: String) = _state.update {
+        it.copy(pickedFiles = it.pickedFiles.filterNot { f -> f.path == path })
     }
+
+    fun clearPickedFile() = _state.update { it.copy(pickedFiles = emptyList()) }
 
     /** 开始监听接收（一个会话）。 */
     fun startReceive() {
@@ -148,10 +161,14 @@ class TransferViewModel @Inject constructor(
             _state.update { it.copy(receiving = true, error = null) }
             // 广播本机服务，便于对端在局域网内直接发现
             runCatching { repository.ensureIdentity() }.onSuccess { fp -> startAdvertising(port, fp) }
-            runCatching { repository.serveOne(port, deviceName = DEVICE_NAME) }
-                .onSuccess { got ->
-                    _state.update { it.copy(receiving = false, lastReceived = got) }
-                    emit("已接收：${got.fileName}")
+            runCatching { repository.serveMany(port, deviceName = DEVICE_NAME) }
+                .onSuccess { files ->
+                    val first = files.firstOrNull()
+                    _state.update { it.copy(receiving = false, lastReceived = first) }
+                    emit(
+                        if (files.isEmpty()) "会话结束，没有收到文件"
+                        else "已接收 ${files.size} 个文件：${files.joinToString("、") { f -> f.fileName }}",
+                    )
                 }
                 .onFailure { t ->
                     Timber.e(t, "接收失败")
@@ -169,11 +186,10 @@ class TransferViewModel @Inject constructor(
         _state.update { it.copy(receiving = false) }
     }
 
-    /** 发送当前选中的文件。 */
+    /** 发送当前选中的文件（可多个）。 */
     fun sendPickedFile() {
         val s = _state.value
-        val path = s.pickedFilePath
-        if (path == null) {
+        if (s.pickedFiles.isEmpty()) {
             emit("请先选择文件")
             return
         }
@@ -193,24 +209,61 @@ class TransferViewModel @Inject constructor(
         if (s.sending) return
 
         viewModelScope.launch {
-            _state.update { it.copy(sending = true, error = null) }
+            _state.update { it.copy(sending = true, error = null, progress = 0f) }
+            val pollJob = launch { pollProgress() }
             runCatching {
-                repository.sendOne(
+                repository.sendMany(
                     host = s.peerHost,
                     port = port,
                     serverFingerprint = s.peerFingerprint,
-                    file = java.io.File(path),
+                    files = s.pickedFiles.map { java.io.File(it.path) },
                     deviceName = DEVICE_NAME,
                 )
             }.onSuccess {
-                _state.update { it.copy(sending = false) }
-                emit("发送完成")
+                pollJob.cancel()
+                _state.update { it.copy(sending = false, progress = 1f) }
+                emit("发送完成（${s.pickedFiles.size} 个文件）")
             }.onFailure { t ->
+                pollJob.cancel()
                 Timber.e(t, "发送失败")
                 _state.update { it.copy(sending = false, error = t.message) }
                 emit(t.message ?: "发送失败")
             }
         }
+    }
+
+    /** 轮询原生进度（阶段 3）。原生侧是全局原子量，200ms 轮询足够。 */
+    private suspend fun pollProgress() {
+        while (true) {
+            val snap = repository.progressSnapshot()
+            val parts = snap.split("|")
+            if (parts.size >= 5) {
+                val phase = parts[0]
+                val bytes = parts[1].toLongOrNull() ?: 0L
+                val total = parts[2].toLongOrNull() ?: 0L
+                val idx = parts[3].toLongOrNull() ?: 0L
+                val count = parts[4].toLongOrNull() ?: 0L
+                val frac = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else 0f
+                val label = when (phase) {
+                    "connecting" -> "连接中…"
+                    "waiting" -> "等待对方确认…"
+                    "transferring" -> "传输中 ${idx + 1}/$count"
+                    "verifying" -> "校验中…"
+                    "done" -> "完成"
+                    "cancelled" -> "已取消"
+                    "failed" -> "失败"
+                    else -> ""
+                }
+                _state.update { it.copy(progress = frac, progressLabel = label) }
+            }
+            delay(200)
+        }
+    }
+
+    /** 取消当前传输。 */
+    fun cancelTransfer() {
+        repository.cancel()
+        emit("已请求取消")
     }
 
     /** 开始局域网发现（阶段 2）。 */
