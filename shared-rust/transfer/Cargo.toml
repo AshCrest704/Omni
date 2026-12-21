@@ -1,0 +1,30 @@
+[package]
+name = "omni-transfer"
+version = "0.1.0"
+edition = "2021"
+description = "Omni 文件传输共享核心：协议、身份、TLS、分块流与完整性校验（Android / Windows 共用）。"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+name = "omni_transfer"
+path = "src/lib.rs"
+
+[[bin]]
+name = "omni-transfer-cli"
+path = "src/bin/omni_transfer_cli.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "time", "sync", "fs"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+rustls-pki-types = "1"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+hex = "0.4"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "time", "sync", "fs", "test-util"] }

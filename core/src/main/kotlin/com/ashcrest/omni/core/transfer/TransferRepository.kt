@@ -1,0 +1,144 @@
+package com.ashcrest.omni.core.transfer
+
+import android.content.Context
+import android.net.Uri
+import com.ashcrest.omni.core.common.media.OmniPaths
+import com.ashcrest.omni.core.common.native.OmniNative
+import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import timber.log.Timber
+
+/** 接收到的文件摘要（原生返回 `文件名|大小|sha256`）。 */
+data class ReceivedFile(
+    val fileName: String,
+    val size: Long,
+    val sha256: String,
+    /** 最终落盘 URI（MediaStore `content://` 或 SAF `content://`）；写入失败时为 null。 */
+    val uri: Uri? = null,
+)
+
+/**
+ * 文件传输仓库：把原生传输能力包成挂起函数。
+ *
+ * ## 两段式落盘（安全要求）
+ *
+ * 原生侧只往**应用私有**暂存目录写（`cacheDir/transfer/<session>/`），
+ * 校验 SHA-256 通过后才用 [MediaStoreWriter] 复制到用户可见的
+ * `Download/Omni/OmniTransfer/`，最后删掉暂存文件。
+ * 这样「未校验的文件」永远不会出现在用户目录里，
+ * 也就不会出现「临时文件被当成完成文件」的情况（文档 18.10）。
+ *
+ * ## 线程约束
+ *
+ * 原生调用是**阻塞**的（一个会话跑完才返回），必须放在 IO 线程；
+ * Rust 侧错误原因是线程局部存储，包装层已在同一线程取过原因。
+ */
+@Singleton
+class TransferRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val identityStore: TransferIdentityStore,
+) {
+    /** 本机指纹（没有身份时自动生成）。 */
+    suspend fun ensureIdentity(): String = identityStore.ensureIdentity()
+
+    /** 用户可见的接收目录（仅用于展示）。 */
+    fun receiveDirDisplay(): String = "${OmniPaths.DOWNLOAD_DISPLAY_PATH.replace("OmniDownload", "OmniTransfer")}"
+
+    /**
+     * 监听并接收**一个**文件（阻塞直到会话结束）。
+     *
+     * @param port 监听端口（建议固定，便于对端输入）
+     */
+    suspend fun serveOne(
+        port: Int,
+        deviceName: String,
+    ): ReceivedFile = withContext(Dispatchers.IO) {
+        val fp = identityStore.ensureIdentity()
+        val cert = identityStore.certPem() ?: error("证书缺失（指纹 $fp）")
+        val key = identityStore.keyPem() ?: error("私钥缺失（指纹 $fp）")
+
+        // 1) 先落到应用私有暂存目录（对用户不可见、不会被误认为成品）
+        val staging = File(context.cacheDir, "transfer/staging").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+        val raw = OmniNative.transferServe(
+            bindAddr = "0.0.0.0:$port",
+            destDir = staging.absolutePath,
+            certPem = cert,
+            keyPem = key,
+            deviceName = deviceName,
+        )
+        val parts = raw.split("|", limit = 3)
+        require(parts.size == 3) { "接收结果格式异常" }
+        val fileName = parts[0]
+        val size = parts[1].toLongOrNull() ?: 0L
+        val sha256 = parts[2]
+
+        // 2) 校验通过后发布到用户可见目录，再清掉暂存
+        val staged = File(staging, fileName)
+        val uri = runCatching {
+            MediaStoreWriter(context).publish(
+                temp = staged,
+                displayName = fileName,
+                mimeType = guessMimeType(fileName),
+                relativeDir = RECEIVE_RELATIVE_DIR,
+            )
+        }.onFailure { Timber.w(it, "发布接收文件失败：%s", fileName) }.getOrNull()
+        staging.deleteRecursively()
+
+        ReceivedFile(fileName = fileName, size = size, sha256 = sha256, uri = uri)
+            .also { Timber.i("接收完成：%s（%d 字节，uri=%s）", it.fileName, it.size, it.uri) }
+    }
+
+    /**
+     * 向 [host]:[port] 发送一个文件；[serverFingerprint] 必须与对端证书指纹一致。
+     *
+     * 指纹不匹配会直接握手失败 —— 文档 18.7 的硬性要求。
+     */
+    suspend fun sendOne(
+        host: String,
+        port: Int,
+        serverFingerprint: String,
+        file: File,
+        deviceName: String,
+    ) = withContext(Dispatchers.IO) {
+        require(file.isFile) { "文件不存在：${file.name}" }
+        OmniNative.transferSend(
+            addr = "$host:$port",
+            serverFingerprint = serverFingerprint,
+            filePath = file.absolutePath,
+            deviceName = deviceName,
+        )
+        Timber.i("发送完成：%s", file.name)
+    }
+
+    private fun guessMimeType(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "mp4" -> "video/mp4"
+        "mkv" -> "video/x-matroska"
+        "mov" -> "video/quicktime"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "flac" -> "audio/flac"
+        "wav" -> "audio/wav"
+        "pdf" -> "application/pdf"
+        "zip" -> "application/zip"
+        "txt" -> "text/plain"
+        "json" -> "application/json"
+        else -> "application/octet-stream"
+    }
+
+    private companion object {
+        /** 接收文件落在 `Download/Omni/OmniTransfer/`（与下载产物同一 Omni 根）。 */
+        const val RECEIVE_RELATIVE_DIR = "Omni/OmniTransfer"
+    }
+}

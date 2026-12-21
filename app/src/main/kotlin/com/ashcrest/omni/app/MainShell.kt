@@ -496,6 +496,7 @@ private fun MainShellContent(
 
                     Destination.TRANSFER -> TransferScreen(
                         contentPadding = bottomPadding,
+                        blurEnabled = blurEnabled,
                     )
 
                     Destination.SETTINGS -> SettingsScreen(

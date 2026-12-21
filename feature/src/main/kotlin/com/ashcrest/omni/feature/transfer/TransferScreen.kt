@@ -1,75 +1,386 @@
 package com.ashcrest.omni.feature.transfer
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.Icon
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ashcrest.omni.core.common.text.Formats
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
+import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
+import com.ashcrest.omni.core.ui.component.overScrollVertical
+import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
+import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
+import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
+import com.ashcrest.omni.core.ui.component.topBarStartInset
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.ashcrest.omni.core.ui.component.GroupGutter
+import com.ashcrest.omni.core.ui.component.PageBottomSpacer
+import com.ashcrest.omni.core.ui.component.SettingsGroup
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.CurrencyConversion
-import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 传输页。
+ * 文件传输页（一级 Tab「文件传输」）。
  *
- * 功能尚未实现，页面中央显示施工中的占位内容：
- * 半透明的 CurrencyConversion 图标 + 主标题 + 说明文案。
- * 用 LazyColumn 承载，内容不足一屏时居中显示，超出时可滚动。
+ * ## 页面结构
+ *
+ * 1. **本机身份** —— 证书指纹（只读，点击复制），告知用户「对方要填这个」
+ * 2. **接收** —— 端口输入 + 开始/停止监听；成功后显示文件名与大小
+ * 3. **发送** —— 对端地址 / 端口 / 指纹 + 选择文件 + 发送
+ * 4. **说明** —— 当前能力与限制（诚实标注未实现部分）
+ *
+ * ## 安全提示必须可见
+ *
+ * 指纹是防中间人的唯一凭据，页面必须让用户**看到并核对**，
+ * 不能藏进「高级设置」（文档 18.7/18.8）。
  */
 @Composable
-fun TransferScreen(contentPadding: PaddingValues) {
-    val icon = remember {
-        MiuixIcons.Symbol.CurrencyConversion.toImageVector(defaultSize = 64.dp)
-    }
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 32.dp, vertical = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.35f),
-                    modifier = Modifier.size(64.dp),
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = "功能施工中",
-                    style = MiuixTheme.textStyles.headline2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "工头正在搬砖，请各位路人绕行，稍后再来验收。",
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    textAlign = TextAlign.Center,
-                )
+fun TransferScreen(
+    contentPadding: PaddingValues,
+    blurEnabled: Boolean = true,
+    viewModel: TransferViewModel = hiltViewModel(),
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    val scrollBehavior = MiuixScrollBehavior()
+    val listState = rememberLazyListState()
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, listState)
+    val allowProgressiveBlur = rememberAllowProgressiveBlur()
+
+    // 一次性事件 → Toast
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is TransferEvent.Message ->
+                    Toast.makeText(context, event.text, Toast.LENGTH_SHORT).show()
             }
         }
     }
+
+    // 文件选择器（系统 SAF），只允许单选
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val name = queryDisplayName(context, uri) ?: uri.lastPathSegment ?: "未知文件"
+            val size = querySize(context, uri)
+            // SAF uri 不能直接给原生路径：复制到应用缓存后再发，保证 Rust 能按路径流式读取
+            scope.launch {
+                val copied = copyToCache(context, uri, name)
+                if (copied != null) {
+                    viewModel.onFilePicked(copied.name, copied.absolutePath, copied.length())
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = MiuixTheme.colorScheme.surface,
+        topBar = {
+            GlassTopAppBar(
+                title = "文件传输",
+                progressiveBlur = blurEnabled && allowProgressiveBlur,
+                expandable = rememberTopAppBarExpandable(),
+                contentModifier = Modifier.topBarStartInset(),
+                centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
+                titleAlpha = LocalTopAppBarTitleAlpha.current,
+                backdrop = if (blurEnabled) backdrop else null,
+                scrollBehavior = scrollBehavior,
+                isContentScrolled = isContentScrolled,
+            )
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+                .scrollEndHaptic()
+                .overScrollVertical(scrollBehavior)
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding(),
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
+        ) {
+        item(key = "identity") {
+            SettingsGroup(title = "本机身份") {
+                BasicComponent(
+                    title = "设备指纹",
+                    summary = "对方发送前需要填写这一串；请当面或通过可信渠道核对",
+                    endActions = {
+                        Text(
+                            text = if (state.fingerprint.isBlank()) "生成中…" else state.fingerprint,
+                            fontSize = MiuixTheme.textStyles.footnote1.fontSize,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                )
+            }
+        }
+
+        item(key = "receive") {
+            SettingsGroup(title = "接收") {
+                PortRow(
+                    title = "监听端口",
+                    value = state.port,
+                    onValueChange = viewModel::setPort,
+                )
+                BasicComponent(
+                    title = if (state.receiving) "正在监听…" else "等待接收",
+                    summary = if (state.receiving) {
+                        "对端填写本机地址与端口、本机指纹后即可发送"
+                    } else {
+                        "点击右侧按钮开始监听一次接收会话"
+                    },
+                    endActions = {
+                        TextButton(
+                            text = if (state.receiving) "停止" else "开始",
+                            onClick = {
+                                if (state.receiving) viewModel.stopReceive() else viewModel.startReceive()
+                            },
+                        )
+                    },
+                )
+                state.lastReceived?.let { got ->
+                    BasicComponent(
+                        title = "最近接收：${got.fileName}",
+                        summary = buildString {
+                            append("${Formats.bytes(got.size)} · 校验通过")
+                            if (got.uri != null) append(" · 已保存到 Download/Omni/OmniTransfer")
+                        },
+                    )
+                }
+            }
+        }
+
+        item(key = "send") {
+            SettingsGroup(title = "发送") {
+                PortRow(
+                    title = "对端地址",
+                    value = state.peerHost,
+                    placeholder = "例如 192.168.1.20",
+                    numeric = false,
+                    onValueChange = viewModel::setPeerHost,
+                )
+                PortRow(
+                    title = "对端端口",
+                    value = state.peerPort,
+                    onValueChange = viewModel::setPeerPort,
+                )
+                PortRow(
+                    title = "对端指纹",
+                    value = state.peerFingerprint,
+                    placeholder = "64 位十六进制指纹",
+                    numeric = false,
+                    onValueChange = viewModel::setPeerFingerprint,
+                )
+                ArrowFileRow(
+                    name = state.pickedFileName,
+                    size = state.pickedFileSize,
+                    onClick = { filePicker.launch(arrayOf("*/*")) },
+                    onClear = viewModel::clearPickedFile,
+                )
+            }
+        }
+
+        item(key = "sendButton") {
+            Button(
+                onClick = viewModel::sendPickedFile,
+                enabled = !state.sending && state.pickedFilePath != null,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = GroupGutter)
+                    .padding(bottom = GroupGutter),
+            ) {
+                Text(
+                    text = if (state.sending) "发送中…" else "发送文件",
+                    style = MiuixTheme.textStyles.button,
+                )
+            }
+        }
+
+        item(key = "notice") {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = GroupGutter)
+                    .padding(bottom = GroupGutter),
+                cornerRadius = CardDefaults.CornerRadius,
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(text = "当前已支持", style = MiuixTheme.textStyles.subtitle)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "局域网内 Android ↔ Windows 单文件双向传输；" +
+                            "TLS 1.3 加密 + 证书指纹钉扎；SHA-256 完整性校验；" +
+                            "同名文件默认不覆盖。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(text = "尚未支持", style = MiuixTheme.textStyles.subtitle)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "自动发现、二维码配对、互联网 NAT 穿透与中继、多文件与文件夹、" +
+                            "断点续传、群发与目录同步。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+
+        item(key = "bottom") { PageBottomSpacer() }
+        }
+    }
 }
+
+/** 输入行（端口 / 地址 / 指纹）。 */
+@Composable
+private fun PortRow(
+    title: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String = "",
+    numeric: Boolean = true,
+) {
+    val textState = rememberTextFieldState()
+    LaunchedEffect(value) {
+        if (textState.text.toString() != value) textState.setTextAndPlaceCursorAtEnd(value)
+    }
+    LaunchedEffect(textState) {
+        snapshotFlow { textState.text.toString() }.collect(onValueChange)
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 8.dp),
+        cornerRadius = CardDefaults.CornerRadius,
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(text = title, style = MiuixTheme.textStyles.main)
+            Spacer(Modifier.height(6.dp))
+            TextField(
+                state = textState,
+                modifier = Modifier.fillMaxWidth(),
+                label = placeholder.ifBlank { title },
+                useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
+                    imeAction = ImeAction.Done,
+                ),
+            )
+        }
+    }
+}
+
+/** 文件选择行：未选时显示「选择文件」，已选显示文件名与大小，可清除。 */
+@Composable
+private fun ArrowFileRow(
+    name: String?,
+    size: Long,
+    onClick: () -> Unit,
+    onClear: () -> Unit,
+) {
+    BasicComponent(
+        title = name ?: "选择文件",
+        summary = if (name == null) "从系统文件选择器挑一个文件" else Formats.bytes(size),
+        onClick = onClick,
+        endActions = {
+            if (name != null) {
+                TextButton(text = "清除", onClick = onClear)
+            }
+        },
+    )
+}
+
+// ---------------------------------------------------------------- SAF 工具
+
+private fun queryDisplayName(context: android.content.Context, uri: android.net.Uri): String? =
+    runCatching {
+        context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
+        }
+    }.getOrNull()
+
+private fun querySize(context: android.content.Context, uri: android.net.Uri): Long =
+    runCatching {
+        context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val idx = c.getColumnIndex(android.provider.OpenableColumns.SIZE)
+            if (idx >= 0 && c.moveToFirst()) c.getLong(idx) else 0L
+        } ?: 0L
+    }.getOrDefault(0L)
+
+/**
+ * 把 SAF 文档复制到应用缓存，返回缓存文件。
+ *
+ * 原生层按**文件路径**流式读取（不做一次性读入内存），SAF 的 `content://`
+ * 路径无法直接交给 Rust，所以这里先落一份缓存；发送完成后由系统缓存策略清理。
+ */
+private fun copyToCache(
+    context: android.content.Context,
+    uri: android.net.Uri,
+    name: String,
+): java.io.File? = runCatching {
+    val dir = java.io.File(context.cacheDir, "transfer/outbox").apply { mkdirs() }
+    val out = java.io.File(dir, name.replace('/', '_').replace('\\', '_'))
+    context.contentResolver.openInputStream(uri)?.use { input ->
+        out.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
+    } ?: return null
+    out
+}.getOrNull()

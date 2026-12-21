@@ -33,3 +33,8 @@ sha2 = "0.10"
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
 # CRC32 校验（ZIP 条目自带 CRC，用来验证解压结果完整性）。
 crc32fast = "1.4"
+# 文件传输共享核心（Android / Windows 共用同一份协议、身份与 TLS 实现）。
+# 路径依赖指向仓库根的 shared-rust/transfer crate，避免两端各写一套协议。
+omni-transfer = { path = "../../../../shared-rust/transfer" }
+# JNI 阻塞入口里需要一个轻量运行时跑传输会话（单线程即可）。
+tokio = { version = "1", features = ["rt", "net", "io-util", "fs", "time"] }

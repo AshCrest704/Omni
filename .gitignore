@@ -41,3 +41,6 @@ core/src/main/rust/target/
 # Python 字节码缓存（tools 下的脚本会产生）
 __pycache__/
 *.pyc
+
+# 共享 Rust crate 的构建产物（Android / Windows 各自生成，不入库）
+shared-rust/*/target/

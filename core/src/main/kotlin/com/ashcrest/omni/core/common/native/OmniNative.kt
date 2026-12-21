@@ -28,7 +28,7 @@ import java.io.InputStream
 object OmniNative {
 
     /** 原生 ABI 版本；必须与 `rust/src/lib.rs` 的 `ABI_VERSION` 一致。 */
-    const val ABI_VERSION: Int = 3
+    const val ABI_VERSION: Int = 4
 
     private const val LIBRARY_NAME = "omni_native"
 
@@ -133,6 +133,46 @@ object OmniNative {
 
     /** 把目录打包成 ZIP，返回条目数或负错误码。 */
     private external fun nativePackZip(sourceDir: String, outputZip: String): Int
+
+    // ---------------------------------------------------------------- 文件传输
+
+    /**
+     * 生成设备身份，返回 `指纹|证书PEM|私钥PEM`（PEM 内不含 `|`）；失败返回 null。
+     *
+     * 私钥只在本地私有目录保存，绝不上报、不写日志。
+     */
+    private external fun nativeTransferIdentity(): String?
+
+    /**
+     * TLS 服务端：阻塞监听并完成**一次**接收。
+     *
+     * @return `文件名|大小|sha256`；失败返回 null，原因见 [nativeTransferLastError]
+     */
+    private external fun nativeTransferServe(
+        bindAddr: String,
+        destDir: String,
+        certPem: String,
+        keyPem: String,
+        deviceName: String,
+    ): String?
+
+    /**
+     * TLS 客户端：按 [serverFingerprint] 钉扎校验服务端证书后发送一个文件。
+     *
+     * @return 0 成功；负数为错误码（见 [Error]），原因见 [nativeTransferLastError]
+     */
+    private external fun nativeTransferSend(
+        addr: String,
+        serverFingerprint: String,
+        filePath: String,
+        deviceName: String,
+    ): Int
+
+    /** 取本线程最近一次传输失败的中文原因（读取后清空）。 */
+    private external fun nativeTransferLastError(): String
+
+    /** 由证书 PEM 计算 SHA-256 指纹；失败返回 null。 */
+    private external fun nativeTransferFingerprint(certPem: String): String?
 
     // ---------------------------------------------------------------- 公开能力
 
@@ -261,6 +301,76 @@ object OmniNative {
         val n = nativePackZip(sourceDir.absolutePath, outputZip.absolutePath)
         if (n < 0) throw IOException("nativePackZip 失败：${errorName(n)}")
         return n
+    }
+
+    // ---------------------------------------------------------------- 文件传输
+
+    /**
+     * 生成设备身份，返回 `指纹 / 证书PEM / 私钥PEM`。
+     *
+     * @throws IOException 原生不可用或生成失败时。
+     */
+    fun transferIdentity(): String {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        return nativeTransferIdentity()
+            ?: throw IOException("生成传输身份失败：${nativeTransferLastError().ifBlank { "未知原因" }}")
+    }
+
+    /**
+     * 取本线程最近一次传输失败的原因（读取后清空）；没有则为空串。
+     *
+     * 必须在**同一个线程**调用（原生侧是线程局部存储）。
+     */
+    fun transferLastError(): String =
+        if (ensureLoaded()) runCatching { nativeTransferLastError() }.getOrDefault("") else ""
+
+    /**
+     * 由证书 PEM 计算 SHA-256 指纹（小写 hex）。
+     *
+     * 身份存储用它从磁盘证书重算指纹，避免 DataStore 缓存与文件不一致。
+     */
+    fun transferFingerprint(certPem: String): String {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        return nativeTransferFingerprint(certPem)
+            ?: throw IOException("计算证书指纹失败：${nativeTransferLastError().ifBlank { "未知原因" }}")
+    }
+
+    /**
+     * TLS 服务端：阻塞监听并完成**一次**接收。
+     *
+     * @return `文件名 / 大小 / sha256`（三段以 `|` 分隔）
+     * @throws IOException 监听失败、握手失败、被拒绝或校验失败时。
+     */
+    fun transferServe(
+        bindAddr: String,
+        destDir: String,
+        certPem: String,
+        keyPem: String,
+        deviceName: String,
+    ): String {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        return nativeTransferServe(bindAddr, destDir, certPem, keyPem, deviceName)
+            ?: throw IOException("接收失败：${nativeTransferLastError().ifBlank { "未知原因" }}")
+    }
+
+    /**
+     * TLS 客户端：按 [serverFingerprint] 钉扎校验服务端证书后发送一个文件。
+     *
+     * @throws IOException 指纹不匹配、连接失败或被对方拒绝时。
+     */
+    fun transferSend(
+        addr: String,
+        serverFingerprint: String,
+        filePath: String,
+        deviceName: String,
+    ) {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        val code = nativeTransferSend(addr, serverFingerprint, filePath, deviceName)
+        if (code != Error.OK) {
+            throw IOException(
+                "发送失败（${errorName(code)}）：${nativeTransferLastError().ifBlank { "未知原因" }}",
+            )
+        }
     }
 
     // ---------------------------------------------------------------- 内部工具

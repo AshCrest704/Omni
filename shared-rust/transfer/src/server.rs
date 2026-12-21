@@ -1,0 +1,265 @@
+//! 监听服务端与一次完整接收会话。
+//!
+//! 阶段 1 的「最小可用传输」：
+//!
+//! ```text
+//! 发送方                                     接收方（本模块）
+//!   |  TLS 握手（服务端证书指纹必须匹配）   |
+//!   | ---- Hello(protocol, device) -------->|
+//!   | <--- Hello ----------------------------|
+//!   | ---- Offer(id, name, size, sha256) --->|
+//!   | <--- Accept(offset) / Reject ----------|  ← 由调用方的确认回调决定
+//!   | ---- CHUNK ... (二进制) -------------->|
+//!   | ---- Complete -------------------------|
+//!   | <--- Complete -------------------------|
+//! ```
+//!
+//! 安全策略（文档 1.2 / 1.3）：
+//! - 默认**不自动覆盖**同名文件：目标已存在时拒绝并返回 `Reject`，除非调用方
+//!   显式允许覆盖。
+//! - 接收前必须经过调用方提供的 `confirm` 回调（UI 用户确认 / 信任设备自动接受）。
+//! - 数据先写 `.part`，校验通过才 rename 为最终文件。
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::TlsAcceptor;
+
+use crate::protocol::{check_hello, read_message, write_message, Message};
+use crate::tls::{client_config, ensure_crypto_provider, server_config};
+use crate::transfer::receive_file;
+use crate::{Result, TransferError};
+
+/// 接收方对一次 `Offer` 的裁决。
+#[derive(Debug, Clone, PartialEq)]
+pub enum Decision {
+    /// 接受；`offset` 为续传起点（0 表示从头）。
+    Accept { offset: u64 },
+    /// 拒绝，附中文原因。
+    Reject(String),
+}
+
+/// 接收会话的结果。
+#[derive(Debug, Clone)]
+pub struct ReceivedFile {
+    pub file_name: String,
+    pub path: PathBuf,
+    pub size: u64,
+    pub sha256: String,
+    pub from_device_id: String,
+    pub from_device_name: String,
+}
+
+/// 一次接收会话需要的配置。
+pub struct ReceiveConfig {
+    /// 允许写入的目录（最终文件写在这里；文件名校验后限制在目录内）。
+    pub dest_dir: PathBuf,
+    /// 本机对外显示名（Hello 里回给对方看）。
+    pub device_name: String,
+    /// 是否允许覆盖已存在的同名文件（默认 false）。
+    pub allow_overwrite: bool,
+    /// 是否允许接收（UI 确认 / 自动接收策略）；返回 None 表示拒绝。
+    pub confirm: Box<dyn Fn(&OfferInfo) -> Option<Decision> + Send + Sync>,
+}
+
+/// 传给 `confirm` 回调的 Offer 摘要（便于 UI 展示「谁要发什么文件」）。
+#[derive(Debug, Clone)]
+pub struct OfferInfo {
+    pub transfer_id: String,
+    pub file_name: String,
+    pub size: u64,
+    pub sha256: String,
+    pub device_id: String,
+    pub device_name: String,
+}
+
+/// 监听一个地址，返回实际绑定的地址（支持 `127.0.0.1:0` 自动选端口）。
+pub async fn listen(addr: &str, identity: &crate::identity::Identity) -> Result<(TcpListener, SocketAddr)> {
+    ensure_crypto_provider();
+    let listener = TcpListener::bind(addr).await?;
+    let local = listener.local_addr()?;
+    let _ = identity;
+    Ok((listener, local))
+}
+
+/// 在已绑定的 listener 上接受**一个**连接，完成一次接收会话。
+pub async fn accept_one(
+    listener: &TcpListener,
+    identity: &crate::identity::Identity,
+    config: &ReceiveConfig,
+) -> Result<ReceivedFile> {
+    let (stream, _peer) = listener.accept().await?;
+    accept_stream(stream, identity, config).await
+}
+
+/// 在一个已建立的 TCP 连接上完成一次接收会话（TLS 服务端）。
+pub async fn accept_stream(
+    stream: TcpStream,
+    identity: &crate::identity::Identity,
+    config: &ReceiveConfig,
+) -> Result<ReceivedFile> {
+    let acceptor = TlsAcceptor::from(server_config(identity)?);
+    let tls = acceptor
+        .accept(stream)
+        .await
+        .map_err(|e| TransferError::Tls(format!("TLS 握手失败：{e}")))?;
+
+    let (rd, mut wr) = tokio::io::split(tls);
+    let mut reader = BufReader::new(rd);
+
+    // ---- Hello 握手 ----
+    let their_hello = read_message(&mut reader).await?;
+    let (device_id, device_name, _platform) = check_hello(&their_hello)?;
+    // 回显本机身份：device_id 用证书指纹（与配对时交换的标识一致）。
+    // 不能传空串 —— 对端同样会跑 check_hello 校验，空 id 会被判为非法握手。
+    write_message(
+        &mut wr,
+        &Message::hello(identity.fingerprint(), &config.device_name, "receiver"),
+    )
+    .await?;
+
+    // ---- Offer ----
+    let offer = match read_message(&mut reader).await? {
+        Message::Offer { transfer_id, file_name, size, sha256, chunk_size: _ } => OfferInfo {
+            transfer_id,
+            file_name,
+            size,
+            sha256,
+            device_id: device_id.clone(),
+            device_name: device_name.clone(),
+        },
+        other => {
+            let msg = format!("期望 Offer，收到 {other:?}");
+            let _ = write_message(&mut wr, &Message::Error { message: msg.clone() }).await;
+            return Err(TransferError::Protocol(msg));
+        }
+    };
+
+    // 文件名安全校验：不允许路径分隔符、..、空名
+    let safe_name = sanitize_file_name(&offer.file_name)
+        .ok_or_else(|| TransferError::Protocol(format!("非法文件名：{}", offer.file_name)))?;
+
+    // ---- 确认策略 ----
+    let decision = (config.confirm)(&offer).unwrap_or_else(|| Decision::Reject("接收方未确认".into()));
+    let dest = config.dest_dir.join(&safe_name);
+    let mut decision = decision;
+    if let Decision::Accept { .. } = decision {
+        if dest.exists() && !config.allow_overwrite {
+            decision = Decision::Reject("目标目录已存在同名文件，且未开启自动覆盖".into());
+        }
+    }
+
+    match decision {
+        Decision::Reject(reason) => {
+            let _ = write_message(
+                &mut wr,
+                &Message::Reject { transfer_id: offer.transfer_id.clone(), reason: reason.clone() },
+            )
+            .await;
+            return Err(TransferError::Rejected(reason));
+        }
+        Decision::Accept { offset } => {
+            write_message(
+                &mut wr,
+                &Message::Accept { transfer_id: offer.transfer_id.clone(), offset },
+            )
+            .await?;
+            tokio::fs::create_dir_all(&config.dest_dir).await?;
+            let n = receive_file(&mut reader, &dest, offset, offer.size, &offer.sha256).await?;
+            write_message(
+                &mut wr,
+                &Message::Complete { transfer_id: offer.transfer_id.clone() },
+            )
+            .await?;
+            wr.flush().await?;
+            Ok(ReceivedFile {
+                file_name: safe_name,
+                path: dest,
+                size: n,
+                sha256: offer.sha256,
+                from_device_id: device_id,
+                from_device_name: device_name,
+            })
+        }
+    }
+}
+
+/// 过滤掉路径分隔符与 `..`，只保留一个纯文件名；不合法返回 None。
+pub fn sanitize_file_name(name: &str) -> Option<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return None;
+    }
+    if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains('\0') {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+/// 发送方：连到 `addr`，按指纹钉扎校验服务端证书，然后发一个文件。
+///
+/// `confirm` 不在发送方：接收方会回 Accept / Reject。
+pub async fn send_one(
+    addr: &str,
+    expected_server_fingerprint: &str,
+    identity: &crate::identity::Identity,
+    device_name: &str,
+    path: &Path,
+) -> Result<()> {
+    ensure_crypto_provider();
+    let stream = TcpStream::connect(addr).await?;
+    let connector = tokio_rustls::TlsConnector::from(client_config(expected_server_fingerprint)?);
+    let server_name = rustls::pki_types::ServerName::try_from("omni-device")
+        .map_err(|e| TransferError::Tls(format!("server name: {e}")))?
+        .to_owned();
+    let tls = connector
+        .connect(server_name, stream)
+        .await
+        .map_err(|e| TransferError::Tls(format!("TLS 握手失败：{e}")))?;
+
+    let (rd, mut wr) = tokio::io::split(tls);
+    let mut reader = BufReader::new(rd);
+
+    // Hello 往返
+    write_message(&mut wr, &Message::hello(identity.fingerprint(), device_name, "sender")).await?;
+    let their = read_message(&mut reader).await?;
+    check_hello(&their)?;
+
+    // Offer
+    let offer = crate::transfer::build_offer(path, "t-1").await?;
+    let (size, sha, chunk_size) = match &offer {
+        Message::Offer { size, sha256, chunk_size, .. } => (*size, sha256.clone(), *chunk_size),
+        _ => unreachable!(),
+    };
+    write_message(&mut wr, &offer).await?;
+
+    // 等 Accept / Reject
+    match read_message(&mut reader).await? {
+        Message::Accept { offset, .. } => {
+            crate::transfer::send_file(&mut wr, path, offset, chunk_size).await?;
+            write_message(&mut wr, &Message::Complete { transfer_id: "t-1".into() }).await?;
+            wr.flush().await?;
+            let _ = (size, sha);
+            Ok(())
+        }
+        Message::Reject { reason, .. } => Err(TransferError::Rejected(reason)),
+        other => Err(TransferError::Protocol(format!("期望 Accept/Reject，收到 {other:?}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_rejects_traversal() {
+        assert_eq!(sanitize_file_name("a.txt").as_deref(), Some("a.txt"));
+        assert!(sanitize_file_name("../a.txt").is_none());
+        assert!(sanitize_file_name("dir/a.txt").is_none());
+        assert!(sanitize_file_name("dir\\a.txt").is_none());
+        assert!(sanitize_file_name("..").is_none());
+        assert!(sanitize_file_name("  ").is_none());
+    }
+}

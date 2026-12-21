@@ -1,0 +1,274 @@
+//! 文件传输的 JNI 入口。
+//!
+//! ## 为什么只暴露「小而稳定」的同步接口
+//!
+//! 传输过程涉及长连接、进度回调与取消，跨 JNI 做回调桥接成本高且容易泄漏
+//! 全局引用。阶段 1 先把**单次、可阻塞**的操作放到 Rust：
+//!
+//! - `nativeTransferIdentity()` → 生成本机身份，返回 `指纹|证书PEM|私钥PEM`
+//!   （由 Kotlin 存入私有目录；私钥不出设备）；
+//! - `nativeTransferServe(bindAddr, destDir, fingerprint, deviceName)` →
+//!   阻塞监听并完成**一次**接收，成功返回 `文件名|大小|sha256`；
+//! - `nativeTransferSend(addr, serverFingerprint, filePath, deviceName)` →
+//!   发送一个文件，成功返回 `ok`。
+//!
+//! Kotlin 侧在 IO 线程调用它们，进度由「任务开始/结束」粒度承担；
+//! 细粒度进度与断点续传 UI 在后续阶段通过回调注册表增量补上。
+//!
+//! 这些函数都在 `catch_unwind` 内，panic 不会跨 FFI；错误统一用 `ERR_*` 负数，
+//! 失败时通过 `nativeTransferLastError()` 取中文原因（线程局部，调用后清空）。
+
+use std::cell::RefCell;
+
+use jni::objects::{JObject, JString};
+use jni::sys::{jint, jstring};
+use jni::JNIEnv;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+use crate::error::{ERR_INTERNAL, ERR_INVALID_ARG};
+
+thread_local! {
+    /// 最近一次传输错误的中文描述（仅本线程；读取后清空）。
+    static LAST_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// 错误码：传输失败（详见 `nativeTransferLastError`）。
+const ERR_TRANSFER: i32 = -12;
+
+fn set_error(msg: impl Into<String>) -> i32 {
+    LAST_ERROR.with(|c| *c.borrow_mut() = Some(msg.into()));
+    ERR_TRANSFER
+}
+
+fn jstring_to_string(env: &mut JNIEnv, s: &JString) -> Option<String> {
+    env.get_string(s).ok().map(|v| v.into())
+}
+
+/// 在独立线程里跑一个 tokio 运行时（JNI 调用是阻塞的，Kotlin 侧在 IO 线程调用）。
+fn block_on<F: std::future::Future<Output = Result<String, String>>>(fut: F) -> Result<String, String> {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("创建运行时失败：{e}"))?;
+    rt.block_on(fut)
+}
+
+/// `nativeTransferIdentity(): String`
+///
+/// 生成一份新的设备身份，返回 `指纹|证书PEM|私钥PEM`（`|` 分隔，PEM 内不含 `|`）。
+/// 失败返回 null。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferIdentity(
+    mut env: JNIEnv,
+    _this: JObject,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        match omni_transfer::identity::Identity::generate() {
+            Ok(id) => {
+                let payload = format!("{}|{}|{}", id.fingerprint(), id.cert_pem, id.key_pem);
+                match env.new_string(payload) {
+                    Ok(s) => s.into_raw(),
+                    Err(_) => std::ptr::null_mut(),
+                }
+            }
+            Err(e) => {
+                set_error(format!("生成设备身份失败：{e}"));
+                std::ptr::null_mut()
+            }
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// `nativeTransferServe(bindAddr, destDir, certPem, keyPem, deviceName): String`
+///
+/// TLS 服务端：阻塞等待**一个**连接并完成一次接收。
+/// 成功返回 `文件名|大小|sha256`；失败返回 null（原因见 `nativeTransferLastError`）。
+///
+/// `confirm` 策略：阶段 1 由 Kotlin 侧在调用前弹确认（同步等待用户决定），
+/// 因此这里收到 Offer 即按「已确认」处理；`allowOverwrite=false` 由 Rust 强制执行。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferServe(
+    mut env: JNIEnv,
+    _this: JObject,
+    bind_addr: JString,
+    dest_dir: JString,
+    cert_pem: JString,
+    key_pem: JString,
+    device_name: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let (Some(bind), Some(dest), Some(cert), Some(key), Some(name)) = (
+            jstring_to_string(&mut env, &bind_addr),
+            jstring_to_string(&mut env, &dest_dir),
+            jstring_to_string(&mut env, &cert_pem),
+            jstring_to_string(&mut env, &key_pem),
+            jstring_to_string(&mut env, &device_name),
+        ) else {
+            set_error("参数不合法");
+            return std::ptr::null_mut();
+        };
+
+        let fut = async move {
+            let identity = identity_from_pem(&cert, &key)?;
+            let (listener, addr) = omni_transfer::server::listen(&bind, &identity)
+                .await
+                .map_err(|e| format!("监听 {bind} 失败：{e}"))?;
+            let _ = addr;
+            let config = omni_transfer::server::ReceiveConfig {
+                dest_dir: std::path::PathBuf::from(dest),
+                device_name: name,
+                allow_overwrite: false,
+                confirm: Box::new(|_offer| {
+                    Some(omni_transfer::server::Decision::Accept { offset: 0 })
+                }),
+            };
+            let got = omni_transfer::server::accept_one(&listener, &identity, &config)
+                .await
+                .map_err(|e| format!("接收失败：{e}"))?;
+            Ok(format!("{}|{}|{}", got.file_name, got.size, got.sha256))
+        };
+
+        match block_on(fut) {
+            Ok(out) => match env.new_string(out) {
+                Ok(s) => s.into_raw(),
+                Err(_) => std::ptr::null_mut(),
+            },
+            Err(e) => {
+                set_error(e);
+                std::ptr::null_mut()
+            }
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// `nativeTransferSend(addr, serverFingerprint, filePath, deviceName): Int`
+///
+/// TLS 客户端：按指纹钉扎校验服务端，发送一个文件。
+/// 成功返回 0，失败返回 `ERR_TRANSFER`（原因见 `nativeTransferLastError`）。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferSend(
+    mut env: JNIEnv,
+    _this: JObject,
+    addr: JString,
+    server_fingerprint: JString,
+    file_path: JString,
+    device_name: JString,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let (Some(addr), Some(fp), Some(path), Some(name)) = (
+            jstring_to_string(&mut env, &addr),
+            jstring_to_string(&mut env, &server_fingerprint),
+            jstring_to_string(&mut env, &file_path),
+            jstring_to_string(&mut env, &device_name),
+        ) else {
+            set_error("参数不合法");
+            return ERR_INVALID_ARG;
+        };
+
+        let fut = async move {
+            let identity = omni_transfer::identity::Identity::generate()
+                .map_err(|e| format!("生成临时身份失败：{e}"))?;
+            omni_transfer::server::send_one(
+                &addr,
+                &fp,
+                &identity,
+                &name,
+                std::path::Path::new(&path),
+            )
+            .await
+            .map_err(|e| format!("发送失败：{e}"))?;
+            Ok("ok".to_string())
+        };
+
+        match block_on(fut) {
+            Ok(_) => 0,
+            Err(e) => set_error(e),
+        }
+    }));
+    result.unwrap_or(ERR_INTERNAL)
+}
+
+/// `nativeTransferLastError(): String`
+///
+/// 取本线程最近一次传输失败的中文原因（读取后清空）；没有则返回空串。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferLastError(
+    mut env: JNIEnv,
+    _this: JObject,
+) -> jstring {
+    let msg = LAST_ERROR.with(|c| c.borrow_mut().take()).unwrap_or_default();
+    match env.new_string(msg) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+/// `nativeTransferFingerprint(certPem): String?`
+///
+/// 由证书 PEM 计算 SHA-256 指纹（小写 hex）；解析失败返回 null。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferFingerprint(
+    mut env: JNIEnv,
+    _this: JObject,
+    cert_pem: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(pem) = jstring_to_string(&mut env, &cert_pem) else {
+            set_error("参数不合法");
+            return std::ptr::null_mut();
+        };
+        match pem_block_to_der(&pem) {
+            Some(der) => match env.new_string(omni_transfer::identity::sha256_hex(&der)) {
+                Ok(s) => s.into_raw(),
+                Err(_) => std::ptr::null_mut(),
+            },
+            None => {
+                set_error("证书 PEM 解析失败");
+                std::ptr::null_mut()
+            }
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// 从 PEM 还原身份（证书 DER 从 PEM 解出，指纹由 DER 计算）。
+fn identity_from_pem(cert_pem: &str, key_pem: &str) -> Result<omni_transfer::identity::Identity, String> {
+    let cert_der = pem_block_to_der(cert_pem).ok_or("证书 PEM 解析失败")?;
+    let fingerprint = omni_transfer::identity::sha256_hex(&cert_der);
+    Ok(omni_transfer::identity::Identity {
+        cert_der,
+        cert_pem: cert_pem.to_string(),
+        key_pem: key_pem.to_string(),
+        fingerprint,
+    })
+}
+
+fn pem_block_to_der(pem: &str) -> Option<Vec<u8>> {
+    let mut b64 = String::new();
+    for line in pem.lines() {
+        let line = line.trim();
+        if line.starts_with("-----") || line.is_empty() {
+            continue;
+        }
+        b64.push_str(line);
+    }
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = Vec::with_capacity(b64.len() / 4 * 3);
+    let mut buf = 0u32;
+    let mut bits = 0u32;
+    for c in b64.bytes() {
+        if c == b'=' {
+            break;
+        }
+        let v = TABLE.iter().position(|&t| t == c)? as u32;
+        buf = (buf << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((buf >> bits) as u8);
+        }
+    }
+    Some(out)
+}
