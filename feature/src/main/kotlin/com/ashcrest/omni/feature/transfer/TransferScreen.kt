@@ -407,10 +407,24 @@ fun TransferScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Spacer(Modifier.height(10.dp))
-                        TextButton(
-                            text = "取消传输",
-                            onClick = viewModel::cancelTransfer,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            TextButton(
+                                text = if (state.paused) "继续" else "暂停",
+                                onClick = {
+                                    if (state.paused) viewModel.resumeTransfer()
+                                    else viewModel.pauseTransfer()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                text = "取消传输",
+                                onClick = viewModel::cancelTransfer,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }

@@ -101,6 +101,8 @@ class TransferViewModel @Inject constructor(
         val syncPreviewing: Boolean = false,
         /** 同步执行中。 */
         val syncApplying: Boolean = false,
+        /** 传输已暂停。 */
+        val paused: Boolean = false,
     )
 
     /** 待发送文件。 */
@@ -284,12 +286,12 @@ class TransferViewModel @Inject constructor(
                         status = "done",
                     )
                 }
-                _state.update { it.copy(sending = false, progress = 1f) }
+                _state.update { it.copy(sending = false, progress = 1f, paused = false) }
                 emit("发送完成（${s.pickedFiles.size} 个文件）")
             }.onFailure { t ->
                 pollJob.cancel()
                 Timber.e(t, "发送失败")
-                _state.update { it.copy(sending = false, error = t.message) }
+                _state.update { it.copy(sending = false, error = t.message, paused = false) }
                 emit(t.message ?: "发送失败")
             }
         }
@@ -485,7 +487,22 @@ class TransferViewModel @Inject constructor(
     /** 取消当前传输。 */
     fun cancelTransfer() {
         repository.cancel()
+        _state.update { it.copy(paused = false) }
         emit("已请求取消")
+    }
+
+    /** 暂停当前传输（挂起，不丢弃已传字节）。 */
+    fun pauseTransfer() {
+        repository.pause()
+        _state.update { it.copy(paused = true) }
+        emit("已暂停")
+    }
+
+    /** 继续传输。 */
+    fun resumeTransfer() {
+        repository.resume()
+        _state.update { it.copy(paused = false) }
+        emit("已继续")
     }
 
     /** 开始局域网发现（阶段 2）。 */

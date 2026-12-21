@@ -228,6 +228,12 @@ class TransferRepository @Inject constructor(
     /** 请求取消当前传输。 */
     fun cancel() = OmniNative.transferCancel()
 
+    /** 暂停当前传输（挂起，连接保留）。 */
+    fun pause() = OmniNative.transferPause()
+
+    /** 继续被暂停的传输。 */
+    fun resume() = OmniNative.transferResume()
+
     // ---------------------------------------------------------------- 目录同步（阶段 5）
 
     /** 一条同步变更。 */

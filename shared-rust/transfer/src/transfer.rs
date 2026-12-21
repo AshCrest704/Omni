@@ -70,6 +70,10 @@ where
         if progress::is_cancelled() {
             return Err(TransferError::Rejected("已取消".into()));
         }
+        // 暂停是挂起（连接与偏移都保留），恢复后从块边界继续
+        if !progress::wait_if_paused().await {
+            return Err(TransferError::Rejected("已取消".into()));
+        }
         let n = file.read(&mut buf).await?;
         if n == 0 {
             break;
@@ -169,6 +173,10 @@ pub async fn receive_file<R: tokio::io::AsyncRead + Unpin>(
     progress::set_phase(Phase::Transferring);
     loop {
         if progress::is_cancelled() {
+            return Err(TransferError::Rejected("已取消".into()));
+        }
+        // 暂停是挂起（连接与偏移都保留），恢复后从块边界继续
+        if !progress::wait_if_paused().await {
             return Err(TransferError::Rejected("已取消".into()));
         }
         match read_chunk_header(reader).await? {

@@ -17,6 +17,8 @@
 //!   并发会话要等队列调度器落地后再改成分会话表。
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+use tokio::time::sleep;
 
 /// 会话状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +54,7 @@ static FILE_INDEX: AtomicU64 = AtomicU64::new(0);
 static FILE_COUNT: AtomicU64 = AtomicU64::new(0);
 static PHASE: AtomicU64 = AtomicU64::new(0);
 static CANCEL: AtomicBool = AtomicBool::new(false);
+static PAUSE: AtomicBool = AtomicBool::new(false);
 
 fn phase_to_u64(p: Phase) -> u64 {
     match p {
@@ -188,6 +191,40 @@ pub fn clear_cancel() {
     CANCEL.store(false, Ordering::Relaxed);
 }
 
+/// 暂停传输。
+///
+/// 语义：**挂起**而不是终止 —— 连接、偏移、已写字节全部保留，
+/// 恢复后从中断点继续。块边界检查，不会切断半个块（文档 13.4「暂停/继续」）。
+pub fn pause() {
+    PAUSE.store(true, Ordering::Relaxed);
+    set_phase(Phase::Waiting);
+}
+
+/// 继续传输（清除暂停标志，恢复分块循环）。
+pub fn resume() {
+    PAUSE.store(false, Ordering::Relaxed);
+    set_phase(Phase::Transferring);
+}
+
+/// 是否处于暂停。
+pub fn is_paused() -> bool {
+    PAUSE.load(Ordering::Relaxed)
+}
+
+/// 等待恢复（在块边界调用；返回 false 表示已被取消）。
+///
+/// 用异步 sleep 轮询而不是阻塞：整个传输跑在 async 里，
+/// 阻塞线程会连其他设备的群发一起卡住（群发是并发的）。
+pub async fn wait_if_paused() -> bool {
+    while PAUSE.load(Ordering::Relaxed) {
+        sleep(Duration::from_millis(100)).await;
+        if CANCEL.load(Ordering::Relaxed) {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,6 +259,19 @@ mod tests {
         assert_eq!(snapshot().phase, Phase::Cancelled);
         clear_cancel();
         assert!(!is_cancelled());
+    }
+
+    #[test]
+    fn pause_resume_flags() {
+        clear_cancel();
+        resume();
+        assert!(!is_paused());
+        pause();
+        assert!(is_paused());
+        assert_eq!(snapshot().phase, Phase::Waiting);
+        resume();
+        assert!(!is_paused());
+        assert_eq!(snapshot().phase, Phase::Transferring);
     }
 
     #[test]

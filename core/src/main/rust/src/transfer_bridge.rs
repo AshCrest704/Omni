@@ -807,6 +807,30 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
     result.unwrap_or(std::ptr::null_mut())
 }
 
+/// `nativeTransferPause(): Int`
+///
+/// 暂停当前传输（挂起，连接与偏移保留）。返回 0。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferPause(
+    _env: JNIEnv,
+    _this: JObject,
+) -> jint {
+    omni_transfer::progress::pause();
+    0
+}
+
+/// `nativeTransferResume(): Int`
+///
+/// 继续被暂停的传输。返回 0。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferResume(
+    _env: JNIEnv,
+    _this: JObject,
+) -> jint {
+    omni_transfer::progress::resume();
+    0
+}
+
 /// 从 PEM 还原身份（证书 DER 从 PEM 解出，指纹由 DER 计算）。
 fn identity_from_pem(cert_pem: &str, key_pem: &str) -> Result<omni_transfer::identity::Identity, String> {
     let cert_der = pem_block_to_der(cert_pem).ok_or("证书 PEM 解析失败")?;

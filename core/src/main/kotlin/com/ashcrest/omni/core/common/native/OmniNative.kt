@@ -211,6 +211,12 @@ object OmniNative {
     /** 请求取消当前传输。 */
     private external fun nativeTransferCancel(): Int
 
+    /** 暂停当前传输（挂起，连接与偏移保留）。 */
+    private external fun nativeTransferPause(): Int
+
+    /** 继续被暂停的传输。 */
+    private external fun nativeTransferResume(): Int
+
     /** 群发：targets 每行 `addr=fingerprint`；返回每行 `taskId|status|error|sentFiles`。 */
     private external fun nativeTransferSendGroup(
         targets: String,
@@ -532,6 +538,16 @@ object OmniNative {
     /** 请求取消当前传输（块边界生效）。 */
     fun transferCancel() {
         if (ensureLoaded()) runCatching { nativeTransferCancel() }
+    }
+
+    /** 暂停当前传输（挂起，恢复后从块边界继续）。 */
+    fun transferPause() {
+        if (ensureLoaded()) runCatching { nativeTransferPause() }
+    }
+
+    /** 继续被暂停的传输。 */
+    fun transferResume() {
+        if (ensureLoaded()) runCatching { nativeTransferResume() }
     }
 
     /**
