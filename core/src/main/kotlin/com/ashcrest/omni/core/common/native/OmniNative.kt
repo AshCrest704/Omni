@@ -211,6 +211,16 @@ object OmniNative {
     /** 请求取消当前传输。 */
     private external fun nativeTransferCancel(): Int
 
+    /** 群发：targets 每行 `addr=fingerprint`；返回每行 `taskId|status|error|sentFiles`。 */
+    private external fun nativeTransferSendGroup(
+        targets: String,
+        filePaths: String,
+        deviceName: String,
+    ): String?
+
+    /** 群发进度：每行 `taskId|phase|bytes|total|idx|count|status|error`。 */
+    private external fun nativeTransferGroupProgress(): String
+
     // ---------------------------------------------------------------- 公开能力
 
 
@@ -506,6 +516,32 @@ object OmniNative {
     fun transferCancel() {
         if (ensureLoaded()) runCatching { nativeTransferCancel() }
     }
+
+    /**
+     * 群发（阶段 4）：并发向多个目标发送同一批文件。
+     *
+     * @param targets addr → 指纹（指纹必须由用户逐设备确认过）
+     * @return 每个目标一行 `taskId|status|error|sentFiles`
+     */
+    fun transferSendGroup(
+        targets: List<Pair<String, String>>,
+        filePaths: List<String>,
+        deviceName: String,
+    ): String {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        require(targets.isNotEmpty()) { "没有群发目标" }
+        require(filePaths.isNotEmpty()) { "没有待发送的文件" }
+        return nativeTransferSendGroup(
+            targets.joinToString("\n") { (addr, fp) -> "$addr=$fp" },
+            filePaths.joinToString("\n"),
+            deviceName,
+        ) ?: throw IOException("群发失败：${nativeTransferLastError().ifBlank { "未知原因" }}")
+    }
+
+    /** 群发进度快照（每行一个目标）。 */
+    fun transferGroupProgress(): String =
+        if (ensureLoaded()) runCatching { nativeTransferGroupProgress() }.getOrDefault("")
+        else ""
 
     // ---------------------------------------------------------------- 内部工具
 

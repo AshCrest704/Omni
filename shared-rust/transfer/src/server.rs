@@ -409,6 +409,181 @@ pub async fn send_many(
     Ok(sent)
 }
 
+/// 一个群发目标。
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupTarget {
+    /// 目标地址 `host:port`（同时作为进度表的 task_id）。
+    pub addr: String,
+    /// 目标证书指纹（必须由调用方确认过，不能来自 mDNS 声称值）。
+    pub fingerprint: String,
+}
+
+/// 群发结果。
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupResult {
+    pub task_id: String,
+    /// `done` / `failed` / `cancelled`
+    pub status: String,
+    pub error: String,
+    /// 成功发送的文件数。
+    pub sent_files: usize,
+}
+
+/// 并发向多个目标发送同一批文件（阶段 4 局域网群发）。
+///
+/// ## 并发模型
+///
+/// 每个目标一条独立 TLS 连接、独立会话、独立进度槽（[`crate::group`]），
+/// 互不阻塞：某个设备拒绝或超时不会拖慢其他设备。
+///
+/// ## 身份要求（文档 18.6）
+///
+/// 每个 [GroupTarget] 都必须带指纹 —— 调用方（UI）必须让用户逐设备确认，
+/// 不允许把 mDNS 广播里的指纹直接当成信任依据。
+pub async fn send_group(
+    targets: &[GroupTarget],
+    identity: &crate::identity::Identity,
+    device_name: &str,
+    files: &[std::path::PathBuf],
+) -> Vec<GroupResult> {
+    ensure_crypto_provider();
+    let reg = crate::group::group();
+    reg.begin(targets.iter().map(|t| t.addr.clone()).collect::<Vec<_>>());
+
+    let mut handles = Vec::with_capacity(targets.len());
+    for target in targets {
+        let addr = target.addr.clone();
+        let fp = target.fingerprint.clone();
+        // 每个目标独立生成一个会话身份：避免共享同一私钥对象带来的跨任务耦合
+        let session_identity = match crate::identity::Identity::generate() {
+            Ok(id) => id,
+            Err(e) => {
+                reg.finish(&addr, "failed", &format!("生成会话身份失败：{e}"));
+                handles.push(None);
+                continue;
+            }
+        };
+        let files = files.to_vec();
+        let name = device_name.to_string();
+        let _ = identity;
+        let task_addr = addr.clone();
+        let task = tokio::spawn(async move {
+            send_group_one(&task_addr, &fp, &session_identity, &name, &files).await
+        });
+        handles.push(Some((addr, task)));
+    }
+
+    let mut out = Vec::new();
+    for item in handles.into_iter().flatten() {
+        let (addr, task) = item;
+        match task.await {
+            Ok(Ok(sent)) => {
+                reg.finish(&addr, "done", "");
+                out.push(GroupResult {
+                    task_id: addr,
+                    status: "done".into(),
+                    error: String::new(),
+                    sent_files: sent,
+                });
+            }
+            Ok(Err(e)) => {
+                let msg = e.to_string();
+                reg.finish(&addr, "failed", &msg);
+                out.push(GroupResult {
+                    task_id: addr,
+                    status: "failed".into(),
+                    error: msg,
+                    sent_files: 0,
+                });
+            }
+            Err(join_err) => {
+                let msg = format!("任务异常终止：{join_err}");
+                reg.finish(&addr, "failed", &msg);
+                out.push(GroupResult {
+                    task_id: addr,
+                    status: "failed".into(),
+                    error: msg,
+                    sent_files: 0,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// 单个目标的发送实现（进度写入按任务的槽位）。
+async fn send_group_one(
+    addr: &str,
+    expected_fingerprint: &str,
+    identity: &crate::identity::Identity,
+    device_name: &str,
+    files: &[std::path::PathBuf],
+) -> Result<usize> {
+    let stream = TcpStream::connect(addr).await?;
+    let connector = tokio_rustls::TlsConnector::from(client_config_with_identity(
+        expected_fingerprint,
+        Some(identity),
+    )?);
+    let server_name = rustls::pki_types::ServerName::try_from("omni-device")
+        .map_err(|e| TransferError::Tls(format!("server name: {e}")))?
+        .to_owned();
+    let tls = connector
+        .connect(server_name, stream)
+        .await
+        .map_err(|e| TransferError::Tls(format!("TLS 握手失败：{e}")))?;
+
+    let (rd, mut wr) = tokio::io::split(tls);
+    let mut reader = BufReader::new(rd);
+    write_message(&mut wr, &Message::hello(identity.fingerprint(), device_name, "sender")).await?;
+    check_hello(&read_message(&mut reader).await?)?;
+
+    let reg = crate::group::group();
+    reg.update(addr, |e| {
+        e.progress.total = files.len() as u64;
+        e.progress.phase = crate::progress::Phase::Transferring;
+    });
+
+    let mut sent = 0usize;
+    for (i, path) in files.iter().enumerate() {
+        if crate::progress::is_cancelled() {
+            return Ok(sent);
+        }
+        let offer = crate::transfer::build_offer(path, &format!("t-{i}")).await?;
+        let (size, chunk_size) = match &offer {
+            Message::Offer { size, chunk_size, .. } => (*size, *chunk_size),
+            _ => unreachable!(),
+        };
+        reg.update(addr, |e| {
+            e.progress.file_index = i as u64;
+            e.progress.total = size;
+            e.progress.bytes = 0;
+        });
+        write_message(&mut wr, &offer).await?;
+        match read_message(&mut reader).await? {
+            Message::Accept { offset, .. } => {
+                let task = addr.to_string();
+                crate::transfer::send_file_with(
+                    &mut wr,
+                    path,
+                    offset,
+                    chunk_size,
+                    |n| crate::group::group().add_bytes(&task, n),
+                )
+                .await?;
+                write_message(&mut wr, &Message::Complete { transfer_id: format!("t-{i}") }).await?;
+                wr.flush().await?;
+                let _ = read_message(&mut reader).await;
+                sent += 1;
+            }
+            Message::Reject { .. } => continue,
+            other => {
+                return Err(TransferError::Protocol(format!("期望 Accept/Reject，收到 {other:?}")))
+            }
+        }
+    }
+    Ok(sent)
+}
+
 /// 过滤掉路径分隔符与 `..`，只保留一个纯文件名；不合法返回 None。
 pub fn sanitize_file_name(name: &str) -> Option<String> {
     let trimmed = name.trim();

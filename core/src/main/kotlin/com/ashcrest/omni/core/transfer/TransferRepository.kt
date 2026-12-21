@@ -215,6 +215,79 @@ class TransferRepository @Inject constructor(
     /** 请求取消当前传输。 */
     fun cancel() = OmniNative.transferCancel()
 
+    // ---------------------------------------------------------------- 群发（阶段 4）
+
+    /** 群发结果（每个目标一条）。 */
+    data class GroupResult(
+        val taskId: String,
+        val status: String,
+        val error: String,
+        val sentFiles: Int,
+    )
+
+    /** 群发状态快照。 */
+    data class GroupProgress(
+        val taskId: String,
+        val phase: String,
+        val bytes: Long,
+        val total: Long,
+        val fileIndex: Long,
+        val fileCount: Long,
+        val status: String,
+        val error: String,
+    ) {
+        val fraction: Float
+            get() = if (total > 0) (bytes.toFloat() / total).coerceIn(0f, 1f) else 0f
+    }
+
+    /**
+     * 群发：并发向多个目标发送同一批文件。
+     *
+     * 每个目标必须带**用户确认过**的指纹（不允许直接用 mDNS 声称值）。
+     */
+    suspend fun sendGroup(
+        targets: List<Pair<String, String>>,
+        files: List<File>,
+        deviceName: String,
+    ): List<GroupResult> = withContext(Dispatchers.IO) {
+        files.forEach { require(it.isFile) { "文件不存在：${it.name}" } }
+        val raw = OmniNative.transferSendGroup(
+            targets = targets,
+            filePaths = files.map { it.absolutePath },
+            deviceName = deviceName,
+        )
+        raw.lines().filter { it.isNotBlank() }.mapNotNull { line ->
+            val p = line.split("|", limit = 4)
+            if (p.size != 4) return@mapNotNull null
+            GroupResult(
+                taskId = p[0],
+                status = p[1],
+                error = p[2],
+                sentFiles = p[3].toIntOrNull() ?: 0,
+            )
+        }
+    }
+
+    /** 读取群发进度快照。 */
+    fun groupProgress(): List<GroupProgress> = runCatching {
+        OmniNative.transferGroupProgress().lines()
+            .filter { it.isNotBlank() }
+            .mapNotNull { line ->
+                val p = line.split("|")
+                if (p.size != 8) return@mapNotNull null
+                GroupProgress(
+                    taskId = p[0],
+                    phase = p[1],
+                    bytes = p[2].toLongOrNull() ?: 0L,
+                    total = p[3].toLongOrNull() ?: 0L,
+                    fileIndex = p[4].toLongOrNull() ?: 0L,
+                    fileCount = p[5].toLongOrNull() ?: 0L,
+                    status = p[6],
+                    error = p[7],
+                )
+            }
+    }.getOrDefault(emptyList())
+
     // ---------------------------------------------------------------- 历史（阶段 3）
 
     /** 最近传输历史（按完成时间倒序）。 */

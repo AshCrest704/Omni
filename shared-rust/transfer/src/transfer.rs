@@ -36,6 +36,21 @@ pub async fn send_file<W: tokio::io::AsyncWrite + Unpin>(
     offset: u64,
     chunk_size: u32,
 ) -> Result<u64> {
+    send_file_with(writer, path, offset, chunk_size, |n| progress::add_bytes(n)).await
+}
+
+/// 同 [send_file]，但把「已传字节」交给调用方（群发时写入按任务隔离的进度表）。
+pub async fn send_file_with<W, F>(
+    writer: &mut W,
+    path: &Path,
+    offset: u64,
+    chunk_size: u32,
+    mut on_bytes: F,
+) -> Result<u64>
+where
+    W: tokio::io::AsyncWrite + Unpin,
+    F: FnMut(u64),
+{
     let chunk = if chunk_size == 0 { DEFAULT_CHUNK_SIZE } else { chunk_size } as usize;
     let mut file = File::open(path).await?;
     let total = file.metadata().await?.len();
@@ -63,7 +78,7 @@ pub async fn send_file<W: tokio::io::AsyncWrite + Unpin>(
         writer.write_all(header.as_bytes()).await?;
         writer.write_all(&buf[..n]).await?;
         sent += n as u64;
-        progress::add_bytes(n as u64);
+        on_bytes(n as u64);
         index += 1;
     }
     writer.flush().await?;

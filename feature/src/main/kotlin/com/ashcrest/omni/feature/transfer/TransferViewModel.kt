@@ -87,6 +87,12 @@ class TransferViewModel @Inject constructor(
         val allowOverwrite: Boolean = false,
         /** 后台自动接收（来自设置，默认关闭）。 */
         val autoReceive: Boolean = false,
+        /** 群发：已勾选的设备实例名（逐设备授权，必须用户显式选中）。 */
+        val selectedPeers: Set<String> = emptySet(),
+        /** 群发进行中。 */
+        val groupSending: Boolean = false,
+        /** 群发进度（每个目标一条）。 */
+        val groupProgress: List<com.ashcrest.omni.core.transfer.TransferRepository.GroupProgress> = emptyList(),
     )
 
     /** 待发送文件。 */
@@ -305,6 +311,78 @@ class TransferViewModel @Inject constructor(
                 _state.update { it.copy(progress = frac, progressLabel = label) }
             }
             delay(200)
+        }
+    }
+
+    // ---------------------------------------------------------------- 群发（阶段 4）
+
+    /** 勾选 / 取消勾选一个群发目标（逐设备授权）。 */
+    fun togglePeerSelection(instance: String) = _state.update { st ->
+        val next = if (st.selectedPeers.contains(instance)) {
+            st.selectedPeers - instance
+        } else {
+            st.selectedPeers + instance
+        }
+        st.copy(selectedPeers = next)
+    }
+
+    /**
+     * 群发：向所有勾选的设备并发发送当前文件列表。
+     *
+     * 安全要求（文档 18.6）：每个目标都用**发现时拿到、且经用户勾选确认**的指纹；
+     * 用户勾选即视为对「该设备」的授权，未勾选的设备不会收到任何数据。
+     */
+    fun startGroupSend() {
+        val st = _state.value
+        if (st.groupSending) return
+        if (st.pickedFiles.isEmpty()) {
+            emit("请先选择文件")
+            return
+        }
+        val targets = st.peers.filter { it.instance in st.selectedPeers }
+            .map { "${it.address}:${it.port}" to it.claimedFingerprint }
+        if (targets.isEmpty()) {
+            emit("请先勾选要发送的设备")
+            return
+        }
+
+        viewModelScope.launch {
+            _state.update { it.copy(groupSending = true, error = null, groupProgress = emptyList()) }
+            val pollJob = launch {
+                while (true) {
+                    val snap = repository.groupProgress()
+                    if (snap.isNotEmpty()) {
+                        _state.update { it.copy(groupProgress = snap) }
+                    }
+                    delay(250)
+                }
+            }
+            runCatching {
+                repository.sendGroup(
+                    targets = targets,
+                    files = st.pickedFiles.map { java.io.File(it.path) },
+                    deviceName = DEVICE_NAME,
+                )
+            }.onSuccess { results ->
+                pollJob.cancel()
+                val ok = results.count { it.status == "done" }
+                val failed = results.size - ok
+                _state.update {
+                    it.copy(
+                        groupSending = false,
+                        groupProgress = repository.groupProgress(),
+                    )
+                }
+                emit(
+                    if (failed == 0) "群发完成：$ok 台设备"
+                    else "群发完成：成功 $ok 台，失败 $failed 台",
+                )
+            }.onFailure { t ->
+                pollJob.cancel()
+                Timber.e(t, "群发失败")
+                _state.update { it.copy(groupSending = false, error = t.message) }
+                emit(t.message ?: "群发失败")
+            }
         }
     }
 

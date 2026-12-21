@@ -59,6 +59,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -261,11 +262,54 @@ fun TransferScreen(
                     },
                 )
                 state.peers.forEach { peer ->
+                    val selected = peer.instance in state.selectedPeers
                     BasicComponent(
                         title = peer.deviceName.ifBlank { peer.address },
-                        summary = "${peer.address}:${peer.port} · 指纹 ${peer.claimedFingerprint.take(12)}…",
+                        summary = "${peer.address}:${peer.port} · 指纹 ${peer.claimedFingerprint.take(12)}…" +
+                            if (selected) " · 已勾选群发" else "",
                         onClick = { viewModel.applyPeer(peer) },
+                        endActions = {
+                            MiuixCheckbox(
+                                state = androidx.compose.ui.state.ToggleableState(selected),
+                                onClick = { viewModel.togglePeerSelection(peer.instance) },
+                            )
+                        },
                     )
+                }
+                if (state.selectedPeers.isNotEmpty()) {
+                    BasicComponent(
+                        title = "群发到 ${state.selectedPeers.size} 台设备",
+                        summary = if (state.groupSending) "正在并发发送…" else "勾选即视为对该设备的授权",
+                        endActions = {
+                            TextButton(
+                                text = if (state.groupSending) "发送中" else "群发",
+                                onClick = viewModel::startGroupSend,
+                                enabled = !state.groupSending && state.pickedFiles.isNotEmpty(),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
+        if (state.groupProgress.isNotEmpty()) {
+            item(key = "groupProgress") {
+                SettingsGroup(title = "群发进度") {
+                    state.groupProgress.forEach { g ->
+                        BasicComponent(
+                            title = g.taskId,
+                            summary = buildString {
+                                append(
+                                    when (g.status) {
+                                        "done" -> "完成"
+                                        "failed" -> "失败"
+                                        else -> "${(g.fraction * 100).toInt()}%"
+                                    },
+                                )
+                                if (g.error.isNotBlank()) append(" · ${g.error}")
+                            },
+                        )
+                    }
                 }
             }
         }

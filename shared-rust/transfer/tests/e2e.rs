@@ -237,3 +237,64 @@ async fn multi_file_session_transfers_all() {
 async fn __accept_with(listener: tokio::net::TcpListener) -> (tokio::net::TcpStream, std::net::SocketAddr) {
     listener.accept().await.unwrap()
 }
+
+#[tokio::test]
+async fn group_send_to_two_receivers_concurrently() {
+    use omni_transfer::server::{accept_session, send_group, GroupTarget};
+
+    let dir = temp_dir("group");
+    let sender_identity = Identity::generate().unwrap();
+
+    // 两个独立接收端，各自一条监听
+    let mut receivers = Vec::new();
+    let mut targets = Vec::new();
+    for i in 0..2u8 {
+        let recv_id = Identity::generate().unwrap();
+        let (listener, addr) = listen("127.0.0.1:0", &recv_id).await.unwrap();
+        let dest = dir.join(format!("dest{i}"));
+        let config = ReceiveConfig {
+            dest_dir: dest.clone(),
+            device_name: format!("recv{i}"),
+            // 群发时发送端为每个目标生成一次性会话身份，这里用配对模式
+            trusted_client_fingerprints: Vec::new(),
+            allow_overwrite: false,
+            confirm: Box::new(|_: &OfferInfo| Some(Decision::Accept { offset: 0 })),
+        };
+        let recv_fp = recv_id.fingerprint().to_string();
+        let handle = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            accept_session(stream, &recv_id, &config).await
+        });
+        receivers.push((dest, handle));
+        targets.push(GroupTarget {
+            addr: addr.to_string(),
+            fingerprint: recv_fp,
+        });
+    }
+
+    let files = {
+        let mut v = Vec::new();
+        for i in 0..2u8 {
+            let p = dir.join(format!("g{i}.bin"));
+            write_file(&p, 20_000 + i as usize * 1000, i);
+            v.push(p);
+        }
+        v
+    };
+
+    let results = send_group(&targets, &sender_identity, "sender", &files).await;
+    assert_eq!(results.len(), 2);
+    assert!(results.iter().all(|r| r.status == "done"), "两个目标都应成功：{results:?}");
+    assert!(results.iter().all(|r| r.sent_files == 2));
+
+    // 两端都应收到两个文件
+    for (dest, handle) in receivers {
+        let got = handle.await.unwrap().expect("接收会话应成功");
+        assert_eq!(got.len(), 2, "每个目标都应收到 2 个文件");
+        for (i, _) in files.iter().enumerate() {
+            assert!(dest.join(format!("g{i}.bin")).exists(), "文件应落盘：g{i}.bin");
+        }
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

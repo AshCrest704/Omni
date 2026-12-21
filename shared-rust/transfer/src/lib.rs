@@ -14,6 +14,7 @@
 //! 用户确认 + SHA-256 校验），后续阶段再叠加发现、二维码、ICE/P2P、中继、同步等。
 
 pub mod discovery;
+pub mod group;
 pub mod identity;
 pub mod pairing;
 pub mod progress;

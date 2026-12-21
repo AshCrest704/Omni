@@ -470,6 +470,112 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
     0
 }
 
+
+/// `nativeTransferSendGroup(targets, filePaths, deviceName): String?`
+///
+/// 群发（阶段 4）：并发向多个目标发送同一批文件。
+/// `targets` 格式：每行 `addr=fingerprint`；`filePaths` 每行一个路径。
+/// 返回每行 `taskId|status|error|sentFiles`；失败返回 null。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferSendGroup(
+    mut env: JNIEnv,
+    _this: JObject,
+    targets: JString,
+    file_paths: JString,
+    device_name: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let (Some(targets_raw), Some(paths_raw), Some(name)) = (
+            jstring_to_string(&mut env, &targets),
+            jstring_to_string(&mut env, &file_paths),
+            jstring_to_string(&mut env, &device_name),
+        ) else {
+            set_error("参数不合法");
+            return std::ptr::null_mut();
+        };
+
+        let mut parsed = Vec::new();
+        for line in targets_raw.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            let Some((addr, fp)) = line.split_once('=') else {
+                set_error(format!("目标格式应为 addr=fingerprint：{line}"));
+                return std::ptr::null_mut();
+            };
+            if fp.len() != 64 {
+                set_error("目标指纹长度不合法");
+                return std::ptr::null_mut();
+            }
+            parsed.push(omni_transfer::server::GroupTarget {
+                addr: addr.trim().to_string(),
+                fingerprint: fp.trim().to_ascii_lowercase(),
+            });
+        }
+        if parsed.is_empty() {
+            set_error("没有群发目标");
+            return std::ptr::null_mut();
+        }
+
+        let files: Vec<std::path::PathBuf> = paths_raw
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+            .collect();
+        if files.is_empty() {
+            set_error("没有待发送的文件");
+            return std::ptr::null_mut();
+        }
+
+        let fut = async move {
+            let identity = omni_transfer::identity::Identity::generate()
+                .map_err(|e| format!("生成会话身份失败：{e}"))?;
+            omni_transfer::progress::clear_cancel();
+            let results =
+                omni_transfer::server::send_group(&parsed, &identity, &name, &files).await;
+            Ok(results
+                .into_iter()
+                .map(|r| format!("{}|{}|{}|{}", r.task_id, r.status, r.error, r.sent_files))
+                .collect::<Vec<_>>()
+                .join("\n"))
+        };
+
+        match block_on(fut) {
+            Ok(out) => match env.new_string(out) {
+                Ok(v) => v.into_raw(),
+                Err(_) => std::ptr::null_mut(),
+            },
+            Err(e) => {
+                set_error(e);
+                std::ptr::null_mut()
+            }
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// `nativeTransferGroupProgress(): String`
+///
+/// 群发进度快照：每行 `taskId|phase|bytes|total|fileIndex|fileCount|status|error`。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferGroupProgress(
+    mut env: JNIEnv,
+    _this: JObject,
+) -> jstring {
+    let text = omni_transfer::group::group()
+        .snapshot()
+        .iter()
+        .map(|e| e.encode())
+        .collect::<Vec<_>>()
+        .join("\n");
+    match env.new_string(text) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
 /// 从 PEM 还原身份（证书 DER 从 PEM 解出，指纹由 DER 计算）。
 fn identity_from_pem(cert_pem: &str, key_pem: &str) -> Result<omni_transfer::identity::Identity, String> {
     let cert_der = pem_block_to_der(cert_pem).ok_or("证书 PEM 解析失败")?;
