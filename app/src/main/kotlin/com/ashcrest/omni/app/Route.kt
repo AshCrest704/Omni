@@ -41,6 +41,10 @@ sealed interface Route : NavKey {
     @Serializable
     data object DownloadSettings : Route
 
+    /** 文件传输设置（二级页）：自动覆盖同名文件 / 后台自动接收。 */
+    @Serializable
+    data object TransferSettings : Route
+
     /** 转换记录（二级页）：独立成页，布局对齐下载页，无 TabRow。 */
     @Serializable
     data object ConvertRecords : Route

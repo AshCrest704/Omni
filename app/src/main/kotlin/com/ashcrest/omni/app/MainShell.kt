@@ -157,6 +157,7 @@ fun MainShell(
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDownloadSettings: () -> Unit,
+    onOpenTransferSettings: () -> Unit,
     onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     /** 打开下载任务中心（`Route.Downloads` 二级页）。 */
@@ -200,6 +201,7 @@ fun MainShell(
             onOpenTheme = onOpenTheme,
             onOpenAbout = onOpenAbout,
             onOpenDownloadSettings = onOpenDownloadSettings,
+            onOpenTransferSettings = onOpenTransferSettings,
             onOpenConvertRecords = onOpenConvertRecords,
             onOpenBackgroundSettings = onOpenBackgroundSettings,
             onOpenDownloads = onOpenDownloads,
@@ -219,6 +221,7 @@ private fun MainShellContent(
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDownloadSettings: () -> Unit,
+    onOpenTransferSettings: () -> Unit,
     onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -505,6 +508,7 @@ private fun MainShellContent(
                         onOpenTheme = onOpenTheme,
                         onOpenAbout = onOpenAbout,
                         onOpenDownloadSettings = onOpenDownloadSettings,
+            onOpenTransferSettings = onOpenTransferSettings,
                         onOpenBackgroundSettings = onOpenBackgroundSettings,
                     )
                 }

@@ -39,6 +39,7 @@ import com.ashcrest.omni.feature.settings.AboutScreen
 import com.ashcrest.omni.feature.settings.BackgroundSettingsScreen
 import com.ashcrest.omni.feature.settings.DownloadSettingsScreen
 import com.ashcrest.omni.feature.settings.ThemeSettingsScreen
+import com.ashcrest.omni.feature.settings.TransferSettingsScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -458,6 +459,7 @@ private fun OmniRoot(
                 onOpenTheme = { backStack.add(Route.ThemeSettings) },
                 onOpenAbout = { backStack.add(Route.About) },
                 onOpenDownloadSettings = { backStack.add(Route.DownloadSettings) },
+                onOpenTransferSettings = { backStack.add(Route.TransferSettings) },
                 onOpenBackgroundSettings = { backStack.add(Route.BackgroundSettings) },
                 onOpenDownloads = { backStack.add(Route.Downloads) },
                 onOpenConvertRecords = { backStack.add(Route.ConvertRecords) },
@@ -494,6 +496,10 @@ private fun OmniRoot(
 
         entry<Route.DownloadSettings>(swipeDismiss = secondarySwipe) {
             DownloadSettingsScreen(onBack = { backStack.removeLastOrNull() })
+        }
+
+        entry<Route.TransferSettings>(swipeDismiss = secondarySwipe) {
+            TransferSettingsScreen(onBack = { backStack.removeLastOrNull() })
         }
 
 
