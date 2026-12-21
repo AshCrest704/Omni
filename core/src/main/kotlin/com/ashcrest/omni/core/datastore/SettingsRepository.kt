@@ -74,6 +74,7 @@ class SettingsRepository @Inject constructor(
             transferAllowOverwrite = prefs[Keys.TRANSFER_OVERWRITE] ?: false,
             transferAutoReceive = prefs[Keys.TRANSFER_AUTO_RECEIVE] ?: false,
             transferVerifyFingerprint = prefs[Keys.TRANSFER_VERIFY_FINGERPRINT] ?: true,
+            transferNearbyEnabled = prefs[Keys.TRANSFER_NEARBY] ?: true,
         )
     }
 
@@ -170,6 +171,10 @@ class SettingsRepository @Inject constructor(
     suspend fun setTransferVerifyFingerprint(value: Boolean) =
         put(Keys.TRANSFER_VERIFY_FINGERPRINT, value)
 
+    /** 附近设备自动发现（默认开启）。 */
+    suspend fun setTransferNearbyEnabled(value: Boolean) =
+        put(Keys.TRANSFER_NEARBY, value)
+
 
     private suspend fun <T> put(key: Preferences.Key<T>, value: T) {
         store.edit { it[key] = value }
@@ -211,5 +216,6 @@ class SettingsRepository @Inject constructor(
         val TRANSFER_OVERWRITE = booleanPreferencesKey("transfer_allow_overwrite")
         val TRANSFER_AUTO_RECEIVE = booleanPreferencesKey("transfer_auto_receive")
         val TRANSFER_VERIFY_FINGERPRINT = booleanPreferencesKey("transfer_verify_fingerprint")
+        val TRANSFER_NEARBY = booleanPreferencesKey("transfer_nearby_enabled")
     }
 }

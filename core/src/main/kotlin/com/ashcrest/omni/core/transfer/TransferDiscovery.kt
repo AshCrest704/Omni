@@ -20,6 +20,8 @@ data class DiscoveredPeer(
     /** 对方**声称**的指纹；不可信，仅用于预填 UI，连接时仍必须由 TLS 校验。 */
     val claimedFingerprint: String,
     val deviceName: String,
+    /** 广播里自称的设备类型（phone / flip / iphone / tablet / computer）；可能为空。 */
+    val declaredKind: String? = null,
 )
 
 /**
@@ -56,7 +58,12 @@ class TransferDiscovery @Inject constructor(
      * @param port 实际监听端口
      * @param fingerprint 本机证书指纹
      */
-    fun advertise(port: Int, fingerprint: String, deviceName: String): Registration {
+    fun advertise(
+        port: Int,
+        fingerprint: String,
+        deviceName: String,
+        deviceKind: String = "phone",
+    ): Registration {
         val manager = nsdManager ?: throw IllegalStateException("系统不支持 NSD")
         val info = NsdServiceInfo().apply {
             serviceName = "omni-${fingerprint.take(8)}"
@@ -65,6 +72,8 @@ class TransferDiscovery @Inject constructor(
             setAttribute("v", "1")
             setAttribute("fp", fingerprint.lowercase())
             setAttribute("n", percentEncode(deviceName))
+            // 设备类型自称（phone / flip / iphone / tablet / computer），仅用于列表图标
+            setAttribute("t", deviceKind)
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) {
@@ -114,6 +123,8 @@ class TransferDiscovery @Inject constructor(
                         deviceName = percentDecode(
                             info.attributes["n"]?.toString(Charsets.UTF_8).orEmpty(),
                         ),
+                        declaredKind = info.attributes["t"]?.toString(Charsets.UTF_8)
+                            ?.trim()?.lowercase()?.ifBlank { null },
                     ),
                 )
             }

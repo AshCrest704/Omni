@@ -54,7 +54,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val settings = state.settings
+    // state 为 null = DataStore 还没读完，此时不渲染设置项（否则首帧闪默认值）
+    val settings = state?.settings ?: return
     // 通知权限在系统设置里改，回到本页必须重查一次，否则 summary 会停在旧状态
     val notificationsEnabled by viewModel.notificationsEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -243,7 +244,7 @@ fun SettingsScreen(
             SettingsGroup(title = "后台与权限") {
                 ArrowPreference(
                     title = "后台运行管理",
-                    summary = "${state.vendor.label} · 保证下载不被系统中断",
+                    summary = "${state?.vendor?.label ?: "设备"} · 保证下载不被系统中断",
                     onClick = onOpenBackgroundSettings,
                 )
                 ArrowPreference(
@@ -286,7 +287,7 @@ fun DownloadSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val settings = state.settings
+    val settings = state?.settings ?: return
     val context = LocalContext.current
 
     // 四个下拉行各自持有独立的锚点状态，互不干扰
@@ -444,7 +445,7 @@ fun TransferSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val settings = state.settings
+    val settings = state?.settings ?: return
 
     SettingsPage(
         title = "文件传输设置",
@@ -471,6 +472,21 @@ fun TransferSettingsScreen(
                     },
                     checked = settings.transferAutoReceive,
                     onCheckedChange = viewModel::setTransferAutoReceive,
+                )
+            }
+        }
+
+        item(key = "transferNearby") {
+            SettingsGroup(title = "局域网设备") {
+                SwitchPreference(
+                    title = "局域网设备",
+                    summary = if (settings.transferNearbyEnabled) {
+                        "自动发现同一 Wi-Fi 下的手机、平板与电脑"
+                    } else {
+                        "已关闭：传输页不再自动搜索附近设备"
+                    },
+                    checked = settings.transferNearbyEnabled,
+                    onCheckedChange = viewModel::setTransferNearbyEnabled,
                 )
             }
         }

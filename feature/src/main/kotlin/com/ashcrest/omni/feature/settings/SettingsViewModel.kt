@@ -65,7 +65,21 @@ class SettingsViewModel @Inject constructor(
         _notificationsEnabled.value = NotificationPermission.canPostNotifications(context)
     }
 
-    val state: StateFlow<UiState> = settingsRepository.settings
+    /**
+     * 设置页状态。
+     *
+     * ## 为什么初值是 `null` 而不是 `UiState()`（踩过的坑）
+     *
+     * DataStore 是异步读的：若初值用 `UiState()`（内含 `OmniSettings()` 默认值），
+     * 进入页面首帧会先渲染**默认值**（界面缩放 100%、默认下载内容全选…），
+     * 等 DataStore 真值回来再动画过渡到用户设置 —— 用户看到的就是
+     * 「每次进去都先跳回默认值再变回去」。
+     *
+     * `null` 表示「还没读到真值」。页面在 `null` 时**不渲染任何开关**，
+     * 只显示空白骨架，等第一次真值到达后一次性绘制正确状态。
+     * 新增设置页时务必沿用同一约定，不要再给默认值兜底。
+     */
+    val state: StateFlow<UiState?> = settingsRepository.settings
         .map { settings ->
             UiState(
                 settings = settings,
@@ -73,7 +87,7 @@ class SettingsViewModel @Inject constructor(
                 memoryTier = MemoryInfoReader(context).tier(),
             )
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // ---- 下载 ----
 
@@ -109,6 +123,9 @@ class SettingsViewModel @Inject constructor(
 
     fun setTransferVerifyFingerprint(value: Boolean) =
         launch { settingsRepository.setTransferVerifyFingerprint(value) }
+
+    fun setTransferNearbyEnabled(value: Boolean) =
+        launch { settingsRepository.setTransferNearbyEnabled(value) }
 
     fun setUseTitleAsFileName(value: Boolean) =
         launch { settingsRepository.setUseTitleAsFileName(value) }

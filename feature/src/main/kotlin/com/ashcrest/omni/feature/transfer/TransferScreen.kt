@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,16 +15,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,8 +74,6 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
@@ -88,11 +82,19 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Dialer
 import top.yukonga.miuix.kmp.icon.symbol.Document
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Phone
+import top.yukonga.miuix.kmp.icon.symbol.FlipPhone
+import top.yukonga.miuix.kmp.icon.symbol.Iphone
+import top.yukonga.miuix.kmp.icon.symbol.Computer
+import top.yukonga.miuix.kmp.icon.symbol.PadMyDevice
+import com.ashcrest.omni.feature.transfer.icons.QrCode
+import top.yukonga.miuix.kmp.icon.symbol.Send
 import top.yukonga.miuix.kmp.icon.symbol.Scan
 import top.yukonga.miuix.kmp.icon.symbol.ScreenCapture
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
@@ -110,7 +112,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  * 2. **接收** —— 端口输入 + 开始/停止监听
  * 3. **附近设备** —— mDNS 发现与群发勾选
  * 4. **发送** —— 对端地址 / 端口 / 指纹 + 已选列表 + 发送
- * 5. **目录同步 / 传输记录**
+ * 5. **目录同步**（传输记录已移到顶栏「传输历史」二级页）
  *
  * 顶栏：
  * - 左侧 QrCode → 二维码配对二级页（本机配对码 / 扫码 / 粘贴）
@@ -124,10 +126,11 @@ fun TransferScreen(
     onOpenTransferSettings: () -> Unit = {},
     onOpenTransferAbout: () -> Unit = {},
     onOpenQrPage: () -> Unit = {},
+    onOpenTransferHistory: () -> Unit = {},
+    onOpenAppPicker: () -> Unit = {},
     viewModel: TransferViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val history by viewModel.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -141,6 +144,22 @@ fun TransferScreen(
     val moreAnchor = rememberGlassPopupAnchor()
     var moreMenuOpen by remember { mutableStateOf(false) }
 
+    // 附近设备自动发现：只在**已经拿到**局域网权限时静默启动，
+    // 缺权限时不弹系统对话框（用户没点任何东西），而是在卡片里给一个「开启」按钮。
+    var hasLocalNetworkPermission by remember {
+        mutableStateOf(
+            android.os.Build.VERSION.SDK_INT < 37 || ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_LOCAL_NETWORK,
+            ) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    LaunchedEffect(state.nearbyEnabled, hasLocalNetworkPermission) {
+        if (state.nearbyEnabled && hasLocalNetworkPermission) {
+            viewModel.startDiscovery()
+        }
+    }
+
     // ---- 局域网运行时权限（Android 17+）----
     var pendingLocalNetworkAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val localNetworkLauncher = rememberLauncherForActivityResult(
@@ -149,6 +168,7 @@ fun TransferScreen(
         val action = pendingLocalNetworkAction
         pendingLocalNetworkAction = null
         if (granted) {
+            hasLocalNetworkPermission = true
             action?.invoke()
         } else {
             Toast.makeText(context, "需要「本地网络」权限才能收发文件，请在系统设置中允许", Toast.LENGTH_LONG).show()
@@ -199,22 +219,30 @@ fun TransferScreen(
             scope.launch {
                 val copied = copyToCache(context, uri, name)
                 if (copied != null) {
-                    viewModel.onFilePicked(copied.name, copied.absolutePath, copied.length())
+                    viewModel.onFilePicked(
+                        copied.name, copied.absolutePath, copied.length(),
+                        kind = TransferViewModel.PickKind.FILE,
+                    )
                 }
             }
         }
     }
 
-    // 媒体：图片 + 视频一起选（多选）
+    // 媒体：图片 + 视频一起选（多选）。走厂商原生图库选择器（小米是
+    // com.miui.gallery.picker.PickGalleryActivity，带相册分类），
+    // 不用官方 Photo Picker 的 HyperMainActivity 壳。
     val mediaPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(),
+        contract = com.ashcrest.omni.core.system.picker.VendorGalleryMultiPickContract(),
     ) { uris ->
         uris.forEach { uri ->
             val name = queryDisplayName(context, uri) ?: uri.lastPathSegment ?: "媒体文件"
             scope.launch {
                 val copied = copyToCache(context, uri, name)
                 if (copied != null) {
-                    viewModel.onFilePicked(copied.name, copied.absolutePath, copied.length())
+                    viewModel.onFilePicked(
+                        copied.name, copied.absolutePath, copied.length(),
+                        kind = TransferViewModel.PickKind.MEDIA,
+                    )
                 }
             }
         }
@@ -241,7 +269,10 @@ fun TransferScreen(
                 files.forEach { (name, uri) ->
                     val copied = copyToCache(context, uri, name)
                     if (copied != null) {
-                        viewModel.onFilePicked(copied.name, copied.absolutePath, copied.length())
+                        viewModel.onFilePicked(
+                            copied.name, copied.absolutePath, copied.length(),
+                            kind = TransferViewModel.PickKind.FOLDER,
+                        )
                     }
                 }
                 if (!taken) {
@@ -305,7 +336,10 @@ fun TransferScreen(
         } else {
             val file = writeTextToCache(context, "剪贴板_${System.currentTimeMillis()}.txt", text)
             if (file != null) {
-                viewModel.onFilePicked(file.name, file.absolutePath, file.length())
+                viewModel.onFilePicked(
+                    file.name, file.absolutePath, file.length(),
+                    kind = TransferViewModel.PickKind.CLIPBOARD,
+                )
                 Toast.makeText(context, "已加入剪贴板文本", Toast.LENGTH_SHORT).show()
             }
         }
@@ -315,9 +349,9 @@ fun TransferScreen(
     var showTextDialog by remember { mutableStateOf(false) }
     val textInputState = rememberTextFieldState()
 
-    // 应用选择弹窗
-    var showAppPicker by remember { mutableStateOf(false) }
-    var appEntries by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    // 已选卡片：编辑模式（点击缩略图移除）与「添加」BottomSheet
+    var editMode by remember { mutableStateOf(false) }
+    var showAddSheet by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -336,30 +370,46 @@ fun TransferScreen(
                 navigationIcon = {
                     GlassIconButton(onClick = onOpenQrPage) {
                         Icon(
-                            imageVector = QrCodeIcon,
+                            imageVector = remember {
+                                MiuixIcons.Symbol.QrCode.toImageVector(defaultSize = 28.dp)
+                            },
                             contentDescription = "二维码配对",
                             tint = MiuixTheme.colorScheme.onSurface,
                         )
                     }
                 },
                 actions = {
-                    GlassIconButton(onClick = { startScan() }) {
-                        Icon(
-                            imageVector = remember { MiuixIcons.Symbol.Scan.toImageVector(defaultSize = 28.dp) },
-                            contentDescription = "扫码配对",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
-                    GlassIconButton(
-                        onClick = { moreMenuOpen = true },
-                        modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-                    ) {
-                        Icon(
-                            imageVector = remember { MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp) },
-                            contentDescription = "更多",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                            modifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                        )
+                    // 多个动作按钮必须显式给间距：GlassTopAppBar 的 actions 是
+                    // 无间距的 Row，直接放两个 GlassIconButton 会贴在一起（官方示例
+                    // 同样是 Row(horizontalArrangement = spacedBy(8.dp))）。
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GlassIconButton(onClick = onOpenTransferHistory) {
+                            Icon(
+                                imageVector = remember {
+                                    MiuixIcons.Symbol.Send.toImageVector(defaultSize = 28.dp)
+                                },
+                                contentDescription = "传输历史",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                        GlassIconButton(onClick = { startScan() }) {
+                            Icon(
+                                imageVector = remember { MiuixIcons.Symbol.Scan.toImageVector(defaultSize = 28.dp) },
+                                contentDescription = "扫码配对",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                            )
+                        }
+                        GlassIconButton(
+                            onClick = { moreMenuOpen = true },
+                            modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
+                        ) {
+                            Icon(
+                                imageVector = remember { MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp) },
+                                contentDescription = "更多",
+                                tint = MiuixTheme.colorScheme.onSurface,
+                                modifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                            )
+                        }
                     }
                 },
             )
@@ -380,32 +430,96 @@ fun TransferScreen(
                 ),
             ) {
                 item(key = "sourceCard") {
-                    TransferSourceCard(
-                        pickedCount = state.pickedFiles.size,
-                        totalSize = state.pickedFiles.sumOf { it.size },
-                        onPickMedia = {
-                            mediaPicker.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
-                            )
-                        },
-                        onPickFile = { filePicker.launch(arrayOf("*/*")) },
-                        onPickApp = {
-                            val apps = loadInstalledApps(context)
-                            appEntries = apps
-                            if (apps.isEmpty()) {
-                                Toast.makeText(context, "没有可发送的应用", Toast.LENGTH_SHORT).show()
-                            } else {
-                                showAppPicker = true
+                    if (state.pickedFiles.isEmpty()) {
+                        TransferSourceCard(
+                            onPickMedia = { mediaPicker.launch(Unit) },
+                            onPickFile = { filePicker.launch(arrayOf("*/*")) },
+                            onPickApp = { onOpenAppPicker() },
+                            onPickClipboard = pickClipboard,
+                            onPickText = {
+                                textInputState.setTextAndPlaceCursorAtEnd("")
+                                showTextDialog = true
+                            },
+                            onPickFolder = { folderPicker.launch(null) },
+                        )
+                    } else {
+                        PickedSourceCard(
+                            files = state.pickedFiles,
+                            editMode = editMode,
+                            onToggleEdit = { editMode = !editMode },
+                            onRemove = { viewModel.removePickedFile(it.path) },
+                            onAdd = { showAddSheet = true },
+                        )
+                    }
+                }
+
+                // 附近设备：只列手机 / 平板 / 电脑（未知设备不显示）
+                if (state.nearbyEnabled) {
+                    item(key = "nearby") {
+                        SettingsGroup(title = "附近设备") {
+                            if (state.peers.isEmpty()) {
+                                BasicComponent(
+                                    title = when {
+                                        !hasLocalNetworkPermission -> "需要「本地网络」权限"
+                                        state.discovering -> "正在搜索…"
+                                        else -> "未发现设备"
+                                    },
+                                    summary = if (!hasLocalNetworkPermission) {
+                                        "Android 17 起，局域网发现需要该权限"
+                                    } else {
+                                        "请确保双方的「附近设备」都已打开，并在同一 Wi-Fi"
+                                    },
+                                    endActions = {
+                                        if (!hasLocalNetworkPermission) {
+                                            TextButton(
+                                                text = "开启",
+                                                onClick = { withLocalNetwork { } },
+                                            )
+                                        }
+                                    },
+                                )
                             }
-                        },
-                        onPickClipboard = pickClipboard,
-                        onPickText = {
-                            textInputState.setTextAndPlaceCursorAtEnd("")
-                            showTextDialog = true
-                        },
-                        onPickFolder = { folderPicker.launch(null) },
-                        onClear = viewModel::clearPickedFile,
-                    )
+                            state.peers.forEach { peer ->
+                                val kind = com.ashcrest.omni.core.transfer.classifyPeerDevice(
+                                    peer.deviceName, peer.declaredKind,
+                                )
+                                val selected = peer.instance in state.selectedPeers
+                                BasicComponent(
+                                    title = peer.deviceName.ifBlank { peer.address },
+                                    summary = "${kind.label} · ${peer.address}:${peer.port}" +
+                                        if (selected) " · 已勾选群发" else "",
+                                    startAction = {
+                                        Icon(
+                                            imageVector = remember(kind) {
+                                                deviceIcon(kind).toImageVector(defaultSize = 24.dp)
+                                            },
+                                            contentDescription = kind.label,
+                                        )
+                                    },
+                                    onClick = { viewModel.applyPeer(peer) },
+                                    endActions = {
+                                        MiuixCheckbox(
+                                            state = androidx.compose.ui.state.ToggleableState(selected),
+                                            onClick = { viewModel.togglePeerSelection(peer.instance) },
+                                        )
+                                    },
+                                )
+                            }
+                            if (state.selectedPeers.isNotEmpty()) {
+                                BasicComponent(
+                                    title = "群发到 ${state.selectedPeers.size} 台设备",
+                                    summary = if (state.groupSending) "正在并发发送…" else "勾选即视为对该设备的授权",
+                                    endActions = {
+                                        TextButton(
+                                            text = if (state.groupSending) "发送中" else "群发",
+                                            onClick = { withLocalNetwork { viewModel.startGroupSend() } },
+                                            enabled = !state.groupSending && state.pickedFiles.isNotEmpty(),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
 
                 item(key = "receive") {
@@ -438,58 +552,6 @@ fun TransferScreen(
                                 summary = buildString {
                                     append("${Formats.bytes(got.size)} · 校验通过")
                                     if (got.uri != null) append(" · 已保存到 Download/Omni/OmniTransfer")
-                                },
-                            )
-                        }
-                    }
-                }
-
-                item(key = "nearby") {
-                    SettingsGroup(title = "附近设备") {
-                        BasicComponent(
-                            title = if (state.discovering) "正在搜索…" else "局域网设备",
-                            summary = if (state.peers.isEmpty()) {
-                                "确保双方在同一 Wi-Fi；没搜到可手动填地址或用配对码"
-                            } else {
-                                "点击设备自动填入地址与端口，连接时自动核对指纹"
-                            },
-                            endActions = {
-                                if (state.peers.isEmpty()) {
-                                    TextButton(
-                                        text = if (state.discovering) "停止" else "搜索",
-                                        onClick = {
-                                            if (state.discovering) viewModel.stopDiscovery() else
-                                                withLocalNetwork { viewModel.startDiscovery() }
-                                        },
-                                    )
-                                }
-                            },
-                        )
-                        state.peers.forEach { peer ->
-                            val selected = peer.instance in state.selectedPeers
-                            BasicComponent(
-                                title = peer.deviceName.ifBlank { peer.address },
-                                summary = "${peer.address}:${peer.port} · 指纹 ${peer.claimedFingerprint.take(12)}…" +
-                                    if (selected) " · 已勾选群发" else "",
-                                onClick = { viewModel.applyPeer(peer) },
-                                endActions = {
-                                    MiuixCheckbox(
-                                        state = androidx.compose.ui.state.ToggleableState(selected),
-                                        onClick = { viewModel.togglePeerSelection(peer.instance) },
-                                    )
-                                },
-                            )
-                        }
-                        if (state.selectedPeers.isNotEmpty()) {
-                            BasicComponent(
-                                title = "群发到 ${state.selectedPeers.size} 台设备",
-                                summary = if (state.groupSending) "正在并发发送…" else "勾选即视为对该设备的授权",
-                                endActions = {
-                                    TextButton(
-                                        text = if (state.groupSending) "发送中" else "群发",
-                                        onClick = { withLocalNetwork { viewModel.startGroupSend() } },
-                                        enabled = !state.groupSending && state.pickedFiles.isNotEmpty(),
-                                    )
                                 },
                             )
                         }
@@ -656,31 +718,6 @@ fun TransferScreen(
                     }
                 }
 
-                item(key = "history") {
-                    SettingsGroup(title = "传输记录") {
-                        BasicComponent(
-                            title = if (history.isEmpty()) "暂无记录" else "最近 ${history.size} 条",
-                            summary = "只记录已完成的传输；实时状态以当前会话为准",
-                            endActions = {
-                                if (history.isNotEmpty()) {
-                                    TextButton(text = "清空", onClick = viewModel::clearHistory)
-                                }
-                            },
-                        )
-                        history.take(8).forEach { item ->
-                            BasicComponent(
-                                title = "${if (item.direction == "send") "发送" else "接收"} · ${item.fileName}",
-                                summary = buildString {
-                                    append(Formats.bytes(item.size))
-                                    append(" · ")
-                                    append(if (item.status == "done") "校验通过" else item.status)
-                                    if (item.peerName.isNotBlank()) append(" · ${item.peerName}")
-                                },
-                            )
-                        }
-                    }
-                }
-
                 item(key = "bottom") { PageBottomSpacer() }
             }
 
@@ -735,7 +772,10 @@ fun TransferScreen(
                     } else {
                         val file = writeTextToCache(context, "文本_${System.currentTimeMillis()}.txt", text)
                         if (file != null) {
-                            viewModel.onFilePicked(file.name, file.absolutePath, file.length())
+                            viewModel.onFilePicked(
+                                file.name, file.absolutePath, file.length(),
+                                kind = TransferViewModel.PickKind.TEXT,
+                            )
                         }
                         showTextDialog = false
                     }
@@ -743,24 +783,35 @@ fun TransferScreen(
                 lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
             )
 
-            // 应用选择弹窗
-            AppPickerDialog(
-                show = showAppPicker,
+            // 添加菜单（GlassBottomSheet）
+            TransferAddSheet(
+                show = showAddSheet,
+                onDismiss = { showAddSheet = false },
                 backdrop = if (blurEnabled) backdrop else null,
-                apps = appEntries,
-                onDismiss = { showAppPicker = false },
-                onPick = { entry ->
-                    showAppPicker = false
-                    scope.launch {
-                        val src = java.io.File(entry.sourceDir)
-                        val safeName = entry.label.replace('/', '_').replace('\\', '_') + ".apk"
-                        val dest = copyPathToCache(context, src, safeName)
-                        if (dest != null) {
-                            viewModel.onFilePicked(dest.name, dest.absolutePath, dest.length())
-                        } else {
-                            Toast.makeText(context, "读取应用安装包失败", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                onPickMedia = {
+                    showAddSheet = false
+                    mediaPicker.launch(Unit)
+                },
+                onPickFile = {
+                    showAddSheet = false
+                    filePicker.launch(arrayOf("*/*"))
+                },
+                onPickApp = {
+                    showAddSheet = false
+                    onOpenAppPicker()
+                },
+                onPickClipboard = {
+                    showAddSheet = false
+                    pickClipboard()
+                },
+                onPickText = {
+                    showAddSheet = false
+                    textInputState.setTextAndPlaceCursorAtEnd("")
+                    showTextDialog = true
+                },
+                onPickFolder = {
+                    showAddSheet = false
+                    folderPicker.launch(null)
                 },
             )
         }
@@ -769,20 +820,20 @@ fun TransferScreen(
 
 // ---------------------------------------------------------------- 顶部选择卡片
 
-/** 一个可选择的应用安装包。 */
-private data class AppEntry(val label: String, val packageName: String, val sourceDir: String)
-
+/**
+ * 顶部选择卡片（未选文件时）。
+ *
+ * 六入口分两行：媒体 / 文件 / 应用，然后 剪贴板 / 文本 / 文件夹。
+ * 样式对齐转换格式页的 SourceCard（Card + 标题 + 副标题 + 等宽图标按钮）。
+ */
 @Composable
 private fun TransferSourceCard(
-    pickedCount: Int,
-    totalSize: Long,
     onPickMedia: () -> Unit,
     onPickFile: () -> Unit,
     onPickApp: () -> Unit,
     onPickClipboard: () -> Unit,
     onPickText: () -> Unit,
     onPickFolder: () -> Unit,
-    onClear: () -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -792,42 +843,19 @@ private fun TransferSourceCard(
         cornerRadius = CardDefaults.CornerRadius,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            if (pickedCount == 0) {
-                Text(
-                    text = "选择一个要发送的文件",
-                    style = MiuixTheme.textStyles.body1,
-                    color = MiuixTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "支持媒体、文件、应用、剪贴板、文本与文件夹",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "已选择 $pickedCount 个文件",
-                            style = MiuixTheme.textStyles.body1,
-                            color = MiuixTheme.colorScheme.onSurface,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "共 ${Formats.bytes(totalSize)}",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    TextButton(text = "清空", onClick = onClear)
-                }
-            }
+            Text(
+                text = "选择一个要发送的文件",
+                style = MiuixTheme.textStyles.body1,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "支持媒体、文件、应用、剪贴板、文本与文件夹",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
             Spacer(Modifier.height(12.dp))
 
-            // 第一行：媒体 / 文件 / 应用
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -846,14 +874,13 @@ private fun TransferSourceCard(
                 )
                 PickOptionButton(
                     label = "应用",
-                    icon = MiuixIcons.Symbol.Folder,
+                    icon = MiuixIcons.Symbol.Dialer,
                     onClick = onPickApp,
                     modifier = Modifier.weight(1f),
                 )
             }
             Spacer(Modifier.height(8.dp))
 
-            // 第二行：剪贴板 / 文本 / 文件夹
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -908,42 +935,6 @@ private fun PickOptionButton(
                 text = label,
                 style = MiuixTheme.textStyles.footnote2,
             )
-        }
-    }
-}
-
-/** 应用选择弹窗：列出可启动的应用，点一个把它的 base APK 加入发送列表。 */
-@Composable
-private fun AppPickerDialog(
-    show: Boolean,
-    backdrop: Backdrop?,
-    apps: List<AppEntry>,
-    onDismiss: () -> Unit,
-    onPick: (AppEntry) -> Unit,
-) {
-    GlassDialog(
-        show = show,
-        onDismissRequest = onDismiss,
-        backdrop = backdrop,
-        title = "选择应用",
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 360.dp)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            apps.forEach { app ->
-                BasicComponent(
-                    title = app.label,
-                    summary = app.packageName,
-                    onClick = { onPick(app) },
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        GlassDialogButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-            Text(text = "取消", style = MiuixTheme.textStyles.button)
         }
     }
 }
@@ -1029,35 +1020,6 @@ private fun writeTextToCache(context: Context, name: String, text: String): java
     out
 }.getOrNull()
 
-/** 把任意本地文件（例如应用的 base.apk）复制到缓存。 */
-private fun copyPathToCache(context: Context, src: java.io.File, name: String): java.io.File? = runCatching {
-    if (!src.exists() || !src.isFile) return null
-    val dir = java.io.File(context.cacheDir, "transfer/outbox").apply { mkdirs() }
-    val out = java.io.File(dir, name.replace('/', '_').replace('\\', '_'))
-    src.inputStream().use { input ->
-        out.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
-    }
-    out
-}.getOrNull()
-
-/** 列出可启动的应用（需要 manifest 的 MAIN/LAUNCHER `<queries>` 才能看到其它应用）。 */
-private fun loadInstalledApps(context: Context): List<AppEntry> = runCatching {
-    val pm = context.packageManager
-    val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
-        .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
-    pm.queryIntentActivities(intent, 0)
-        .mapNotNull { ri ->
-            val ai = ri.activityInfo?.applicationInfo ?: return@mapNotNull null
-            AppEntry(
-                label = ri.loadLabel(pm).toString(),
-                packageName = ai.packageName,
-                sourceDir = ai.sourceDir,
-            )
-        }
-        .distinctBy { it.packageName }
-        .sortedBy { it.label.lowercase() }
-}.getOrDefault(emptyList())
-
 /** 同步变更类型的中文标签。 */
 private fun changeLabel(kind: String): String = when (kind) {
     "added" -> "新增"
@@ -1065,3 +1027,15 @@ private fun changeLabel(kind: String): String = when (kind) {
     "deleted" -> "对端多余"
     else -> kind
 }
+
+
+/** 设备类型 → 图标。 */
+private fun deviceIcon(kind: com.ashcrest.omni.core.transfer.PeerDeviceKind): VariableSymbol =
+    when (kind) {
+        com.ashcrest.omni.core.transfer.PeerDeviceKind.PHONE -> MiuixIcons.Symbol.Phone
+        com.ashcrest.omni.core.transfer.PeerDeviceKind.FLIP_PHONE -> MiuixIcons.Symbol.FlipPhone
+        com.ashcrest.omni.core.transfer.PeerDeviceKind.IPHONE -> MiuixIcons.Symbol.Iphone
+        com.ashcrest.omni.core.transfer.PeerDeviceKind.TABLET -> MiuixIcons.Symbol.PadMyDevice
+        com.ashcrest.omni.core.transfer.PeerDeviceKind.COMPUTER -> MiuixIcons.Symbol.Computer
+        com.ashcrest.omni.core.transfer.PeerDeviceKind.UNKNOWN -> MiuixIcons.Symbol.Phone
+    }

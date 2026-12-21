@@ -200,3 +200,51 @@ ACCESS_LOCAL_NETWORK / CAMERA（仅扫码）/ 媒体读取 / POST_NOTIFICATIONS 
 - 版本号与功能改动同提交、单次推送：本地 `assembleRelease` 回写 versionCode 并产出 APK 到
   `D:\Android\Apk\Release`，随后一次 `git push` 触发一轮 CI（同 sha 产物版本一致）
 - ci.yml：并发组改为按 ref 归并、`cancel-in-progress: true`，连续推送只保留最新一轮
+
+
+## 8. 传输页第二轮改版
+
+### 顶部选择卡片与已选预览
+
+- 未选文件：一张卡片，六入口两行——媒体(Image)/文件(File)/应用(Dialer)，剪贴板(ScreenCapture)/文本(Document)/文件夹(Folder)
+- 已选文件：同一位置换成预览卡片，自上而下是
+  1. 标题「选择」
+  2. 文件数
+  3. 总大小
+  4. 单独一行横向滚动的缩略图（媒体=缩略图，文档/文本=格式图标，应用=软件图标）
+  5. 两个 Button：左「编辑」（点缩略图移除）、右「添加」
+- 「添加」弹出 `GlassBottomSheet`（rc06 没有公开的 `GlassHalfBottomSheet`，用标准半屏 Glass BottomSheet 承载六入口）
+
+### 顶栏
+
+- 左侧 `QrCode` → 二维码配对二级页（图标用 miuix 官方 `MiuixIcons.Symbol.QrCode`；
+  rc06 的 miuix-icons-symbol 还没收录它，从上游 main 分支取同款 VariableSymbol 源码放入
+  `feature/src/main/kotlin/top/yukonga/miuix/kmp/icon/symbol/QrCode.kt`，不使用 Material 图标）
+- 右侧依次 `Send`（传输历史二级页）/ `Scan`（相机扫码）/ `More`（传输设置、关于）
+- 多个动作按钮显式包 `Row(horizontalArrangement = Arrangement.spacedBy(8.dp))`：
+  `GlassTopAppBar` 的 actions 是无间距 Row，直接并列会贴在一起（官方示例同样这样写）
+
+### 应用选择独立成二级页
+
+- 每一项：左侧应用图标 + 右侧标题；下方一行 `<apk 大小> | <版本>`；最底部包名
+- 选中后 base APK 复制到缓存，经 `TransferAppPickRelay` 交回传输页加入待发送列表
+  （`PickedFile.kind = APP`，带包名用于显示软件图标）
+
+### 附近设备
+
+- 从传输设置里开关控制（`transferNearbyEnabled`，默认开启，Switch）
+- 位置移到选择卡片正下方
+- 打开即自动发现（仅在有局域网权限时静默启动；缺权限时卡片里给「开启」按钮，不主动弹系统框）
+- 只列手机 / 平板 / 电脑：`classifyPeerDevice()` 按广播 `t` 字段与设备名判断
+  - 手机 → `Phone`；折叠屏 → `FlipPhone`；iPhone → `Iphone`；平板 → `PadMyDevice`；电脑 → `Computer`
+  - 认不出的（电视、打印机等）不显示
+- mDNS TXT 增加 `t` 字段用于自称设备类型（仅展示用，不作信任依据）
+
+### 设置页首帧闪烁（界面缩放 / 默认下载内容）
+
+根因是 `SettingsViewModel.state` 的 `stateIn` 初值给了 `UiState()`（内含 `OmniSettings()` 默认值），
+DataStore 异步读完才回真值，于是首帧先渲染默认值再动画到用户值。
+
+修法：初值改成 `null`，各设置页 `val settings = state?.settings ?: return`
+（还没读到真值就不画设置项）。已应用到设置首页 / 下载设置 / 传输设置 / 主题设置。
+新增设置页必须沿用该约定，不要再给默认值兜底。

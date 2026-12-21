@@ -151,7 +151,7 @@ fun ThemeSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val settings = state.settings
+    val settings = state?.settings ?: return
 
     // 系统实际深浅：配图选中框、纯黑背景开关的显隐都依赖它
     val systemDark = isSystemInDarkTheme()

@@ -112,10 +112,26 @@ class TransferViewModel @Inject constructor(
         val paused: Boolean = false,
         /** 是否核对设备指纹（来自设置，默认开启）。关闭时跳过证书指纹钉扎。 */
         val verifyFingerprint: Boolean = true,
+        /** 附近设备自动发现开关（来自设置，默认开启）。 */
+        val nearbyEnabled: Boolean = true,
     )
 
-    /** 待发送文件。 */
-    data class PickedFile(val name: String, val path: String, val size: Long)
+    /** 待发送文件的来源类别（决定列表里显示缩略图还是格式/应用图标）。 */
+    enum class PickKind { MEDIA, FILE, APP, CLIPBOARD, TEXT, FOLDER }
+
+    /**
+     * 待发送文件。
+     *
+     * [kind] 记录来源入口：媒体显示缩略图、文档/文本显示格式图标、
+     * 应用显示软件图标；[appPackage] 仅应用类有值（用于读取软件图标）。
+     */
+    data class PickedFile(
+        val name: String,
+        val path: String,
+        val size: Long,
+        val kind: PickKind = PickKind.FILE,
+        val appPackage: String? = null,
+    )
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -139,8 +155,37 @@ class TransferViewModel @Inject constructor(
                         allowOverwrite = s.transferAllowOverwrite,
                         autoReceive = s.transferAutoReceive,
                         verifyFingerprint = s.transferVerifyFingerprint,
+                        nearbyEnabled = s.transferNearbyEnabled,
                     )
                 }
+            }
+        }
+        // 附近设备：开关打开就自动发现、关闭就停（无需用户再点「搜索」）
+        viewModelScope.launch {
+            settingsRepository.settings.collect { s ->
+                if (s.transferNearbyEnabled) {
+                    if (_state.value.nearbyEnabled && !_state.value.discovering &&
+                        discoveryJob?.isActive != true
+                    ) {
+                        startDiscoveryInternal()
+                    }
+                } else {
+                    stopDiscovery()
+                    _state.update { it.copy(peers = emptyList(), selectedPeers = emptySet()) }
+                }
+            }
+        }
+        // 应用选择二级页选中的应用经中继加入待发送列表
+        viewModelScope.launch {
+            TransferAppPickRelay.picked.filterNotNull().collect { app ->
+                TransferAppPickRelay.consume()
+                onFilePicked(
+                    name = app.label + ".apk",
+                    path = app.apkPath,
+                    size = app.size,
+                    kind = PickKind.APP,
+                    appPackage = app.packageName,
+                )
             }
         }
         // 二维码二级页扫码 / 粘贴的配对码经中继送到这里
@@ -207,10 +252,18 @@ class TransferViewModel @Inject constructor(
         _state.update { it.copy(peerFingerprint = value.trim().lowercase()) }
 
     /** 追加一个待发送文件（多文件支持）。 */
-    fun onFilePicked(name: String, path: String, size: Long) {
+    fun onFilePicked(
+        name: String,
+        path: String,
+        size: Long,
+        kind: PickKind = PickKind.FILE,
+        appPackage: String? = null,
+    ) {
         _state.update {
             val exists = it.pickedFiles.any { f -> f.path == path }
-            if (exists) it else it.copy(pickedFiles = it.pickedFiles + PickedFile(name, path, size))
+            if (exists) it else it.copy(
+                pickedFiles = it.pickedFiles + PickedFile(name, path, size, kind, appPackage),
+            )
         }
     }
 
@@ -519,8 +572,12 @@ class TransferViewModel @Inject constructor(
         emit("已继续")
     }
 
-    /** 开始局域网发现（阶段 2）。 */
+    /** 开始局域网发现（用户手动触发）。 */
     fun startDiscovery() {
+        startDiscoveryInternal()
+    }
+
+    private fun startDiscoveryInternal() {
         if (discoveryJob?.isActive == true) return
         discoveryJob = viewModelScope.launch {
             _state.update { it.copy(discovering = true) }
@@ -531,7 +588,11 @@ class TransferViewModel @Inject constructor(
                 }
                 .collect { peer ->
                     _state.update { st ->
-                        // 按实例名去重，保留最新解析结果
+                        // 按实例名去重，保留最新解析结果；只保留手机/平板/电脑
+                        val kind = com.ashcrest.omni.core.transfer.classifyPeerDevice(
+                            peer.deviceName, peer.declaredKind,
+                        )
+                        if (!kind.isListed) return@update st
                         val next = st.peers.filterNot { it.instance == peer.instance } + peer
                         st.copy(peers = next.sortedBy { it.deviceName })
                     }

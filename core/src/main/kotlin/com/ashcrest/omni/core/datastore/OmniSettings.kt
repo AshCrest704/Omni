@@ -115,6 +115,13 @@ data class OmniSettings(
      * 关闭：跳过证书指纹核对，仅用于特殊排障；存在中间人风险。
      */
     val transferVerifyFingerprint: Boolean = true,
+
+    /**
+     * 附近设备自动发现（默认开启）。
+     *
+     * 关闭后不搜索、也不显示附近设备列表（传输设置里是 Switch）。
+     */
+    val transferNearbyEnabled: Boolean = true,
 )
 
 /** 深浅模式 */

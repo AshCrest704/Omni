@@ -53,6 +53,14 @@ sealed interface Route : NavKey {
     @Serializable
     data object TransferAbout : Route
 
+    /** 传输历史（二级页）：已完成的发送/接收记录。 */
+    @Serializable
+    data object TransferHistory : Route
+
+    /** 应用选择（二级页）。 */
+    @Serializable
+    data object TransferAppPicker : Route
+
     /** 转换记录（二级页）：独立成页，布局对齐下载页，无 TabRow。 */
     @Serializable
     data object ConvertRecords : Route
