@@ -29,6 +29,8 @@ dependencies {
     // 原 4 个模块都通过 implementation 依赖 core:* 与 parser:parser-core。
     // 合并后 :feature 只需要 :core 与 :parser 两个项目依赖。
     implementation(project(":core"))
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.embedded)
     implementation(project(":parser"))
 
     implementation(platform(libs.androidx.compose.bom))

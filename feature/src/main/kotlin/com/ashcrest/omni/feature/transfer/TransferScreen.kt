@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -29,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
@@ -55,6 +58,8 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import com.ashcrest.omni.core.transfer.collectFolderFiles
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
@@ -208,6 +213,34 @@ fun TransferScreen(
                     // 授权未能持久化不阻塞本次发送：本次会话内仍可读
                 }
             }
+        }
+    }
+
+    // 二维码：本机配对码渲染成图（缓存随配对码变化）；扫描用 ZXing 的 ScanContract。
+    val qrBitmap = remember(state.pairingCode) {
+        if (state.pairingCode.isBlank()) null else encodeQrCode(state.pairingCode)
+    }
+    val scanLauncher = rememberLauncherForActivityResult(
+        contract = ScanContract(),
+    ) { result ->
+        val text = result?.contents
+        if (!text.isNullOrBlank()) {
+            viewModel.applyPairingCode(text)
+        }
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            scanLauncher.launch(
+                ScanOptions()
+                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("对准对方的 Omni 配对码")
+                    .setBeepEnabled(false)
+                    .setOrientationLocked(false),
+            )
+        } else {
+            Toast.makeText(context, "需要相机权限才能扫码", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -374,6 +407,41 @@ fun TransferScreen(
                                 }
                             },
                         )
+                    },
+                )
+                if (qrBitmap != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            bitmap = qrBitmap,
+                            contentDescription = "本机配对二维码",
+                            modifier = Modifier.size(200.dp),
+                        )
+                    }
+                }
+                BasicComponent(
+                    title = "扫描对方二维码",
+                    summary = "相机对准对方的配对二维码即可填入地址与指纹",
+                    onClick = {
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.CAMERA,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            scanLauncher.launch(
+                                ScanOptions()
+                                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                    .setPrompt("对准对方的 Omni 配对码")
+                                    .setBeepEnabled(false)
+                                    .setOrientationLocked(false),
+                            )
+                        } else {
+                            cameraLauncher.launch(Manifest.permission.CAMERA)
+                        }
                     },
                 )
                 PairingCodeRow(
