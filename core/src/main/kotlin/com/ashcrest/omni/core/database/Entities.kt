@@ -1,6 +1,7 @@
 package com.ashcrest.omni.core.database
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
@@ -186,7 +187,12 @@ data class ConvertTaskEntity(
  * 只记「已发生的事情」，不作为真实传输状态源 ——
  * 真实状态在传输会话里，UI 不能用这张表冒充实时进度（文档 18.9）。
  */
-@Entity(tableName = "transfer_history")
+@Entity(
+    tableName = "transfer_history",
+    // 列表按完成时间倒序读取；索引名必须与 MIGRATION_3_4 里创建的一致，
+    // 否则 Room 启动时 schema 校验失败（Room cannot verify the data integrity）。
+    indices = [Index(value = ["finishedAt"], name = "index_transfer_history_finishedAt")],
+)
 data class TransferHistoryEntity(
     @PrimaryKey
     val taskKey: String,
