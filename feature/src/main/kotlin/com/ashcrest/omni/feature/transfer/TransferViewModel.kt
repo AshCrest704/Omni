@@ -172,7 +172,9 @@ class TransferViewModel @Inject constructor(
                         )
                     }
                     refreshSyncRoot()
-                    startDiscovery()
+                    // 不在进入页面时自动发现：那会在用户还没点「搜索」时
+                    // 就弹出系统的本地网络权限对话框（Android 17+）。
+                    // 发现改为由用户点击「搜索」触发，权限也在那一刻申请，意图更清楚。
                 }
                 .onFailure { t ->
                     Timber.e(t, "初始化传输身份失败")

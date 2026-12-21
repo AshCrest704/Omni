@@ -133,3 +133,36 @@ sha256sum: 069750240da6465b4f23faf9635c973f6cc7d85718ab784fd0a1172d49e4080b
 5. **无 mDNS**：必须手动输入地址 + 指纹；这是最影响易用性的缺口。
 6. **发送端身份未双向校验**：当前是「客户端校验服务端指纹」，服务端未强制校验客户端证书
    （文档要求的双向身份核验需在阶段 2 与配对流程一起做）。
+
+
+## 6. 权限说明（Android 17+ 局域网权限）
+
+### 现象与结论
+
+Android 17（API 37）把局域网访问列为**运行时危险权限** `android.permission.ACCESS_LOCAL_NETWORK`：
+未授予前，系统会用自己的「选择要连接的设备」弹窗拦截，mDNS 与 TCP 直连都拿不到。
+
+这不是本项目的额外要求。对照 `D:\Android\Clone\Share\localsend`：
+
+- `app/android/app/src/main/AndroidManifest.xml` 声明了同一个 `ACCESS_LOCAL_NETWORK`
+  （注释：Android 17+ blocks local network traffic without this runtime permission）
+- `MainActivity.kt` 在 `SDK_INT >= 37` 时用 `requestPermissions` 申请该权限
+- `init.dart` 在启动 server 与 discovery 之前申请
+- `CHANGELOG.md` 有 `fix(android): add missing ACCESS_LOCAL_NETWORK permission that is required for Android 17+`
+
+localsend **没有**申请的是 `NEARBY_WIFI_DEVICES` 与定位权限；本项目同样没有申请。
+因此二者权限集合一致，只是我们之前申请时机不够克制。
+
+### 本次优化
+
+1. **只在 Android 17+ 申请**：低版本该权限不存在，`checkSelfPermission` 恒为 DENIED，
+   不判版本会弹出无法授予的请求；低版本局域网访问隐式放行（与 localsend 一致）
+2. **进入页面不再自动触发发现**：原先 ViewModel init 里直接 `startDiscovery()`，
+   一进「传输」页就弹系统权限框；现在只有用户点「搜索」/「开始接收」等明确动作时才申请，
+   意图更清楚（`withLocalNetwork` 统一包裹）
+3. **移除 `CHANGE_WIFI_MULTICAST_STATE`**：项目用 `NsdManager` 做发现，没有自建组播 socket，
+   该权限用不到
+4. 拒绝权限时的提示改为「需要「本地网络」权限才能收发文件」
+
+合并后的清单只有：INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE /
+ACCESS_LOCAL_NETWORK / CAMERA（仅扫码）/ 媒体读取 / POST_NOTIFICATIONS / 前台服务相关。

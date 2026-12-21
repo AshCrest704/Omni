@@ -121,12 +121,22 @@ fun TransferScreen(
         if (granted) {
             action?.invoke()
         } else {
-            Toast.makeText(context, "需要「附近的设备」权限才能收发文件", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "需要「本地网络」权限才能收发文件，请在系统设置中允许", Toast.LENGTH_LONG).show()
         }
     }
 
-    /** 确保局域网权限后执行 [action]。 */
+    /**
+     * 确保局域网权限后执行 [action]。
+     *
+     * 只在 Android 17+（API 37）申请：ACCESS_LOCAL_NETWORK 是 17 才引入的运行时权限，
+     * 低版本没有这个权限，checkSelfPermission 永远 DENIED，不判版本会弹出无法授予的请求。
+     * 低版本按系统约定局域网访问隐式放行，与 localsend 的做法一致（同样 SDK_INT >= 37 才检查）。
+     */
     fun withLocalNetwork(action: () -> Unit) {
+        if (android.os.Build.VERSION.SDK_INT < 37) {
+            action()
+            return
+        }
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_LOCAL_NETWORK,
