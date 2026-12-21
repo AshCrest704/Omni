@@ -81,6 +81,8 @@ pub struct OfferInfo {
     /// TLS 客户端证书的 SHA-256 指纹（**密码学可信**）。
     /// confirm 回调应当用它来判断是不是用户确认过的那台设备。
     pub peer_fingerprint: String,
+    /// 目录同步用相对路径；普通传输为空串。
+    pub relative_path: String,
 }
 
 /// 监听一个地址，返回实际绑定的地址（支持 `127.0.0.1:0` 自动选端口）。
@@ -154,7 +156,7 @@ pub async fn accept_stream(
 
     // ---- Offer ----
     let offer = match read_message(&mut reader).await? {
-        Message::Offer { transfer_id, file_name, size, sha256, chunk_size: _ } => OfferInfo {
+        Message::Offer { transfer_id, file_name, size, sha256, chunk_size: _, relative_path } => OfferInfo {
             transfer_id,
             file_name,
             size,
@@ -162,6 +164,7 @@ pub async fn accept_stream(
             device_id: device_id.clone(),
             device_name: device_name.clone(),
             peer_fingerprint: peer_fingerprint.clone(),
+            relative_path,
         },
         other => {
             let msg = format!("期望 Offer，收到 {other:?}");
@@ -267,7 +270,7 @@ pub async fn accept_session(
             break;
         }
         let offer = match read_message(&mut reader).await {
-            Ok(Message::Offer { transfer_id, file_name, size, sha256, chunk_size: _ }) => {
+            Ok(Message::Offer { transfer_id, file_name, size, sha256, chunk_size: _, relative_path }) => {
                 OfferInfo {
                     transfer_id,
                     file_name,
@@ -276,25 +279,56 @@ pub async fn accept_session(
                     device_id: device_id.clone(),
                     device_name: device_name.clone(),
                     peer_fingerprint: peer_fingerprint.clone(),
+                relative_path,
                 }
+            }
+            // 目录同步：扫描本端目录并回清单（只读，不写盘）
+            Ok(Message::ManifestRequest) => {
+                let manifest = crate::sync::scan(&config.dest_dir, 5000, 12)
+                    .await
+                    .unwrap_or_default();
+                let json = serde_json::to_string(&manifest)
+                    .unwrap_or_else(|_| "{\"entries\":[]}".to_string());
+                let _ = write_message(&mut wr, &Message::Manifest { manifest_json: json }).await;
+                continue;
             }
             Ok(Message::Error { .. }) => break,
             Ok(_) => continue,
             Err(_) => break,
         };
 
-        let Some(safe_name) = sanitize_file_name(&offer.file_name) else {
-            let _ = write_message(
-                &mut wr,
-                &Message::Reject {
-                    transfer_id: offer.transfer_id.clone(),
-                    reason: "文件名不合法".into(),
-                },
-            )
-            .await;
-            continue;
+        // 目录同步会带相对路径：必须经 safe_join 校验（拒绝 .. / 绝对路径 / 盘符）
+        let (safe_name, dest) = if offer.relative_path.is_empty() {
+            match sanitize_file_name(&offer.file_name) {
+                Some(n) => (n.clone(), config.dest_dir.join(&n)),
+                None => {
+                    let _ = write_message(
+                        &mut wr,
+                        &Message::Reject {
+                            transfer_id: offer.transfer_id.clone(),
+                            reason: "文件名不合法".into(),
+                        },
+                    )
+                    .await;
+                    continue;
+                }
+            }
+        } else {
+            match crate::sync::safe_join(&config.dest_dir, &offer.relative_path) {
+                Ok(p) => (offer.relative_path.clone(), p),
+                Err(e) => {
+                    let _ = write_message(
+                        &mut wr,
+                        &Message::Reject {
+                            transfer_id: offer.transfer_id.clone(),
+                            reason: format!("相对路径不安全：{e}"),
+                        },
+                    )
+                    .await;
+                    continue;
+                }
+            }
         };
-        let dest = config.dest_dir.join(&safe_name);
         let mut decision = (config.confirm)(&offer)
             .unwrap_or_else(|| Decision::Reject("接收方未确认".into()));
         if let Decision::Accept { .. } = decision {
@@ -316,7 +350,9 @@ pub async fn accept_session(
                     &Message::Accept { transfer_id: offer.transfer_id.clone(), offset },
                 )
                 .await?;
-                tokio::fs::create_dir_all(&config.dest_dir).await?;
+                // 目录同步会写子目录：必须建到 dest 的父目录，只建根目录不够
+                let parent = dest.parent().unwrap_or(&config.dest_dir);
+                tokio::fs::create_dir_all(parent).await?;
                 let n = receive_file(&mut reader, &dest, offset, offer.size, &offer.sha256).await?;
                 write_message(
                     &mut wr,
@@ -582,6 +618,117 @@ async fn send_group_one(
         }
     }
     Ok(sent)
+}
+
+/// 目录增量同步：把 `changes` 里需要上传的文件按**相对路径**推给对端。
+///
+/// - 只处理 `Added` / `Modified`（`Deleted` 由上层决定，默认不执行）
+/// - 每个文件带 `relative_path`，接收端用 `safe_join` 校验后建目录落盘
+///
+/// 返回成功发送的文件数。
+pub async fn send_sync(
+    addr: &str,
+    expected_server_fingerprint: &str,
+    identity: &crate::identity::Identity,
+    device_name: &str,
+    local_root: &std::path::Path,
+    changes: &[crate::sync::Change],
+) -> Result<usize> {
+    ensure_crypto_provider();
+    let stream = TcpStream::connect(addr).await?;
+    let connector = tokio_rustls::TlsConnector::from(client_config_with_identity(
+        expected_server_fingerprint,
+        Some(identity),
+    )?);
+    let server_name = rustls::pki_types::ServerName::try_from("omni-device")
+        .map_err(|e| TransferError::Tls(format!("server name: {e}")))?
+        .to_owned();
+    let tls = connector
+        .connect(server_name, stream)
+        .await
+        .map_err(|e| TransferError::Tls(format!("TLS 握手失败：{e}")))?;
+
+    let (rd, mut wr) = tokio::io::split(tls);
+    let mut reader = BufReader::new(rd);
+    write_message(&mut wr, &Message::hello(identity.fingerprint(), device_name, "sender")).await?;
+    check_hello(&read_message(&mut reader).await?)?;
+
+    let uploads: Vec<&crate::sync::ManifestEntry> = changes
+        .iter()
+        .filter_map(|c| match c {
+            crate::sync::Change::Added(e) | crate::sync::Change::Modified(e) => Some(e),
+            crate::sync::Change::Deleted(_) => None,
+        })
+        .collect();
+
+    crate::progress::begin(uploads.len() as u64);
+    let mut sent = 0usize;
+    for (i, entry) in uploads.iter().enumerate() {
+        if crate::progress::is_cancelled() {
+            break;
+        }
+        let path = crate::sync::safe_join(local_root, &entry.relative_path)?;
+        let offer = crate::transfer::build_offer_with_path(
+            &path,
+            &format!("s-{i}"),
+            &entry.relative_path,
+        )
+        .await?;
+        let chunk_size = match &offer {
+            Message::Offer { chunk_size, .. } => *chunk_size,
+            _ => crate::DEFAULT_CHUNK_SIZE,
+        };
+        crate::progress::set_file(i as u64, entry.size);
+        write_message(&mut wr, &offer).await?;
+        match read_message(&mut reader).await? {
+            Message::Accept { offset, .. } => {
+                crate::transfer::send_file(&mut wr, &path, offset, chunk_size).await?;
+                write_message(&mut wr, &Message::Complete { transfer_id: format!("s-{i}") }).await?;
+                wr.flush().await?;
+                let _ = read_message(&mut reader).await;
+                sent += 1;
+            }
+            Message::Reject { .. } => continue,
+            other => {
+                return Err(TransferError::Protocol(format!("期望 Accept/Reject，收到 {other:?}")))
+            }
+        }
+    }
+    crate::progress::set_phase(crate::progress::Phase::Done);
+    Ok(sent)
+}
+
+/// 目录同步：连到对端拉取它的目录清单（只读握手，不传文件）。
+pub async fn fetch_manifest(
+    addr: &str,
+    expected_server_fingerprint: &str,
+    identity: &crate::identity::Identity,
+    device_name: &str,
+) -> Result<crate::sync::Manifest> {
+    ensure_crypto_provider();
+    let stream = TcpStream::connect(addr).await?;
+    let connector = tokio_rustls::TlsConnector::from(client_config_with_identity(
+        expected_server_fingerprint,
+        Some(identity),
+    )?);
+    let server_name = rustls::pki_types::ServerName::try_from("omni-device")
+        .map_err(|e| TransferError::Tls(format!("server name: {e}")))?
+        .to_owned();
+    let tls = connector
+        .connect(server_name, stream)
+        .await
+        .map_err(|e| TransferError::Tls(format!("TLS 握手失败：{e}")))?;
+
+    let (rd, mut wr) = tokio::io::split(tls);
+    let mut reader = BufReader::new(rd);
+    write_message(&mut wr, &Message::hello(identity.fingerprint(), device_name, "sender")).await?;
+    check_hello(&read_message(&mut reader).await?)?;
+    write_message(&mut wr, &Message::ManifestRequest).await?;
+    match read_message(&mut reader).await? {
+        Message::Manifest { manifest_json } => serde_json::from_str(&manifest_json)
+            .map_err(|e| TransferError::Protocol(format!("对端清单解析失败：{e}"))),
+        other => Err(TransferError::Protocol(format!("期望 Manifest，收到 {other:?}"))),
+    }
 }
 
 /// 过滤掉路径分隔符与 `..`，只保留一个纯文件名；不合法返回 None。

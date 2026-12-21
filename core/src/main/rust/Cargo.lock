@@ -529,6 +529,7 @@ dependencies = [
  "crc32fast",
  "jni",
  "omni-transfer",
+ "serde_json",
  "sha2",
  "tokio",
  "zip",

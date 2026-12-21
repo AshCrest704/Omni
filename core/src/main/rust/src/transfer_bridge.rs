@@ -576,6 +576,237 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
     }
 }
 
+/// `nativeSyncScan(dir, maxFiles, maxDepth): String?`
+///
+/// 扫描目录生成清单（JSON）；失败返回 null。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeSyncScan(
+    mut env: JNIEnv,
+    _this: JObject,
+    dir: JString,
+    max_files: jint,
+    max_depth: jint,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(dir) = jstring_to_string(&mut env, &dir) else {
+            set_error("参数不合法");
+            return std::ptr::null_mut();
+        };
+        let max_files = if max_files <= 0 { 2000usize } else { max_files as usize };
+        let max_depth = if max_depth <= 0 { 8usize } else { max_depth as usize };
+
+        let fut = async move {
+            let manifest = omni_transfer::sync::scan(
+                std::path::Path::new(&dir),
+                max_files,
+                max_depth,
+            )
+            .await
+            .map_err(|e| format!("扫描目录失败：{e}"))?;
+            serde_json::to_string(&manifest)
+                .map_err(|e| format!("序列化清单失败：{e}"))
+        };
+        match block_on(fut) {
+            Ok(out) => match env.new_string(out) {
+                Ok(v) => v.into_raw(),
+                Err(_) => std::ptr::null_mut(),
+            },
+            Err(e) => {
+                set_error(e);
+                std::ptr::null_mut()
+            }
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// `nativeSyncDiff(localJson, remoteJson): String?`
+///
+/// 比较两份清单，返回每行 `kind|path|size|sha256`（kind: added/modified/deleted）。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeSyncDiff(
+    mut env: JNIEnv,
+    _this: JObject,
+    local_json: JString,
+    remote_json: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let (Some(local_raw), Some(remote_raw)) = (
+            jstring_to_string(&mut env, &local_json),
+            jstring_to_string(&mut env, &remote_json),
+        ) else {
+            set_error("参数不合法");
+            return std::ptr::null_mut();
+        };
+        let local: omni_transfer::sync::Manifest = match serde_json::from_str(&local_raw) {
+            Ok(v) => v,
+            Err(e) => {
+                set_error(format!("本地清单解析失败：{e}"));
+                return std::ptr::null_mut();
+            }
+        };
+        let remote: omni_transfer::sync::Manifest = match serde_json::from_str(&remote_raw) {
+            Ok(v) => v,
+            Err(e) => {
+                set_error(format!("对端清单解析失败：{e}"));
+                return std::ptr::null_mut();
+            }
+        };
+        let out = omni_transfer::sync::diff(&local, &remote)
+            .into_iter()
+            .map(|c| match &c {
+                omni_transfer::sync::Change::Added(e)
+                | omni_transfer::sync::Change::Modified(e) => {
+                    format!("{}|{}|{}|{}", c.kind(), e.relative_path, e.size, e.sha256)
+                }
+                omni_transfer::sync::Change::Deleted(p) => {
+                    format!("deleted|{p}|0|")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        match env.new_string(out) {
+            Ok(v) => v.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// `nativeSyncApply(addr, serverFp, localRoot, pathsJoinedByNewline, deviceName): Int`
+///
+/// 把指定相对路径的文件推给对端（只上传，不删除）。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeSyncApply(
+    mut env: JNIEnv,
+    _this: JObject,
+    addr: JString,
+    server_fingerprint: JString,
+    local_root: JString,
+    relative_paths: JString,
+    device_name: JString,
+) -> jint {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let (Some(addr), Some(fp), Some(root), Some(paths), Some(name)) = (
+            jstring_to_string(&mut env, &addr),
+            jstring_to_string(&mut env, &server_fingerprint),
+            jstring_to_string(&mut env, &local_root),
+            jstring_to_string(&mut env, &relative_paths),
+            jstring_to_string(&mut env, &device_name),
+        ) else {
+            set_error("参数不合法");
+            return ERR_INVALID_ARG;
+        };
+
+        let fut = async move {
+            let identity = omni_transfer::identity::Identity::generate()
+                .map_err(|e| format!("生成会话身份失败：{e}"))?;
+            let root_path = std::path::PathBuf::from(root);
+            // 只上传指定路径：逐个重新计算哈希，避免信任 UI 传来的旧清单
+            let mut changes = Vec::new();
+            for rel in paths.lines().map(str::trim).filter(|s| !s.is_empty()) {
+                let local = omni_transfer::sync::safe_join(&root_path, rel)
+                    .map_err(|e| format!("路径不安全（{rel}）：{e}"))?;
+                let meta = tokio::fs::metadata(&local)
+                    .await
+                    .map_err(|e| format!("读取失败（{rel}）：{e}"))?;
+                let sha = omni_transfer::transfer::sha256_file(&local)
+                    .await
+                    .map_err(|e| format!("计算哈希失败（{rel}）：{e}"))?;
+                changes.push(omni_transfer::sync::Change::Added(
+                    omni_transfer::sync::ManifestEntry {
+                        relative_path: rel.to_string(),
+                        size: meta.len(),
+                        sha256: sha,
+                        mtime_ms: 0,
+                    },
+                ));
+            }
+            if changes.is_empty() {
+                return Ok("0".to_string());
+            }
+            let sent = omni_transfer::server::send_sync(
+                &addr,
+                &fp,
+                &identity,
+                &name,
+                &root_path,
+                &changes,
+            )
+            .await
+            .map_err(|e| format!("同步失败：{e}"))?;
+            Ok(sent.to_string())
+        };
+
+        match block_on(fut) {
+            Ok(_) => 0,
+            Err(e) => set_error(e),
+        }
+    }));
+    result.unwrap_or(ERR_INTERNAL)
+}
+
+/// `nativeSyncPreview(addr, serverFp, localRoot, deviceName): String?`
+///
+/// 一次完成「拉对端清单 → 扫本地 → 算差异」，返回每行 `kind|path|size|sha256`。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeSyncPreview(
+    mut env: JNIEnv,
+    _this: JObject,
+    addr: JString,
+    server_fingerprint: JString,
+    local_root: JString,
+    device_name: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let (Some(addr), Some(fp), Some(root), Some(name)) = (
+            jstring_to_string(&mut env, &addr),
+            jstring_to_string(&mut env, &server_fingerprint),
+            jstring_to_string(&mut env, &local_root),
+            jstring_to_string(&mut env, &device_name),
+        ) else {
+            set_error("参数不合法");
+            return std::ptr::null_mut();
+        };
+
+        let fut = async move {
+            let identity = omni_transfer::identity::Identity::generate()
+                .map_err(|e| format!("生成会话身份失败：{e}"))?;
+            let remote = omni_transfer::server::fetch_manifest(&addr, &fp, &identity, &name)
+                .await
+                .map_err(|e| format!("拉取对端清单失败：{e}"))?;
+            let root_path = std::path::PathBuf::from(root);
+            let local = omni_transfer::sync::scan(&root_path, 5000, 12)
+                .await
+                .map_err(|e| format!("扫描本地目录失败：{e}"))?;
+            let changes = omni_transfer::sync::diff(&local, &remote);
+            Ok(changes
+                .iter()
+                .map(|c| match c {
+                    omni_transfer::sync::Change::Added(e)
+                    | omni_transfer::sync::Change::Modified(e) => {
+                        format!("{}|{}|{}|{}", c.kind(), e.relative_path, e.size, e.sha256)
+                    }
+                    omni_transfer::sync::Change::Deleted(p) => format!("deleted|{p}|0|"),
+                })
+                .collect::<Vec<_>>()
+                .join("\n"))
+        };
+
+        match block_on(fut) {
+            Ok(out) => match env.new_string(out) {
+                Ok(v) => v.into_raw(),
+                Err(_) => std::ptr::null_mut(),
+            },
+            Err(e) => {
+                set_error(e);
+                std::ptr::null_mut()
+            }
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
 /// 从 PEM 还原身份（证书 DER 从 PEM 解出，指纹由 DER 计算）。
 fn identity_from_pem(cert_pem: &str, key_pem: &str) -> Result<omni_transfer::identity::Identity, String> {
     let cert_der = pem_block_to_der(cert_pem).ok_or("证书 PEM 解析失败")?;

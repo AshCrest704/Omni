@@ -93,6 +93,14 @@ class TransferViewModel @Inject constructor(
         val groupSending: Boolean = false,
         /** 群发进度（每个目标一条）。 */
         val groupProgress: List<com.ashcrest.omni.core.transfer.TransferRepository.GroupProgress> = emptyList(),
+        /** 目录同步：本地根目录（真实路径）。 */
+        val syncRoot: String = "",
+        /** 目录同步预览结果。 */
+        val syncChanges: List<com.ashcrest.omni.core.transfer.TransferRepository.SyncChange> = emptyList(),
+        /** 同步预览中。 */
+        val syncPreviewing: Boolean = false,
+        /** 同步执行中。 */
+        val syncApplying: Boolean = false,
     )
 
     /** 待发送文件。 */
@@ -139,6 +147,7 @@ class TransferViewModel @Inject constructor(
                             pairingCode = code,
                         )
                     }
+                    refreshSyncRoot()
                     startDiscovery()
                 }
                 .onFailure { t ->
@@ -382,6 +391,88 @@ class TransferViewModel @Inject constructor(
                 Timber.e(t, "群发失败")
                 _state.update { it.copy(groupSending = false, error = t.message) }
                 emit(t.message ?: "群发失败")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 目录同步（阶段 5）
+
+    /** 同步根目录（初始化时填好）。 */
+    fun refreshSyncRoot() {
+        _state.update { it.copy(syncRoot = repository.syncLocalRoot()) }
+    }
+
+    /**
+     * 同步预览：拉对端清单 + 扫本地，**不写任何文件**。
+     *
+     * 这是文档 18.6.3 的硬性要求：冲突、删除、覆盖不得静默执行，
+     * 所以必须先给出差异列表让用户确认。
+     */
+    fun previewSync() {
+        val st = _state.value
+        if (st.syncPreviewing) return
+        if (st.peerHost.isBlank()) {
+            emit("请先填写对端地址")
+            return
+        }
+        val port = st.peerPort.toIntOrNull() ?: return
+        if (st.peerFingerprint.length != 64) {
+            emit("请填写对端 64 位证书指纹")
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(syncPreviewing = true, error = null, syncChanges = emptyList()) }
+            runCatching {
+                repository.syncPreview(
+                    host = st.peerHost,
+                    port = port,
+                    serverFingerprint = st.peerFingerprint,
+                    localRoot = st.syncRoot.ifBlank { repository.syncLocalRoot() },
+                    deviceName = DEVICE_NAME,
+                )
+            }.onSuccess { changes ->
+                _state.update { it.copy(syncPreviewing = false, syncChanges = changes) }
+                emit(
+                    if (changes.isEmpty()) "两边已一致，无需同步"
+                    else "预览：${changes.count { it.kind != "deleted" }} 个需上传，" +
+                        "${changes.count { it.kind == "deleted" }} 个对端多余",
+                )
+            }.onFailure { e ->
+                Timber.e(e, "同步预览失败")
+                _state.update { it.copy(syncPreviewing = false, error = e.message) }
+                emit(e.message ?: "同步预览失败")
+            }
+        }
+    }
+
+    /** 执行同步：只上传 added/modified（不删除对端文件）。 */
+    fun applySync() {
+        val st = _state.value
+        if (st.syncApplying) return
+        val uploads = st.syncChanges.filter { it.kind != "deleted" }.map { it.path }
+        if (uploads.isEmpty()) {
+            emit("没有需要上传的文件")
+            return
+        }
+        val port = st.peerPort.toIntOrNull() ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(syncApplying = true) }
+            runCatching {
+                repository.syncApply(
+                    host = st.peerHost,
+                    port = port,
+                    serverFingerprint = st.peerFingerprint,
+                    localRoot = st.syncRoot.ifBlank { repository.syncLocalRoot() },
+                    paths = uploads,
+                    deviceName = DEVICE_NAME,
+                )
+            }.onSuccess {
+                _state.update { it.copy(syncApplying = false, syncChanges = emptyList()) }
+                emit("同步完成：上传 ${uploads.size} 个文件")
+            }.onFailure { e ->
+                Timber.e(e, "同步执行失败")
+                _state.update { it.copy(syncApplying = false, error = e.message) }
+                emit(e.message ?: "同步失败")
             }
         }
     }

@@ -298,3 +298,164 @@ async fn group_send_to_two_receivers_concurrently() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn directory_sync_preserves_nested_paths() {
+    use omni_transfer::server::{accept_session, send_sync};
+    use omni_transfer::sync;
+
+    let dir = temp_dir("sync");
+    let src_root = dir.join("src");
+    // 造一份带子目录的源目录
+    std::fs::create_dir_all(src_root.join("sub/deep")).unwrap();
+    std::fs::write(src_root.join("a.txt"), b"aaa").unwrap();
+    std::fs::write(src_root.join("sub/b.txt"), b"bbb").unwrap();
+    std::fs::write(src_root.join("sub/deep/c.bin"), vec![7u8; 5000]).unwrap();
+
+    let local = sync::scan(&src_root, 100, 8).await.unwrap();
+    assert_eq!(local.entries.len(), 3, "应扫出 3 个文件");
+    // 相对路径必须是 / 分隔且带子目录
+    let paths: Vec<&str> = local.entries.iter().map(|e| e.relative_path.as_str()).collect();
+    assert!(paths.contains(&"a.txt"), "{paths:?}");
+    assert!(paths.contains(&"sub/b.txt"), "{paths:?}");
+    assert!(paths.contains(&"sub/deep/c.bin"), "{paths:?}");
+
+    // 对端为空目录 → 全部是 Added
+    let remote = sync::Manifest::default();
+    let changes = sync::diff(&local, &remote);
+    assert_eq!(changes.len(), 3);
+    assert!(changes.iter().all(|c| c.kind() == "added"));
+
+    let recv_id = Identity::generate().unwrap();
+    let sender_id = Identity::generate().unwrap();
+    let (listener, addr) = listen("127.0.0.1:0", &recv_id).await.unwrap();
+    let dest = dir.join("dest");
+    let config = ReceiveConfig {
+        dest_dir: dest.clone(),
+        device_name: "receiver".into(),
+        trusted_client_fingerprints: vec![sender_id.fingerprint().to_string()],
+        allow_overwrite: false,
+        confirm: Box::new(|_: &OfferInfo| Some(Decision::Accept { offset: 0 })),
+    };
+    let receiver_fp = recv_id.fingerprint().to_string();
+    let recv = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        accept_session(stream, &recv_id, &config).await
+    });
+
+    let sent_res = send_sync(&addr.to_string(), &receiver_fp, &sender_id, "sender", &src_root, &changes).await;
+    if sent_res.is_err() {
+        let recv_res = recv.await.unwrap();
+        panic!("send_sync failed: {sent_res:?}; receiver: {recv_res:?}");
+    }
+    assert_eq!(sent_res.unwrap(), 3);
+
+    let got = recv.await.unwrap().expect("同步会话应成功");
+    assert_eq!(got.len(), 3);
+
+    // 目录层级必须被保留
+    assert_eq!(std::fs::read(dest.join("a.txt")).unwrap(), b"aaa");
+    assert_eq!(std::fs::read(dest.join("sub/b.txt")).unwrap(), b"bbb");
+    assert_eq!(std::fs::read(dest.join("sub/deep/c.bin")).unwrap().len(), 5000);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn directory_sync_rejects_traversal_path() {
+    use omni_transfer::server::{accept_session, send_sync};
+    use omni_transfer::sync;
+
+    let dir = temp_dir("sync-evil");
+    let src_root = dir.join("src");
+    std::fs::create_dir_all(&src_root).unwrap();
+    std::fs::write(src_root.join("ok.txt"), b"x").unwrap();
+
+    // 伪造一条带 `..` 的变更（模拟恶意对端）
+    let evil = sync::ManifestEntry {
+        relative_path: "../escape.txt".to_string(),
+        size: 1,
+        sha256: "0".repeat(64),
+        mtime_ms: 0,
+    };
+    let changes = vec![sync::Change::Added(evil)];
+
+    let recv_id = Identity::generate().unwrap();
+    let sender_id = Identity::generate().unwrap();
+    let (listener, addr) = listen("127.0.0.1:0", &recv_id).await.unwrap();
+    let dest = dir.join("dest");
+    let config = ReceiveConfig {
+        dest_dir: dest.clone(),
+        device_name: "receiver".into(),
+        trusted_client_fingerprints: vec![sender_id.fingerprint().to_string()],
+        allow_overwrite: false,
+        confirm: Box::new(|_: &OfferInfo| Some(Decision::Accept { offset: 0 })),
+    };
+    let receiver_fp = recv_id.fingerprint().to_string();
+    let recv = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        accept_session(stream, &recv_id, &config).await
+    });
+
+    // 发送端在 safe_join 阶段就应拒绝，不会真的发出去
+    let res = send_sync(&addr.to_string(), &receiver_fp, &sender_id, "s", &src_root, &changes).await;
+    assert!(res.is_err(), "带 .. 的路径必须被拒绝");
+    let _ = recv.await;
+    // 逃生文件绝不能出现在上级目录
+    assert!(!dir.join("escape.txt").exists());
+    assert!(!dir.parent().unwrap().join("escape.txt").exists());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn sync_preview_fetches_remote_manifest_and_diffs() {
+    use omni_transfer::server::{accept_session, fetch_manifest};
+    use omni_transfer::sync;
+
+    let dir = temp_dir("sync-preview");
+
+    // 本地源目录：a 新增、b 内容不同、d 本地没有
+    let src_root = dir.join("src");
+    std::fs::create_dir_all(&src_root).unwrap();
+    std::fs::write(src_root.join("a.txt"), b"new-a").unwrap();
+    std::fs::write(src_root.join("b.txt"), b"local-b").unwrap();
+
+    // 对端目录：b 是旧内容、d 只在对端存在
+    let remote_root = dir.join("remote");
+    std::fs::create_dir_all(&remote_root).unwrap();
+    std::fs::write(remote_root.join("b.txt"), b"remote-b").unwrap();
+    std::fs::write(remote_root.join("d.txt"), b"only-remote").unwrap();
+
+    let remote_id = Identity::generate().unwrap();
+    let sender_id = Identity::generate().unwrap();
+    let (listener, addr) = listen("127.0.0.1:0", &remote_id).await.unwrap();
+    let config = ReceiveConfig {
+        dest_dir: remote_root.clone(),
+        device_name: "remote".into(),
+        trusted_client_fingerprints: vec![sender_id.fingerprint().to_string()],
+        allow_overwrite: false,
+        confirm: Box::new(|_: &OfferInfo| Some(Decision::Accept { offset: 0 })),
+    };
+    let remote_fp = remote_id.fingerprint().to_string();
+    let handle = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        accept_session(stream, &remote_id, &config).await
+    });
+
+    let remote_manifest = fetch_manifest(&addr.to_string(), &remote_fp, &sender_id, "sender")
+        .await
+        .unwrap();
+    assert_eq!(remote_manifest.entries.len(), 2, "对端应有 2 个文件");
+
+    let local_manifest = sync::scan(&src_root, 100, 8).await.unwrap();
+    let changes = sync::diff(&local_manifest, &remote_manifest);
+
+    let kinds: Vec<(&str, &str)> = changes.iter().map(|c| (c.kind(), c.path())).collect();
+    assert!(kinds.contains(&("added", "a.txt")), "{kinds:?}");
+    assert!(kinds.contains(&("modified", "b.txt")), "{kinds:?}");
+    assert!(kinds.contains(&("deleted", "d.txt")), "{kinds:?}");
+
+    let _ = handle.await;
+    let _ = std::fs::remove_dir_all(&dir);
+}

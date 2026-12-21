@@ -221,6 +221,23 @@ object OmniNative {
     /** 群发进度：每行 `taskId|phase|bytes|total|idx|count|status|error`。 */
     private external fun nativeTransferGroupProgress(): String
 
+    /** 目录同步预览：返回每行 `kind|path|size|sha256`。 */
+    private external fun nativeSyncPreview(
+        addr: String,
+        serverFingerprint: String,
+        localRoot: String,
+        deviceName: String,
+    ): String?
+
+    /** 目录同步执行（只上传，不删除）。 */
+    private external fun nativeSyncApply(
+        addr: String,
+        serverFingerprint: String,
+        localRoot: String,
+        relativePaths: String,
+        deviceName: String,
+    ): Int
+
     // ---------------------------------------------------------------- 公开能力
 
 
@@ -542,6 +559,44 @@ object OmniNative {
     fun transferGroupProgress(): String =
         if (ensureLoaded()) runCatching { nativeTransferGroupProgress() }.getOrDefault("")
         else ""
+
+    /**
+     * 目录同步预览：拉对端清单 → 扫本地 → 算差异。
+     *
+     * @return 每行 `kind|path|size|sha256`（kind: added / modified / deleted）
+     */
+    fun syncPreview(
+        addr: String,
+        serverFingerprint: String,
+        localRoot: String,
+        deviceName: String,
+    ): String {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        return nativeSyncPreview(addr, serverFingerprint, localRoot, deviceName)
+            ?: throw IOException("同步预览失败：${nativeTransferLastError().ifBlank { "未知原因" }}")
+    }
+
+    /** 目录同步执行：把指定相对路径的文件推给对端。 */
+    fun syncApply(
+        addr: String,
+        serverFingerprint: String,
+        localRoot: String,
+        relativePaths: List<String>,
+        deviceName: String,
+    ) {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        require(relativePaths.isNotEmpty()) { "没有需要同步的文件" }
+        val code = nativeSyncApply(
+            addr,
+            serverFingerprint,
+            localRoot,
+            relativePaths.joinToString("\n"),
+            deviceName,
+        )
+        if (code != Error.OK) {
+            throw IOException("同步失败（${errorName(code)}）：${nativeTransferLastError().ifBlank { "未知原因" }}")
+        }
+    }
 
     // ---------------------------------------------------------------- 内部工具
 

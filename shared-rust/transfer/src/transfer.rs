@@ -238,6 +238,15 @@ pub async fn sha256_file(path: &Path) -> Result<String> {
 
 /// 发送方在读 `Accept` 之前需要先发 `Offer`；这个小工具把 Offer 的字段算出来。
 pub async fn build_offer(path: &Path, transfer_id: &str) -> Result<Message> {
+    build_offer_with_path(path, transfer_id, "").await
+}
+
+/// 同 [build_offer]，但可带相对路径（目录同步用）。
+pub async fn build_offer_with_path(
+    path: &Path,
+    transfer_id: &str,
+    relative_path: &str,
+) -> Result<Message> {
     let meta = tokio::fs::metadata(path).await?;
     let sha = sha256_file(path).await?;
     Ok(Message::Offer {
@@ -249,6 +258,7 @@ pub async fn build_offer(path: &Path, transfer_id: &str) -> Result<Message> {
         size: meta.len(),
         sha256: sha,
         chunk_size: DEFAULT_CHUNK_SIZE,
+        relative_path: relative_path.to_string(),
     })
 }
 

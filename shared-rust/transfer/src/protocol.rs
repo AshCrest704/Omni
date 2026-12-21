@@ -36,6 +36,12 @@ pub enum Message {
         sha256: String,
         #[serde(default)]
         chunk_size: u32,
+        /// 目录同步用：相对路径（`a/b/c.txt`）。普通单文件传输留空。
+        ///
+        /// 接收端必须经 [`crate::sync::safe_join`] 校验后再落盘，
+        /// 绝不允许直接拼接（防目录穿越）。
+        #[serde(default)]
+        relative_path: String,
     },
     /// 接收方同意接收（可从 offset 续传）。
     Accept { transfer_id: String, offset: u64 },
@@ -43,6 +49,10 @@ pub enum Message {
     Reject { transfer_id: String, reason: String },
     /// 发送完毕、接收方校验通过。
     Complete { transfer_id: String },
+    /// 目录同步：请求对端当前清单。
+    ManifestRequest,
+    /// 目录同步：对端清单（JSON 序列化的 `Manifest`）。
+    Manifest { manifest_json: String },
     /// 出错。
     Error { message: String },
 }
@@ -120,6 +130,7 @@ mod tests {
             size: 123,
             sha256: "abc".into(),
             chunk_size: 1024,
+            relative_path: String::new(),
         };
         let s = serde_json::to_string(&m).unwrap();
         let back: Message = serde_json::from_str(&s).unwrap();

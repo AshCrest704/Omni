@@ -38,3 +38,5 @@ crc32fast = "1.4"
 omni-transfer = { path = "../../../../shared-rust/transfer" }
 # JNI 阻塞入口里需要一个轻量运行时跑传输会话（单线程即可）。
 tokio = { version = "1", features = ["rt", "net", "io-util", "fs", "time"] }
+# 同步清单跨 JNI 以 JSON 传递（serde 已在共享 crate 使用，这里直接用）
+serde_json = "1"

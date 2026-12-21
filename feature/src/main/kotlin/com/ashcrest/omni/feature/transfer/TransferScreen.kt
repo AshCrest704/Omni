@@ -433,6 +433,49 @@ fun TransferScreen(
             }
         }
 
+        item(key = "sync") {
+            SettingsGroup(title = "目录同步") {
+                BasicComponent(
+                    title = "本地同步目录",
+                    summary = state.syncRoot.ifBlank { "初始化中…" },
+                )
+                BasicComponent(
+                    title = if (state.syncPreviewing) "预览中…" else "预览差异",
+                    summary = "只读：拉对端清单后比较，不会写入任何文件",
+                    endActions = {
+                        TextButton(
+                            text = if (state.syncPreviewing) "请稍候" else "预览",
+                            onClick = viewModel::previewSync,
+                            enabled = !state.syncPreviewing && !state.syncApplying,
+                        )
+                    },
+                )
+                state.syncChanges.take(10).forEach { c ->
+                    BasicComponent(
+                        title = "${changeLabel(c.kind)} · ${c.path}",
+                        summary = if (c.kind == "deleted") {
+                            "对端多出的文件；默认不删除"
+                        } else {
+                            Formats.bytes(c.size)
+                        },
+                    )
+                }
+                if (state.syncChanges.isNotEmpty()) {
+                    BasicComponent(
+                        title = "应用同步",
+                        summary = "只上传新增/修改的文件，不删除对端文件",
+                        endActions = {
+                            TextButton(
+                                text = if (state.syncApplying) "同步中" else "执行",
+                                onClick = viewModel::applySync,
+                                enabled = !state.syncApplying,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
         item(key = "history") {
             SettingsGroup(title = "传输记录") {
                 BasicComponent(
@@ -622,3 +665,11 @@ private fun copyToCache(
     } ?: return null
     out
 }.getOrNull()
+
+/** 同步变更类型的中文标签。 */
+private fun changeLabel(kind: String): String = when (kind) {
+    "added" -> "新增"
+    "modified" -> "修改"
+    "deleted" -> "对端多余"
+    else -> kind
+}
