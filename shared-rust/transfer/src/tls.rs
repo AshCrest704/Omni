@@ -229,6 +229,12 @@ impl ServerCertVerifier for PinnedFingerprintVerifier {
         _ocsp_response: &[u8],
         _now: UnixTime,
     ) -> std::result::Result<ServerCertVerified, RustlsError> {
+        if self.expected.is_empty() {
+            // 用户显式在「文件传输设置 → 核对设备指纹」里关闭了指纹核对。
+            // 此时接受任意自签证书，但握手签名仍由 verify_tls12/13_signature
+            // 用证书公钥校验，保证会话本身是加密的。
+            return Ok(ServerCertVerified::assertion());
+        }
         let actual = crate::identity::sha256_hex(end_entity.as_ref());
         if constant_time_eq(actual.as_bytes(), self.expected.as_bytes()) {
             Ok(ServerCertVerified::assertion())
@@ -301,6 +307,19 @@ mod tests {
         let id = Identity::generate().unwrap();
         let der = pem_to_der(&id.key_pem).unwrap();
         assert!(!der.is_empty());
+    }
+
+    #[test]
+    fn empty_expected_fingerprint_accepts_any_cert() {
+        let id = Identity::generate().unwrap();
+        let verifier = PinnedFingerprintVerifier {
+            expected: String::new(),
+            provider: provider(),
+        };
+        let cert = CertificateDer::from(id.cert_der.clone());
+        let name = ServerName::try_from("example.com").unwrap();
+        let res = verifier.verify_server_cert(&cert, &[], &name, &[], UnixTime::since_unix_epoch(std::time::Duration::from_secs(0)));
+        assert!(res.is_ok());
     }
 
     #[test]

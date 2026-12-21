@@ -37,11 +37,11 @@ on:
   pull_request:
 
 concurrency:
-  # main 上的每次推送都单独跑一轮：group 带上 sha，连续推送互不取消
-  # （否则连推两笔时后一笔会 cancel 掉前一笔，前一个提交就从未被验证过）。
-  # PR 仍按 ref 归并：同一 PR 更新后取消旧运行，避免排队浪费。
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'pr' }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  # 同一分支只保留最新一次运行：连续推送时旧的运行会被取消。
+  # 避免「功能提交跑一轮 + 版本号提交再跑一轮」各开一条 CI；
+  # 现在每次出新版本都是一次构建完（versionCode 已回写）后单次推送，只跑一轮。
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

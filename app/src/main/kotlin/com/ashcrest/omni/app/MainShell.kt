@@ -158,6 +158,8 @@ fun MainShell(
     onOpenAbout: () -> Unit,
     onOpenDownloadSettings: () -> Unit,
     onOpenTransferSettings: () -> Unit,
+    onOpenTransferQr: () -> Unit,
+    onOpenTransferAbout: () -> Unit,
     onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     /** 打开下载任务中心（`Route.Downloads` 二级页）。 */
@@ -202,6 +204,8 @@ fun MainShell(
             onOpenAbout = onOpenAbout,
             onOpenDownloadSettings = onOpenDownloadSettings,
             onOpenTransferSettings = onOpenTransferSettings,
+            onOpenTransferQr = onOpenTransferQr,
+            onOpenTransferAbout = onOpenTransferAbout,
             onOpenConvertRecords = onOpenConvertRecords,
             onOpenBackgroundSettings = onOpenBackgroundSettings,
             onOpenDownloads = onOpenDownloads,
@@ -222,6 +226,8 @@ private fun MainShellContent(
     onOpenAbout: () -> Unit,
     onOpenDownloadSettings: () -> Unit,
     onOpenTransferSettings: () -> Unit,
+    onOpenTransferQr: () -> Unit,
+    onOpenTransferAbout: () -> Unit,
     onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -500,6 +506,9 @@ private fun MainShellContent(
                     Destination.TRANSFER -> TransferScreen(
                         contentPadding = bottomPadding,
                         blurEnabled = blurEnabled,
+                        onOpenTransferSettings = onOpenTransferSettings,
+                        onOpenTransferAbout = onOpenTransferAbout,
+                        onOpenQrPage = onOpenTransferQr,
                     )
 
                     Destination.SETTINGS -> SettingsScreen(

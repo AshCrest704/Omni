@@ -504,7 +504,8 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
                 set_error(format!("目标格式应为 addr=fingerprint：{line}"));
                 return std::ptr::null_mut();
             };
-            if fp.len() != 64 {
+            // 空指纹 = 用户在设置里关闭了「核对设备指纹」，跳过钉扎。
+            if !fp.is_empty() && fp.len() != 64 {
                 set_error("目标指纹长度不合法");
                 return std::ptr::null_mut();
             }

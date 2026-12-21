@@ -45,6 +45,14 @@ sealed interface Route : NavKey {
     @Serializable
     data object TransferSettings : Route
 
+    /** 二维码配对（二级页）：本机配对码 / 扫码 / 粘贴配对码。 */
+    @Serializable
+    data object TransferQr : Route
+
+    /** 传输页「关于」二级页：提示与说明。 */
+    @Serializable
+    data object TransferAbout : Route
+
     /** 转换记录（二级页）：独立成页，布局对齐下载页，无 TabRow。 */
     @Serializable
     data object ConvertRecords : Route

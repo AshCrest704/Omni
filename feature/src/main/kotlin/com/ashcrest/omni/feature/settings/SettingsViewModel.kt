@@ -107,6 +107,9 @@ class SettingsViewModel @Inject constructor(
     fun setTransferAutoReceive(value: Boolean) =
         launch { settingsRepository.setTransferAutoReceive(value) }
 
+    fun setTransferVerifyFingerprint(value: Boolean) =
+        launch { settingsRepository.setTransferVerifyFingerprint(value) }
+
     fun setUseTitleAsFileName(value: Boolean) =
         launch { settingsRepository.setUseTitleAsFileName(value) }
 

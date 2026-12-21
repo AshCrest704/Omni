@@ -40,6 +40,8 @@ import com.ashcrest.omni.feature.settings.BackgroundSettingsScreen
 import com.ashcrest.omni.feature.settings.DownloadSettingsScreen
 import com.ashcrest.omni.feature.settings.ThemeSettingsScreen
 import com.ashcrest.omni.feature.settings.TransferSettingsScreen
+import com.ashcrest.omni.feature.transfer.TransferAboutScreen
+import com.ashcrest.omni.feature.transfer.TransferQrScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -460,6 +462,8 @@ private fun OmniRoot(
                 onOpenAbout = { backStack.add(Route.About) },
                 onOpenDownloadSettings = { backStack.add(Route.DownloadSettings) },
                 onOpenTransferSettings = { backStack.add(Route.TransferSettings) },
+                onOpenTransferQr = { backStack.add(Route.TransferQr) },
+                onOpenTransferAbout = { backStack.add(Route.TransferAbout) },
                 onOpenBackgroundSettings = { backStack.add(Route.BackgroundSettings) },
                 onOpenDownloads = { backStack.add(Route.Downloads) },
                 onOpenConvertRecords = { backStack.add(Route.ConvertRecords) },
@@ -500,6 +504,14 @@ private fun OmniRoot(
 
         entry<Route.TransferSettings>(swipeDismiss = secondarySwipe) {
             TransferSettingsScreen(onBack = { backStack.removeLastOrNull() })
+        }
+
+        entry<Route.TransferQr>(swipeDismiss = secondarySwipe) {
+            TransferQrScreen(onBack = { backStack.removeLastOrNull() })
+        }
+
+        entry<Route.TransferAbout>(swipeDismiss = secondarySwipe) {
+            TransferAboutScreen(onBack = { backStack.removeLastOrNull() })
         }
 
 

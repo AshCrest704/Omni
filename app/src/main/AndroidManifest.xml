@@ -51,6 +51,11 @@
       不涉及 `QUERY_ALL_PACKAGES`。
     -->
     <queries>
+        <!-- 「应用」发送入口：列出可启动应用需要声明 MAIN/LAUNCHER 可见性 -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <!-- 小米 / Redmi / POCO 相册 -->
         <package android:name="com.miui.gallery" />
         <!-- OPPO / 一加 / realme 相册 -->

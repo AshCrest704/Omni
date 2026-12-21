@@ -475,6 +475,21 @@ fun TransferSettingsScreen(
             }
         }
 
+        item(key = "transferFingerprint") {
+            SettingsGroup(title = "设备核验") {
+                SwitchPreference(
+                    title = "核对设备指纹",
+                    summary = if (settings.transferVerifyFingerprint) {
+                        "连接时自动核对对端证书指纹（二维码 / 附近设备自动带入）"
+                    } else {
+                        "已关闭：不再核对对端身份，存在被中间人攻击的风险"
+                    },
+                    checked = settings.transferVerifyFingerprint,
+                    onCheckedChange = viewModel::setTransferVerifyFingerprint,
+                )
+            }
+        }
+
         item(key = "bottom") { PageBottomSpacer() }
     }
 }

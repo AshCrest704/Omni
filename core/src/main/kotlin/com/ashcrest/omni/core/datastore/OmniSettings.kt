@@ -106,6 +106,15 @@ data class OmniSettings(
      * 与「自动覆盖」是两个独立开关，不得互相隐式开启。
      */
     val transferAutoReceive: Boolean = false,
+
+    /**
+     * 是否需要核对设备指纹（默认开启）。
+     *
+     * 开启：连接前必须核对对端证书指纹（二维码 / 局域网发现自动带入），
+     * 指纹不一致直接拒绝。
+     * 关闭：跳过证书指纹核对，仅用于特殊排障；存在中间人风险。
+     */
+    val transferVerifyFingerprint: Boolean = true,
 )
 
 /** 深浅模式 */

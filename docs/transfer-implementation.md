@@ -166,3 +166,37 @@ localsend **没有**申请的是 `NEARBY_WIFI_DEVICES` 与定位权限；本项�
 
 合并后的清单只有：INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE /
 ACCESS_LOCAL_NETWORK / CAMERA（仅扫码）/ 媒体读取 / POST_NOTIFICATIONS / 前台服务相关。
+
+
+## 7. 传输页改版（顶部选择卡片 / 二维码二级页 / More 菜单）
+
+### 页面结构
+
+- **顶部选择卡片**（与转换格式页顶部卡片同款：Card + 标题 + 副标题 + 等宽图标按钮）：
+  - 第一行：媒体（Image）/ 文件（File）/ 应用（Folder）
+  - 第二行：剪贴板（ScreenCapture）/ 文本（Document）/ 文件夹（Folder）
+  - 媒体 = 图片 + 视频合并，使用 `PickMultipleVisualMedia` + `ImageAndVideo`，可一次多选
+  - 应用 = 列出可启动应用（manifest 声明 MAIN/LAUNCHER `<queries>`），选中后把其 base.apk 加入发送
+  - 剪贴板 = 剪贴板文本落成 .txt 文件；文本 = 弹窗输入文本落成 .txt 文件
+- **顶栏**：
+  - 左：`QrCode` 图标 → 二维码配对二级页（本机配对码 / 二维码图 / 复制 / 扫码 / 粘贴配对码）
+  - 右：`Scan` → 相机扫码；配对成功后若已选文件直接发送（`applyPairingCode(autoSend = true)`）
+  - 右：`More` → `GlassTransformPopup`：「传输设置」→ 文件传输设置二级页；「关于」→ 提示说明二级页
+- 移除传输页的「本机身份 / 设备指纹」卡片与底部说明卡片（说明移入「关于」页）
+- 墨迹：`QrCode` 不在 miuix-icons-symbol 0.9.5-rc06 中，`TransferIcons.kt` 手绘同款
+  ImageVector（避免引入整包 material-icons-extended）
+
+### 核对设备指纹开关
+
+- `OmniSettings.transferVerifyFingerprint` 默认 **开启**，在「文件传输设置 → 设备核验」中可关闭
+- 开启：连接前必须核对对端证书指纹（二维码 / 局域网发现自动带入），不一致直接拒绝
+- 关闭：ViewModel 传空指纹；Rust `PinnedFingerprintVerifier` 把空 expected 视为跳过钉扎
+  （握手签名仍由 rustls 的 verify_tls12/13_signature 校验，保证会话加密）
+- 修复：`SettingsRepository.settings` 之前漏读了 `transferAllowOverwrite` /
+  `transferAutoReceive`，开关只写不读；本次一并补上映射并新增上述字段
+
+### CI
+
+- 版本号与功能改动同提交、单次推送：本地 `assembleRelease` 回写 versionCode 并产出 APK 到
+  `D:\Android\Apk\Release`，随后一次 `git push` 触发一轮 CI（同 sha 产物版本一致）
+- ci.yml：并发组改为按 ref 归并、`cancel-in-progress: true`，连续推送只保留最新一轮

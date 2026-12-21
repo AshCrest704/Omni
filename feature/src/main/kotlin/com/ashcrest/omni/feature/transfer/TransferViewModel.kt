@@ -17,6 +17,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -109,6 +110,8 @@ class TransferViewModel @Inject constructor(
         val syncApplying: Boolean = false,
         /** 传输已暂停。 */
         val paused: Boolean = false,
+        /** 是否核对设备指纹（来自设置，默认开启）。关闭时跳过证书指纹钉扎。 */
+        val verifyFingerprint: Boolean = true,
     )
 
     /** 待发送文件。 */
@@ -135,8 +138,16 @@ class TransferViewModel @Inject constructor(
                     it.copy(
                         allowOverwrite = s.transferAllowOverwrite,
                         autoReceive = s.transferAutoReceive,
+                        verifyFingerprint = s.transferVerifyFingerprint,
                     )
                 }
+            }
+        }
+        // 二维码二级页扫码 / 粘贴的配对码经中继送到这里
+        viewModelScope.launch {
+            TransferPairingRelay.code.filterNotNull().collect { code ->
+                TransferPairingRelay.consume()
+                applyPairingCode(code, autoSend = true)
             }
         }
         // 接收跑在前台服务里：这里订阅它的状态快照，页面不需要自己跑长任务
@@ -255,12 +266,14 @@ class TransferViewModel @Inject constructor(
             emit("对端端口不合法")
             return
         }
-        if (s.peerFingerprint.length != 64) {
+        if (s.verifyFingerprint && s.peerFingerprint.length != 64) {
             emit("请填写对端 64 位证书指纹")
             return
         }
         if (s.sending) return
 
+        // 关闭核对时传空指纹，原生层把空值当作「跳过钉扎」
+        val effectiveFingerprint = if (s.verifyFingerprint) s.peerFingerprint else ""
         viewModelScope.launch {
             _state.update { it.copy(sending = true, error = null, progress = 0f) }
             val pollJob = launch { pollProgress() }
@@ -268,7 +281,7 @@ class TransferViewModel @Inject constructor(
                 repository.sendMany(
                     host = s.peerHost,
                     port = port,
-                    serverFingerprint = s.peerFingerprint,
+                    serverFingerprint = effectiveFingerprint,
                     files = s.pickedFiles.map { java.io.File(it.path) },
                     deviceName = DEVICE_NAME,
                 )
@@ -277,7 +290,7 @@ class TransferViewModel @Inject constructor(
                 s.pickedFiles.forEach { f ->
                     repository.recordHistory(
                         direction = "send",
-                        peerFingerprint = s.peerFingerprint,
+                        peerFingerprint = effectiveFingerprint,
                         peerName = s.peerHost,
                         fileName = f.name,
                         size = f.size,
@@ -350,7 +363,7 @@ class TransferViewModel @Inject constructor(
             return
         }
         val targets = st.peers.filter { it.instance in st.selectedPeers }
-            .map { "${it.address}:${it.port}" to it.claimedFingerprint }
+            .map { "${it.address}:${it.port}" to if (st.verifyFingerprint) it.claimedFingerprint else "" }
         if (targets.isEmpty()) {
             emit("请先勾选要发送的设备")
             return
@@ -417,17 +430,18 @@ class TransferViewModel @Inject constructor(
             return
         }
         val port = st.peerPort.toIntOrNull() ?: return
-        if (st.peerFingerprint.length != 64) {
+        if (st.verifyFingerprint && st.peerFingerprint.length != 64) {
             emit("请填写对端 64 位证书指纹")
             return
         }
+        val effectiveFingerprint = if (st.verifyFingerprint) st.peerFingerprint else ""
         viewModelScope.launch {
             _state.update { it.copy(syncPreviewing = true, error = null, syncChanges = emptyList()) }
             runCatching {
                 repository.syncPreview(
                     host = st.peerHost,
                     port = port,
-                    serverFingerprint = st.peerFingerprint,
+                    serverFingerprint = effectiveFingerprint,
                     localRoot = st.syncRoot.ifBlank { repository.syncLocalRoot() },
                     deviceName = DEVICE_NAME,
                 )
@@ -456,13 +470,14 @@ class TransferViewModel @Inject constructor(
             return
         }
         val port = st.peerPort.toIntOrNull() ?: return
+        val effectiveFingerprint = if (st.verifyFingerprint) st.peerFingerprint else ""
         viewModelScope.launch {
             _state.update { it.copy(syncApplying = true) }
             runCatching {
                 repository.syncApply(
                     host = st.peerHost,
                     port = port,
-                    serverFingerprint = st.peerFingerprint,
+                    serverFingerprint = effectiveFingerprint,
                     localRoot = st.syncRoot.ifBlank { repository.syncLocalRoot() },
                     paths = uploads,
                     deviceName = DEVICE_NAME,
@@ -541,11 +556,15 @@ class TransferViewModel @Inject constructor(
                 peerFingerprint = peer.claimedFingerprint,
             )
         }
-        emit("已填入 ${peer.deviceName.ifBlank { peer.address }}；请核对指纹后再发送")
+        emit("已填入 ${peer.deviceName.ifBlank { peer.address }}，连接时将自动核对指纹")
     }
 
-    /** 解析并应用配对码（扫码/粘贴）。 */
-    fun applyPairingCode(code: String) {
+    /**
+     * 解析并应用配对码（扫码 / 粘贴）。
+     *
+     * @param autoSend 配对成功后若已选好文件则直接发送（扫码即传）
+     */
+    fun applyPairingCode(code: String, autoSend: Boolean = false) {
         viewModelScope.launch {
             runCatching { repository.parsePairingCode(code) }
                 .onSuccess { target ->
@@ -556,7 +575,10 @@ class TransferViewModel @Inject constructor(
                             peerFingerprint = target.fingerprint,
                         )
                     }
-                    emit("已填入 ${target.deviceName.ifBlank { target.host }}")
+                    emit("已配对 ${target.deviceName.ifBlank { target.host }}")
+                    if (autoSend && _state.value.pickedFiles.isNotEmpty()) {
+                        sendPickedFile()
+                    }
                 }
                 .onFailure { t ->
                     _state.update { it.copy(error = t.message) }
