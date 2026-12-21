@@ -154,6 +154,7 @@ object OmniNative {
         certPem: String,
         keyPem: String,
         deviceName: String,
+        trustedFingerprints: String,
     ): String?
 
     /**
@@ -173,6 +174,17 @@ object OmniNative {
 
     /** 由证书 PEM 计算 SHA-256 指纹；失败返回 null。 */
     private external fun nativeTransferFingerprint(certPem: String): String?
+
+    /** 生成配对码（二维码内容）；失败返回 null。 */
+    private external fun nativeTransferPairingCode(
+        host: String,
+        port: Int,
+        fingerprint: String,
+        deviceName: String,
+    ): String?
+
+    /** 解析配对码为 `host|port|fingerprint|deviceName`；非法返回 null。 */
+    private external fun nativeTransferParsePairingCode(code: String): String?
 
     // ---------------------------------------------------------------- 公开能力
 
@@ -347,9 +359,17 @@ object OmniNative {
         certPem: String,
         keyPem: String,
         deviceName: String,
+        trustedClientFingerprints: List<String> = emptyList(),
     ): String {
         check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
-        return nativeTransferServe(bindAddr, destDir, certPem, keyPem, deviceName)
+        return nativeTransferServe(
+            bindAddr,
+            destDir,
+            certPem,
+            keyPem,
+            deviceName,
+            trustedClientFingerprints.joinToString(","),
+        )
             ?: throw IOException("接收失败：${nativeTransferLastError().ifBlank { "未知原因" }}")
     }
 
@@ -371,6 +391,33 @@ object OmniNative {
                 "发送失败（${errorName(code)}）：${nativeTransferLastError().ifBlank { "未知原因" }}",
             )
         }
+    }
+
+    /**
+     * 生成配对码（二维码内容）。
+     *
+     * @throws IOException 指纹/端口非法时
+     */
+    fun transferPairingCode(
+        host: String,
+        port: Int,
+        fingerprint: String,
+        deviceName: String,
+    ): String {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        return nativeTransferPairingCode(host, port, fingerprint, deviceName)
+            ?: throw IOException("生成配对码失败：${nativeTransferLastError().ifBlank { "未知原因" }}")
+    }
+
+    /**
+     * 解析配对码，返回 `host / port / fingerprint / deviceName` 四段。
+     *
+     * @throws IOException 配对码格式非法时
+     */
+    fun transferParsePairingCode(code: String): String {
+        check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
+        return nativeTransferParsePairingCode(code)
+            ?: throw IOException("配对码解析失败：${nativeTransferLastError().ifBlank { "格式不正确" }}")
     }
 
     // ---------------------------------------------------------------- 内部工具

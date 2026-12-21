@@ -96,18 +96,27 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
     cert_pem: JString,
     key_pem: JString,
     device_name: JString,
+    trusted_fingerprints: JString,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let (Some(bind), Some(dest), Some(cert), Some(key), Some(name)) = (
+        let (Some(bind), Some(dest), Some(cert), Some(key), Some(name), Some(trusted)) = (
             jstring_to_string(&mut env, &bind_addr),
             jstring_to_string(&mut env, &dest_dir),
             jstring_to_string(&mut env, &cert_pem),
             jstring_to_string(&mut env, &key_pem),
             jstring_to_string(&mut env, &device_name),
+            jstring_to_string(&mut env, &trusted_fingerprints),
         ) else {
             set_error("参数不合法");
             return std::ptr::null_mut();
         };
+        // 逗号分隔的已信任客户端指纹；空串 = 配对模式（仍要求客户端证书）
+        let trusted_list: Vec<String> = trusted
+            .split(',')
+            .map(str::trim)
+            .filter(|s| s.len() == 64)
+            .map(|s| s.to_ascii_lowercase())
+            .collect();
 
         let fut = async move {
             let identity = identity_from_pem(&cert, &key)?;
@@ -118,6 +127,7 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
             let config = omni_transfer::server::ReceiveConfig {
                 dest_dir: std::path::PathBuf::from(dest),
                 device_name: name,
+                trusted_client_fingerprints: trusted_list,
                 allow_overwrite: false,
                 confirm: Box::new(|_offer| {
                     Some(omni_transfer::server::Decision::Accept { offset: 0 })
@@ -226,6 +236,77 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
             },
             None => {
                 set_error("证书 PEM 解析失败");
+                std::ptr::null_mut()
+            }
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// `nativeTransferPairingCode(host, port, fingerprint, deviceName): String?`
+///
+/// 生成配对码（二维码内容）：`omni://pair?v=1&h=..&p=..&f=..&n=..`。
+/// 失败返回 null。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferPairingCode(
+    mut env: JNIEnv,
+    _this: JObject,
+    host: JString,
+    port: jint,
+    fingerprint: JString,
+    device_name: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let (Some(host), Some(fp), Some(name)) = (
+            jstring_to_string(&mut env, &host),
+            jstring_to_string(&mut env, &fingerprint),
+            jstring_to_string(&mut env, &device_name),
+        ) else {
+            set_error("参数不合法");
+            return std::ptr::null_mut();
+        };
+        if port <= 0 || port > 65535 {
+            set_error("端口不合法");
+            return std::ptr::null_mut();
+        }
+        if let Err(e) = omni_transfer::pairing::validate_fingerprint(&fp) {
+            set_error(format!("指纹不合法：{e}"));
+            return std::ptr::null_mut();
+        }
+        let payload =
+            omni_transfer::pairing::PairPayload::new(&host, port as u16, &fp, &name);
+        match env.new_string(payload.encode()) {
+            Ok(s) => s.into_raw(),
+            Err(_) => std::ptr::null_mut(),
+        }
+    }));
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// `nativeTransferParsePairingCode(code): String?`
+///
+/// 解析配对码，返回 `host|port|fingerprint|deviceName`；非法返回 null。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nativeTransferParsePairingCode(
+    mut env: JNIEnv,
+    _this: JObject,
+    code: JString,
+) -> jstring {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let Some(text) = jstring_to_string(&mut env, &code) else {
+            set_error("参数不合法");
+            return std::ptr::null_mut();
+        };
+        match omni_transfer::pairing::PairPayload::decode(&text) {
+            Ok(p) => {
+                let out = format!("{}|{}|{}|{}", p.host, p.port, p.fingerprint, p.device_name);
+                match env.new_string(out) {
+                    Ok(s) => s.into_raw(),
+                    Err(_) => std::ptr::null_mut(),
+                }
+            }
+            Err(e) => {
+                set_error(format!("配对码解析失败：{e}"));
                 std::ptr::null_mut()
             }
         }

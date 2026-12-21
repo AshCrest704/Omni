@@ -65,6 +65,8 @@ async fn run_receive(bind: &str, dest: &str, overwrite: bool) -> Result<(), Stri
     let config = ReceiveConfig {
         dest_dir,
         device_name: "cli-receiver".to_string(),
+        // 联调工具：配对模式（接受任意客户端证书，仅用于本机测试）
+        trusted_client_fingerprints: Vec::new(),
         allow_overwrite: overwrite,
         confirm: Box::new(|offer: &OfferInfo| {
             println!(

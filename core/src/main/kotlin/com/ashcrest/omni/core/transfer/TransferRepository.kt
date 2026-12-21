@@ -57,6 +57,7 @@ class TransferRepository @Inject constructor(
     suspend fun serveOne(
         port: Int,
         deviceName: String,
+        trustedClientFingerprints: List<String> = emptyList(),
     ): ReceivedFile = withContext(Dispatchers.IO) {
         val fp = identityStore.ensureIdentity()
         val cert = identityStore.certPem() ?: error("证书缺失（指纹 $fp）")
@@ -73,6 +74,7 @@ class TransferRepository @Inject constructor(
             certPem = cert,
             keyPem = key,
             deviceName = deviceName,
+            trustedClientFingerprints = trustedClientFingerprints,
         )
         val parts = raw.split("|", limit = 3)
         require(parts.size == 3) { "接收结果格式异常" }
@@ -137,8 +139,42 @@ class TransferRepository @Inject constructor(
         else -> "application/octet-stream"
     }
 
+    // ---------------------------------------------------------------- 配对（阶段 2）
+
+    /** 生成配对码（二维码内容）。 */
+    suspend fun pairingCode(host: String, port: Int, deviceName: String): String =
+        withContext(Dispatchers.IO) {
+            val fp = identityStore.ensureIdentity()
+            OmniNative.transferPairingCode(host, port, fp, deviceName)
+        }
+
+    /**
+     * 解析配对码，返回 [PairingTarget]。
+     *
+     * 解析失败抛 IOException（原因来自原生侧，含中文说明）。
+     */
+    suspend fun parsePairingCode(code: String): PairingTarget = withContext(Dispatchers.IO) {
+        val raw = OmniNative.transferParsePairingCode(code)
+        val parts = raw.split("|", limit = 4)
+        require(parts.size == 4) { "配对码字段不足" }
+        PairingTarget(
+            host = parts[0],
+            port = parts[1].toIntOrNull() ?: error("配对码端口非法"),
+            fingerprint = parts[2],
+            deviceName = parts[3],
+        )
+    }
+
     private companion object {
         /** 接收文件落在 `Download/Omni/OmniTransfer/`（与下载产物同一 Omni 根）。 */
         const val RECEIVE_RELATIVE_DIR = "Omni/OmniTransfer"
     }
 }
+
+/** 配对码解析结果。 */
+data class PairingTarget(
+    val host: String,
+    val port: Int,
+    val fingerprint: String,
+    val deviceName: String,
+)

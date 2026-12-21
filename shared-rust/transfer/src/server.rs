@@ -28,7 +28,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 
 use crate::protocol::{check_hello, read_message, write_message, Message};
-use crate::tls::{client_config, ensure_crypto_provider, server_config};
+use crate::tls::{
+    client_config_with_identity, ensure_crypto_provider, server_config_with_client_auth,
+};
 use crate::transfer::receive_file;
 use crate::{Result, TransferError};
 
@@ -58,6 +60,8 @@ pub struct ReceiveConfig {
     pub dest_dir: PathBuf,
     /// 本机对外显示名（Hello 里回给对方看）。
     pub device_name: String,
+    /// 已信任客户端指纹（空 = 配对模式：要求出示证书但不比对，由 confirm 决定是否接受）。
+    pub trusted_client_fingerprints: Vec<String>,
     /// 是否允许覆盖已存在的同名文件（默认 false）。
     pub allow_overwrite: bool,
     /// 是否允许接收（UI 确认 / 自动接收策略）；返回 None 表示拒绝。
@@ -71,8 +75,12 @@ pub struct OfferInfo {
     pub file_name: String,
     pub size: u64,
     pub sha256: String,
+    /// Hello 里自报的标识（不可信，仅供显示）。
     pub device_id: String,
     pub device_name: String,
+    /// TLS 客户端证书的 SHA-256 指纹（**密码学可信**）。
+    /// confirm 回调应当用它来判断是不是用户确认过的那台设备。
+    pub peer_fingerprint: String,
 }
 
 /// 监听一个地址，返回实际绑定的地址（支持 `127.0.0.1:0` 自动选端口）。
@@ -100,11 +108,24 @@ pub async fn accept_stream(
     identity: &crate::identity::Identity,
     config: &ReceiveConfig,
 ) -> Result<ReceivedFile> {
-    let acceptor = TlsAcceptor::from(server_config(identity)?);
+    // 双向核验：服务端强制要求客户端证书；已配对模式下只放行信任列表内的指纹。
+    let acceptor = TlsAcceptor::from(server_config_with_client_auth(
+        identity,
+        &config.trusted_client_fingerprints,
+    )?);
     let tls = acceptor
         .accept(stream)
         .await
         .map_err(|e| TransferError::Tls(format!("TLS 握手失败：{e}")))?;
+
+    // 从握手结果里取客户端证书指纹：这是**密码学证明过**的身份，不是对方自报的。
+    let peer_fingerprint = tls
+        .get_ref()
+        .1
+        .peer_certificates()
+        .and_then(|certs| certs.first())
+        .map(|c| crate::identity::sha256_hex(c.as_ref()))
+        .ok_or_else(|| TransferError::Tls("对端未出示客户端证书".into()))?;
 
     let (rd, mut wr) = tokio::io::split(tls);
     let mut reader = BufReader::new(rd);
@@ -120,6 +141,10 @@ pub async fn accept_stream(
     )
     .await?;
 
+    // Hello 里自报的 device_id 只能作为「显示名」参考；
+    // 真正可信的身份是 TLS 客户端证书指纹（peer_fingerprint）。
+    let _ = &device_id;
+
     // ---- Offer ----
     let offer = match read_message(&mut reader).await? {
         Message::Offer { transfer_id, file_name, size, sha256, chunk_size: _ } => OfferInfo {
@@ -129,6 +154,7 @@ pub async fn accept_stream(
             sha256,
             device_id: device_id.clone(),
             device_name: device_name.clone(),
+            peer_fingerprint: peer_fingerprint.clone(),
         },
         other => {
             let msg = format!("期望 Offer，收到 {other:?}");
@@ -210,7 +236,10 @@ pub async fn send_one(
 ) -> Result<()> {
     ensure_crypto_provider();
     let stream = TcpStream::connect(addr).await?;
-    let connector = tokio_rustls::TlsConnector::from(client_config(expected_server_fingerprint)?);
+    let connector = tokio_rustls::TlsConnector::from(client_config_with_identity(
+        expected_server_fingerprint,
+        Some(identity),
+    )?);
     let server_name = rustls::pki_types::ServerName::try_from("omni-device")
         .map_err(|e| TransferError::Tls(format!("server name: {e}")))?
         .to_owned();

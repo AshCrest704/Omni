@@ -2,11 +2,15 @@ package com.ashcrest.omni.feature.transfer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ashcrest.omni.core.transfer.DiscoveredPeer
 import com.ashcrest.omni.core.transfer.ReceivedFile
+import com.ashcrest.omni.core.transfer.TransferDiscovery
 import com.ashcrest.omni.core.transfer.TransferRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,6 +39,7 @@ sealed interface TransferEvent {
 @HiltViewModel
 class TransferViewModel @Inject constructor(
     private val repository: TransferRepository,
+    private val discovery: TransferDiscovery,
 ) : ViewModel() {
 
     /** 页面状态。 */
@@ -62,6 +67,14 @@ class TransferViewModel @Inject constructor(
         val pickedFilePath: String? = null,
         val pickedFileName: String? = null,
         val pickedFileSize: Long = 0L,
+        /** 局域网内发现的设备（阶段 2）。 */
+        val peers: List<DiscoveredPeer> = emptyList(),
+        /** 正在发现中。 */
+        val discovering: Boolean = false,
+        /** 本机 IPv4（用于生成二维码/告知对方）。 */
+        val localAddress: String = "",
+        /** 配对码（二维码内容）。 */
+        val pairingCode: String = "",
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -71,12 +84,27 @@ class TransferViewModel @Inject constructor(
     val events = _events.receiveAsFlow()
 
     private var receiveJob: Job? = null
+    private var discoveryJob: Job? = null
+    private var registration: TransferDiscovery.Registration? = null
 
     init {
         viewModelScope.launch {
             runCatching { repository.ensureIdentity() }
                 .onSuccess { fp ->
-                    _state.update { it.copy(loading = false, fingerprint = fp, error = null) }
+                    val local = localIpv4()
+                    val code = runCatching {
+                        repository.pairingCode(local, DEFAULT_PORT, DEVICE_NAME)
+                    }.getOrDefault("")
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            fingerprint = fp,
+                            error = null,
+                            localAddress = local,
+                            pairingCode = code,
+                        )
+                    }
+                    startDiscovery()
                 }
                 .onFailure { t ->
                     Timber.e(t, "初始化传输身份失败")
@@ -118,6 +146,8 @@ class TransferViewModel @Inject constructor(
         }
         receiveJob = viewModelScope.launch {
             _state.update { it.copy(receiving = true, error = null) }
+            // 广播本机服务，便于对端在局域网内直接发现
+            runCatching { repository.ensureIdentity() }.onSuccess { fp -> startAdvertising(port, fp) }
             runCatching { repository.serveOne(port, deviceName = DEVICE_NAME) }
                 .onSuccess { got ->
                     _state.update { it.copy(receiving = false, lastReceived = got) }
@@ -135,6 +165,7 @@ class TransferViewModel @Inject constructor(
     fun stopReceive() {
         receiveJob?.cancel()
         receiveJob = null
+        stopAdvertising()
         _state.update { it.copy(receiving = false) }
     }
 
@@ -180,6 +211,100 @@ class TransferViewModel @Inject constructor(
                 emit(t.message ?: "发送失败")
             }
         }
+    }
+
+    /** 开始局域网发现（阶段 2）。 */
+    fun startDiscovery() {
+        if (discoveryJob?.isActive == true) return
+        discoveryJob = viewModelScope.launch {
+            _state.update { it.copy(discovering = true) }
+            discovery.discover()
+                .catch { t ->
+                    Timber.w(t, "局域网发现失败")
+                    _state.update { it.copy(discovering = false, error = t.message) }
+                }
+                .collect { peer ->
+                    _state.update { st ->
+                        // 按实例名去重，保留最新解析结果
+                        val next = st.peers.filterNot { it.instance == peer.instance } + peer
+                        st.copy(peers = next.sortedBy { it.deviceName })
+                    }
+                }
+            _state.update { it.copy(discovering = false) }
+        }
+    }
+
+    /** 停止发现。 */
+    fun stopDiscovery() {
+        discoveryJob?.cancel()
+        discoveryJob = null
+        _state.update { it.copy(discovering = false) }
+    }
+
+    /** 点击发现的设备：预填地址/端口/指纹（指纹仍需用户核对）。 */
+    fun applyPeer(peer: DiscoveredPeer) {
+        _state.update {
+            it.copy(
+                peerHost = peer.address,
+                peerPort = peer.port.toString(),
+                peerFingerprint = peer.claimedFingerprint,
+            )
+        }
+        emit("已填入 ${peer.deviceName.ifBlank { peer.address }}；请核对指纹后再发送")
+    }
+
+    /** 解析并应用配对码（扫码/粘贴）。 */
+    fun applyPairingCode(code: String) {
+        viewModelScope.launch {
+            runCatching { repository.parsePairingCode(code) }
+                .onSuccess { target ->
+                    _state.update {
+                        it.copy(
+                            peerHost = target.host,
+                            peerPort = target.port.toString(),
+                            peerFingerprint = target.fingerprint,
+                        )
+                    }
+                    emit("已填入 ${target.deviceName.ifBlank { target.host }}")
+                }
+                .onFailure { t ->
+                    _state.update { it.copy(error = t.message) }
+                    emit(t.message ?: "配对码无效")
+                }
+        }
+    }
+
+    /** 开始广播本机（接收期间调用），停止时注销。 */
+    private fun startAdvertising(port: Int, fingerprint: String) {
+        registration?.stop()
+        registration = runCatching {
+            discovery.advertise(port, fingerprint, DEVICE_NAME)
+        }.onFailure { Timber.w(it, "广播失败") }.getOrNull()
+    }
+
+    private fun stopAdvertising() {
+        registration?.stop()
+        registration = null
+    }
+
+    /** 本机局域网 IPv4（取不到时回退 127.0.0.1）。 */
+    private fun localIpv4(): String {
+        return runCatching {
+            java.net.NetworkInterface.getNetworkInterfaces()
+                .toList()
+                .asSequence()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList().asSequence() }
+                .filterIsInstance<java.net.Inet4Address>()
+                .firstOrNull()
+                ?.hostAddress
+        }.getOrNull() ?: "127.0.0.1"
+    }
+
+    override fun onCleared() {
+        stopDiscovery()
+        stopAdvertising()
+        super.onCleared()
     }
 
     /** 清空错误提示。 */

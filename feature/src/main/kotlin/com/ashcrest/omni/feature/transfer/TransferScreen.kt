@@ -204,6 +204,66 @@ fun TransferScreen(
             }
         }
 
+        item(key = "nearby") {
+            SettingsGroup(title = "附近设备") {
+                BasicComponent(
+                    title = if (state.discovering) "正在搜索…" else "局域网设备",
+                    summary = if (state.peers.isEmpty()) {
+                        "确保双方在同一 Wi-Fi；没搜到可手动填地址或用配对码"
+                    } else {
+                        "点击设备自动填入地址与端口，指纹请与对方核对"
+                    },
+                    endActions = {
+                        if (state.peers.isEmpty()) {
+                            TextButton(
+                                text = if (state.discovering) "停止" else "搜索",
+                                onClick = {
+                                    if (state.discovering) viewModel.stopDiscovery() else viewModel.startDiscovery()
+                                },
+                            )
+                        }
+                    },
+                )
+                state.peers.forEach { peer ->
+                    BasicComponent(
+                        title = peer.deviceName.ifBlank { peer.address },
+                        summary = "${peer.address}:${peer.port} · 指纹 ${peer.claimedFingerprint.take(12)}…",
+                        onClick = { viewModel.applyPeer(peer) },
+                    )
+                }
+            }
+        }
+
+        item(key = "pairing") {
+            SettingsGroup(title = "配对") {
+                BasicComponent(
+                    title = "本机配对码",
+                    summary = if (state.localAddress.isBlank()) {
+                        "未获取到局域网地址"
+                    } else {
+                        "对方扫描/粘贴即可；也可手动输入 ${state.localAddress}:${state.port}"
+                    },
+                    endActions = {
+                        TextButton(
+                            text = "复制",
+                            onClick = {
+                                val code = state.pairingCode
+                                if (code.isNotBlank()) {
+                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                                        as android.content.ClipboardManager
+                                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Omni 配对码", code))
+                                    Toast.makeText(context, "配对码已复制", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        )
+                    },
+                )
+                PairingCodeRow(
+                    onApply = viewModel::applyPairingCode,
+                )
+            }
+        }
+
         item(key = "send") {
             SettingsGroup(title = "发送") {
                 PortRow(
@@ -283,6 +343,38 @@ fun TransferScreen(
         }
 
         item(key = "bottom") { PageBottomSpacer() }
+        }
+    }
+}
+
+/** 粘贴配对码一行：输入框 + 应用按钮。 */
+@Composable
+private fun PairingCodeRow(onApply: (String) -> Unit) {
+    val textState = rememberTextFieldState()
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 8.dp),
+        cornerRadius = CardDefaults.CornerRadius,
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(text = "粘贴对方配对码", style = MiuixTheme.textStyles.main)
+            Spacer(Modifier.height(6.dp))
+            TextField(
+                state = textState,
+                modifier = Modifier.fillMaxWidth(),
+                label = "omni://pair?...",
+                useLabelAsPlaceholder = true,
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 3),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            )
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                text = "应用配对码",
+                onClick = { onApply(textState.text.toString()) },
+                enabled = textState.text.isNotBlank(),
+            )
         }
     }
 }

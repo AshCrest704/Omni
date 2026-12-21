@@ -1,0 +1,185 @@
+//! 端到端集成测试：真实 TLS 握手 + 双向身份核验 + 文件传输。
+//!
+//! 这些测试会真的监听 127.0.0.1 的随机端口并跑完整会话，
+//! 覆盖单元测试覆盖不到的部分：rustls 握手、双向证书、分块流。
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use omni_transfer::identity::Identity;
+use omni_transfer::server::{accept_one, listen, send_one, Decision, OfferInfo, ReceiveConfig};
+use omni_transfer::PROTOCOL_VERSION;
+
+/// 建一个临时目录。
+fn temp_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "omni-it-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn write_file(path: &std::path::Path, len: usize, seed: u8) -> Vec<u8> {
+    let data: Vec<u8> = (0..len).map(|i| ((i as u64 + seed as u64) % 251) as u8).collect();
+    std::fs::write(path, &data).unwrap();
+    data
+}
+
+#[tokio::test]
+async fn transfer_with_mutual_tls_succeeds() {
+    let dir = temp_dir("mtls");
+    let src = dir.join("payload.bin");
+    let data = write_file(&src, 300_000, 17);
+    let sha = omni_transfer::transfer::sha256_file(&src).await.unwrap();
+
+    let receiver_id = Identity::generate().unwrap();
+    let sender_id = Identity::generate().unwrap();
+
+    let (listener, addr) = listen("127.0.0.1:0", &receiver_id).await.unwrap();
+    let dest = dir.join("dest");
+
+    // 接收端信任发送端指纹 → 双向钉扎
+    let config = ReceiveConfig {
+        dest_dir: dest.clone(),
+        device_name: "receiver".into(),
+        trusted_client_fingerprints: vec![sender_id.fingerprint().to_string()],
+        allow_overwrite: false,
+        confirm: Box::new(|o: &OfferInfo| {
+            // 回调拿到的必须是 TLS 层证明过的指纹
+            assert_eq!(o.peer_fingerprint.len(), 64);
+            Some(Decision::Accept { offset: 0 })
+        }),
+    };
+
+    let receiver_fp = receiver_id.fingerprint().to_string();
+    let recv = tokio::spawn(async move { accept_one(&listener, &receiver_id, &config).await });
+
+    let res = send_one(&addr.to_string(), &receiver_fp, &sender_id, "sender", &src).await;
+    assert!(res.is_ok(), "发送应成功：{res:?}");
+
+    let got = recv.await.unwrap().expect("接收应成功");
+    assert_eq!(got.size, data.len() as u64);
+    assert_eq!(got.sha256, sha);
+    assert_eq!(std::fs::read(&got.path).unwrap(), data);
+    assert!(
+        !omni_transfer::transfer::part_path(&got.path).exists(),
+        "不应残留 .part"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn server_rejects_untrusted_client_certificate() {
+    let dir = temp_dir("untrusted");
+    let src = dir.join("p.bin");
+    write_file(&src, 1024, 3);
+
+    let receiver_id = Identity::generate().unwrap();
+    let stranger = Identity::generate().unwrap();
+
+    let (listener, addr) = listen("127.0.0.1:0", &receiver_id).await.unwrap();
+    let config = ReceiveConfig {
+        dest_dir: dir.join("dest"),
+        device_name: "receiver".into(),
+        // 只信任一个**别的**指纹：陌生客户端必须被拒
+        trusted_client_fingerprints: vec!["b".repeat(64)],
+        allow_overwrite: false,
+        confirm: Box::new(|_: &OfferInfo| Some(Decision::Accept { offset: 0 })),
+    };
+
+    let receiver_fp = receiver_id.fingerprint().to_string();
+    let recv = tokio::spawn(async move { accept_one(&listener, &receiver_id, &config).await });
+    let res = send_one(&addr.to_string(), &receiver_fp, &stranger, "x", &src).await;
+    assert!(res.is_err(), "不受信任的客户端必须握手失败");
+
+    let got = recv.await.unwrap();
+    assert!(got.is_err(), "服务端不应完成会话");
+    assert!(!dir.join("dest").exists() || std::fs::read_dir(dir.join("dest")).unwrap().count() == 0);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn client_rejects_wrong_server_fingerprint() {
+    let dir = temp_dir("wrongfp");
+    let src = dir.join("p.bin");
+    write_file(&src, 512, 9);
+
+    let receiver_id = Identity::generate().unwrap();
+    let sender_id = Identity::generate().unwrap();
+    let (listener, addr) = listen("127.0.0.1:0", &receiver_id).await.unwrap();
+    let config = ReceiveConfig {
+        dest_dir: dir.join("dest"),
+        device_name: "receiver".into(),
+        trusted_client_fingerprints: vec![sender_id.fingerprint().to_string()],
+        allow_overwrite: false,
+        confirm: Box::new(|_: &OfferInfo| Some(Decision::Accept { offset: 0 })),
+    };
+    let receiver_fp = receiver_id.fingerprint().to_string();
+    let recv = tokio::spawn(async move { accept_one(&listener, &receiver_id, &config).await });
+
+    let wrong = "0".repeat(64);
+    let res = send_one(&addr.to_string(), &wrong, &sender_id, "x", &src).await;
+    assert!(res.is_err(), "服务端指纹不匹配时必须失败");
+    let _ = recv.await;
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn refuse_overwrite_by_default() {
+    let dir = temp_dir("overwrite");
+    let src = dir.join("dup.bin");
+    let data = write_file(&src, 4096, 5);
+    let dest = dir.join("dest");
+    std::fs::create_dir_all(&dest).unwrap();
+    // 目标已存在同名文件
+    std::fs::write(dest.join("dup.bin"), b"old").unwrap();
+
+    let receiver_id = Identity::generate().unwrap();
+    let sender_id = Identity::generate().unwrap();
+    let (listener, addr) = listen("127.0.0.1:0", &receiver_id).await.unwrap();
+    let config = ReceiveConfig {
+        dest_dir: dest.clone(),
+        device_name: "receiver".into(),
+        trusted_client_fingerprints: vec![sender_id.fingerprint().to_string()],
+        allow_overwrite: false,
+        confirm: Box::new(|_: &OfferInfo| Some(Decision::Accept { offset: 0 })),
+    };
+    let receiver_fp = receiver_id.fingerprint().to_string();
+    let recv = tokio::spawn(async move { accept_one(&listener, &receiver_id, &config).await });
+
+    let res = send_one(&addr.to_string(), &receiver_fp, &sender_id, "s", &src).await;
+    assert!(res.is_err(), "默认不覆盖：应被拒绝");
+    let _ = recv.await;
+
+    // 原文件必须原样保留
+    assert_eq!(std::fs::read(dest.join("dup.bin")).unwrap(), b"old");
+    let _ = data;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn pairing_payload_roundtrip() {
+    use omni_transfer::pairing::PairPayload;
+    let id = Identity::generate().unwrap();
+    let p = PairPayload::new("192.168.1.9", 47811, id.fingerprint(), "客厅电脑");
+    let text = p.encode();
+    let back = PairPayload::decode(&text).unwrap();
+    assert_eq!(back, p);
+    assert_eq!(back.fingerprint, id.fingerprint());
+}
+
+#[tokio::test]
+async fn hello_version_is_current() {
+    // 防止有人发版忘了升协议版本而两端静默不兼容
+    assert_eq!(PROTOCOL_VERSION, 1);
+    // 握手超时不应挂死：给测试一个上界（此处仅确认常量可访问）
+    let _ = Duration::from_secs(1);
+}

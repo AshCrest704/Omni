@@ -18,24 +18,44 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::{ClientConfig, DigitallySignedStruct, Error as RustlsError, ServerConfig, SignatureScheme};
+use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
+use rustls::DistinguishedName;
 
 use crate::{Result, TransferError};
 
 /// 服务端 TLS 配置：使用设备身份的自签证书与私钥。
 pub fn server_config(identity: &crate::identity::Identity) -> Result<Arc<ServerConfig>> {
+    server_config_with_client_auth(identity, &[])
+}
+
+/// 服务端 TLS 配置（**强制校验客户端证书**）。
+///
+/// `trusted_client_fingerprints` 为空数组时表示「配对模式」：仍然要求客户端出示证书，
+/// 但握手阶段不比较指纹 —— 由上层在 Hello 里拿到客户端指纹后，按用户的确认结果决定
+/// 继续还是断开。非空时表示「已配对模式」：只放行列表内的指纹，其余直接握手失败。
+///
+/// 这是文档 18.7「不允许在 TLS 身份未核验时发送文件」的落地方式：
+/// 双方都出示证书，且已配对设备之间双向钉扎。
+pub fn server_config_with_client_auth(
+    identity: &crate::identity::Identity,
+    trusted_client_fingerprints: &[String],
+) -> Result<Arc<ServerConfig>> {
     let cert = CertificateDer::from(identity.cert_der.clone());
-    let key = PrivateKeyDer::Pkcs8(
-        PrivatePkcs8KeyDer::from(identity.key_pem.as_bytes().to_vec()),
-    );
-    // 上面的 key_pem 是 PEM 文本，rustls 需要 DER；这里改用 PEM 解析器。
-    let _ = key;
     let key_der = pem_to_der(&identity.key_pem)?;
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der));
+
+    let verifier = Arc::new(PinnedClientVerifier {
+        expected: trusted_client_fingerprints
+            .iter()
+            .map(|f| f.to_ascii_lowercase())
+            .collect(),
+        provider: provider(),
+    });
 
     let config = ServerConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .map_err(|e| TransferError::Tls(format!("TLS 协议版本：{e}")))?
-        .with_no_client_auth()
+        .with_client_cert_verifier(verifier)
         .with_single_cert(vec![cert], key)
         .map_err(|e| TransferError::Tls(format!("TLS 服务端证书配置：{e}")))?;
     Ok(Arc::new(config))
@@ -43,17 +63,111 @@ pub fn server_config(identity: &crate::identity::Identity) -> Result<Arc<ServerC
 
 /// 客户端 TLS 配置：只信任**指纹等于 [expected_fingerprint]** 的服务端证书。
 pub fn client_config(expected_fingerprint: &str) -> Result<Arc<ClientConfig>> {
+    client_config_with_identity(expected_fingerprint, None)
+}
+
+/// 客户端 TLS 配置（可携带本机证书，用于服务端校验我们）。
+///
+/// `identity` 为 `Some` 时客户端会出示证书 —— 服务端（[`server_config_with_client_auth`]）
+/// 能拿到并校验它，实现双向身份核验。
+pub fn client_config_with_identity(
+    expected_fingerprint: &str,
+    identity: Option<&crate::identity::Identity>,
+) -> Result<Arc<ClientConfig>> {
     let verifier = Arc::new(PinnedFingerprintVerifier {
         expected: expected_fingerprint.to_ascii_lowercase(),
         provider: provider(),
     });
-    let config = ClientConfig::builder_with_provider(provider())
+    let wants_cert = ClientConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .map_err(|e| TransferError::Tls(format!("TLS 协议版本：{e}")))?
         .dangerous()
-        .with_custom_certificate_verifier(verifier)
-        .with_no_client_auth();
+        .with_custom_certificate_verifier(verifier);
+
+    let config = match identity {
+        Some(id) => {
+            let chain = vec![CertificateDer::from(id.cert_der.clone())];
+            let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(pem_to_der(&id.key_pem)?));
+            wants_cert
+                .with_client_auth_cert(chain, key)
+                .map_err(|e| TransferError::Tls(format!("客户端证书配置：{e}")))?
+        }
+        None => wants_cert.with_no_client_auth(),
+    };
     Ok(Arc::new(config))
+}
+
+/// 服务端对客户端证书的校验器。
+///
+/// - `expected` 为空：配对模式，接受任意自签证书（内容合法性仍由 rustls 的签名校验保证）。
+/// - `expected` 非空：只放行指纹在列表内的客户端。
+#[derive(Debug)]
+struct PinnedClientVerifier {
+    expected: Vec<String>,
+    provider: Arc<CryptoProvider>,
+}
+
+impl ClientCertVerifier for PinnedClientVerifier {
+    fn offer_client_auth(&self) -> bool {
+        true
+    }
+
+    fn client_auth_mandatory(&self) -> bool {
+        // 始终要求客户端证书：这是双向核验的前提
+        true
+    }
+
+    fn root_hint_subjects(&self) -> &[DistinguishedName] {
+        // 自签证书没有可提示的 CA：空列表让客户端自行决定出示哪张
+        &[]
+    }
+
+    fn verify_client_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _now: UnixTime,
+    ) -> std::result::Result<ClientCertVerified, RustlsError> {
+        if self.expected.is_empty() {
+            // 配对模式：接受，但由上层在 Hello 里核对指纹
+            return Ok(ClientCertVerified::assertion());
+        }
+        let actual = crate::identity::sha256_hex(end_entity.as_ref());
+        if self
+            .expected
+            .iter()
+            .any(|e| constant_time_eq(actual.as_bytes(), e.as_bytes()))
+        {
+            Ok(ClientCertVerified::assertion())
+        } else {
+            Err(RustlsError::General(format!(
+                "客户端证书指纹不在信任列表内（实际 {}…）",
+                &actual[..12]
+            )))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, RustlsError> {
+        verify_tls12_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, RustlsError> {
+        verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.provider.signature_verification_algorithms.supported_schemes()
+    }
 }
 
 /// 仅安装一次 ring CryptoProvider；已安装时忽略错误。

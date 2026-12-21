@@ -25,6 +25,9 @@ serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
 hex = "0.4"
+# 局域网发现（mDNS / DNS-SD）。Android 侧用系统 NsdManager，
+# 这里给 Windows 端与跨平台测试用同一套标准协议。
+mdns-sd = "0.23"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "macros", "time", "sync", "fs", "test-util"] }
