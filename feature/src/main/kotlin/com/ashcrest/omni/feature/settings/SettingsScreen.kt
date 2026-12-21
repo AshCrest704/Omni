@@ -178,6 +178,31 @@ fun SettingsScreen(
             }
         }
 
+        item(key = "transfer") {
+            SettingsGroup(title = "文件传输") {
+                SwitchPreference(
+                    title = "自动覆盖同名文件",
+                    summary = if (settings.transferAllowOverwrite) {
+                        "危险：接收时同名文件会被直接替换"
+                    } else {
+                        "默认关闭；关闭时同名文件会被拒绝"
+                    },
+                    checked = settings.transferAllowOverwrite,
+                    onCheckedChange = viewModel::setTransferAllowOverwrite,
+                )
+                SwitchPreference(
+                    title = "后台自动接收",
+                    summary = if (settings.transferAutoReceive) {
+                        "仅对已信任设备按规则自动接收"
+                    } else {
+                        "默认关闭；开启后陌生设备仍需确认"
+                    },
+                    checked = settings.transferAutoReceive,
+                    onCheckedChange = viewModel::setTransferAutoReceive,
+                )
+            }
+        }
+
         item(key = "notify") {
             SettingsGroup(title = "通知") {
                 SwitchPreference(

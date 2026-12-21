@@ -179,3 +179,31 @@ data class ConvertTaskEntity(
     val updatedAt: Long,
     val finishedAt: Long,
 )
+
+/**
+ * 文件传输历史（阶段 3）。
+ *
+ * 只记「已发生的事情」，不作为真实传输状态源 ——
+ * 真实状态在传输会话里，UI 不能用这张表冒充实时进度（文档 18.9）。
+ */
+@Entity(tableName = "transfer_history")
+data class TransferHistoryEntity(
+    @PrimaryKey
+    val taskKey: String,
+    /** `send` / `receive` */
+    val direction: String,
+    /** 对端证书指纹（密码学可信）。 */
+    val peerFingerprint: String,
+    /** 对端显示名（可空）。 */
+    val peerName: String,
+    val fileName: String,
+    val size: Long,
+    /** 校验通过的 SHA-256；失败时为空。 */
+    val sha256: String,
+    /** `done` / `failed` / `cancelled` */
+    val status: String,
+    /** 失败原因（可空）。 */
+    val errorMessage: String,
+    val createdAt: Long,
+    val finishedAt: Long,
+)

@@ -49,6 +49,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import com.ashcrest.omni.core.transfer.collectFolderFiles
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
@@ -86,6 +87,7 @@ fun TransferScreen(
     viewModel: TransferViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle(initialValue = emptyList())
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -138,7 +140,41 @@ fun TransferScreen(
             )
         },
     ) { innerPadding ->
-        LazyColumn(
+        // 文件夹选择器：递归收集目录内的普通文件（阶段 3）。
+    //
+    // 说明：暂不保留目录层级 —— 接收端只按文件名落盘。保留层级需要协议扩展
+    // （相对路径字段 + 路径校验），是阶段 4 的工作。
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { treeUri ->
+        if (treeUri != null) {
+            val taken = runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }.isSuccess
+            scope.launch {
+                val files = collectFolderFiles(context, treeUri)
+                if (files.isEmpty()) {
+                    Toast.makeText(context, "该目录下没有可发送的文件", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "已加入 ${files.size} 个文件", Toast.LENGTH_SHORT).show()
+                }
+                files.forEach { (name, uri) ->
+                    val copied = copyToCache(context, uri, name)
+                    if (copied != null) {
+                        viewModel.onFilePicked(copied.name, copied.absolutePath, copied.length())
+                    }
+                }
+                if (!taken) {
+                    // 授权未能持久化不阻塞本次发送：本次会话内仍可读
+                }
+            }
+        }
+    }
+
+    LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
@@ -290,6 +326,11 @@ fun TransferScreen(
                     onClick = { filePicker.launch(arrayOf("*/*")) },
                     onClear = viewModel::clearPickedFile,
                 )
+                BasicComponent(
+                    title = "添加文件夹",
+                    summary = "递归加入目录内的文件（不含空目录与层级）",
+                    onClick = { folderPicker.launch(null) },
+                )
                 state.pickedFiles.forEach { f ->
                     BasicComponent(
                         title = f.name,
@@ -345,6 +386,31 @@ fun TransferScreen(
                     text = if (state.sending) "发送中…" else "发送文件",
                     style = MiuixTheme.textStyles.button,
                 )
+            }
+        }
+
+        item(key = "history") {
+            SettingsGroup(title = "传输记录") {
+                BasicComponent(
+                    title = if (history.isEmpty()) "暂无记录" else "最近 ${history.size} 条",
+                    summary = "只记录已完成的传输；实时状态以当前会话为准",
+                    endActions = {
+                        if (history.isNotEmpty()) {
+                            TextButton(text = "清空", onClick = viewModel::clearHistory)
+                        }
+                    },
+                )
+                history.take(8).forEach { item ->
+                    BasicComponent(
+                        title = "${if (item.direction == "send") "发送" else "接收"} · ${item.fileName}",
+                        summary = buildString {
+                            append(Formats.bytes(item.size))
+                            append(" · ")
+                            append(if (item.status == "done") "校验通过" else item.status)
+                            if (item.peerName.isNotBlank()) append(" · ${item.peerName}")
+                        },
+                    )
+                }
             }
         }
 

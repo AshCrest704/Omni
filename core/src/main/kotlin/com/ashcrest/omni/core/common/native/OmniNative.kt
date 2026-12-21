@@ -194,6 +194,7 @@ object OmniNative {
         keyPem: String,
         deviceName: String,
         trustedFingerprints: String,
+        allowOverwrite: Boolean,
     ): String?
 
     /** 一次会话发送多个文件（换行分隔的路径列表）；返回 0 成功。 */
@@ -456,6 +457,7 @@ object OmniNative {
         keyPem: String,
         deviceName: String,
         trustedClientFingerprints: List<String> = emptyList(),
+        allowOverwrite: Boolean = false,
     ): String {
         check(ensureLoaded()) { unavailableReason ?: "native 不可用" }
         return nativeTransferServeMulti(
@@ -465,6 +467,7 @@ object OmniNative {
             keyPem,
             deviceName,
             trustedClientFingerprints.joinToString(","),
+            allowOverwrite,
         ) ?: throw IOException("接收失败：${nativeTransferLastError().ifBlank { "未知原因" }}")
     }
 

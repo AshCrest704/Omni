@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.ashcrest.omni.core.common.media.OmniPaths
 import com.ashcrest.omni.core.common.native.OmniNative
+import com.ashcrest.omni.core.database.TransferHistoryDao
+import com.ashcrest.omni.core.database.TransferHistoryEntity
 import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -42,6 +44,7 @@ data class ReceivedFile(
 class TransferRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val identityStore: TransferIdentityStore,
+    private val historyDao: TransferHistoryDao,
 ) {
     /** 本机指纹（没有身份时自动生成）。 */
     suspend fun ensureIdentity(): String = identityStore.ensureIdentity()
@@ -146,6 +149,7 @@ class TransferRepository @Inject constructor(
         port: Int,
         deviceName: String,
         trustedClientFingerprints: List<String> = emptyList(),
+        allowOverwrite: Boolean = false,
     ): List<ReceivedFile> = withContext(Dispatchers.IO) {
         val fp = identityStore.ensureIdentity()
         val cert = identityStore.certPem() ?: error("证书缺失（指纹 $fp）")
@@ -162,6 +166,7 @@ class TransferRepository @Inject constructor(
             keyPem = key,
             deviceName = deviceName,
             trustedClientFingerprints = trustedClientFingerprints,
+            allowOverwrite = allowOverwrite,
         )
         val rows = raw.lines().filter { it.isNotBlank() }
         val out = mutableListOf<ReceivedFile>()
@@ -210,6 +215,48 @@ class TransferRepository @Inject constructor(
     /** 请求取消当前传输。 */
     fun cancel() = OmniNative.transferCancel()
 
+    // ---------------------------------------------------------------- 历史（阶段 3）
+
+    /** 最近传输历史（按完成时间倒序）。 */
+    fun observeHistory(limit: Int = 50) = historyDao.observeRecent(limit)
+
+    /** 清空历史。 */
+    suspend fun clearHistory() = withContext(Dispatchers.IO) { historyDao.clearAll() }
+
+    /**
+     * 记录一次传输结果。
+     *
+     * 单独抽出来而不是在每个调用点写：字段较多且必须一致，
+     * 避免「发送成功但历史里方向写反」这种低级问题。
+     */
+    suspend fun recordHistory(
+        direction: String,
+        peerFingerprint: String,
+        peerName: String,
+        fileName: String,
+        size: Long,
+        sha256: String,
+        status: String,
+        errorMessage: String = "",
+    ) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        historyDao.upsert(
+            TransferHistoryEntity(
+                taskKey = "$direction-$now-${fileName.hashCode()}",
+                direction = direction,
+                peerFingerprint = peerFingerprint,
+                peerName = peerName,
+                fileName = fileName,
+                size = size,
+                sha256 = sha256,
+                status = status,
+                errorMessage = errorMessage,
+                createdAt = now,
+                finishedAt = now,
+            ),
+        )
+    }
+
     // ---------------------------------------------------------------- 配对（阶段 2）
 
     /** 生成配对码（二维码内容）。 */
@@ -249,3 +296,40 @@ data class PairingTarget(
     val fingerprint: String,
     val deviceName: String,
 )
+
+/**
+ * 递归收集 SAF 目录下的普通文件（阶段 3 文件夹传输）。
+ *
+ * ## 已知限制
+ *
+ * 只返回**文件名 + uri**，不保留目录层级 —— 接收端目前按文件名落盘，
+ * 保留层级需要协议增加「相对路径」字段并在接收端做路径校验（阶段 4）。
+ *
+ * 数量上限 500、递归深度上限 8，避免用户误选超大目录时把内存和任务队列撑爆。
+ */
+fun collectFolderFiles(
+    context: android.content.Context,
+    treeUri: android.net.Uri,
+): List<Pair<String, android.net.Uri>> {
+    val out = mutableListOf<Pair<String, android.net.Uri>>()
+    val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri) ?: return out
+
+    fun walk(dir: androidx.documentfile.provider.DocumentFile, depth: Int) {
+        if (depth > MAX_FOLDER_DEPTH || out.size >= MAX_FOLDER_FILES) return
+        val children = runCatching { dir.listFiles() }.getOrDefault(emptyArray())
+        for (child in children) {
+            if (out.size >= MAX_FOLDER_FILES) return
+            if (child.isDirectory) {
+                walk(child, depth + 1)
+            } else if (child.isFile) {
+                val name = child.name ?: child.uri.lastPathSegment ?: "file"
+                out += name to child.uri
+            }
+        }
+    }
+    walk(root, 0)
+    return out
+}
+
+private const val MAX_FOLDER_FILES = 500
+private const val MAX_FOLDER_DEPTH = 8

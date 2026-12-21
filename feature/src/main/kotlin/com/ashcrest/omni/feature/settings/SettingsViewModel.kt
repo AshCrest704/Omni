@@ -99,6 +99,14 @@ class SettingsViewModel @Inject constructor(
     fun setDefaultDownloadAudio(value: Boolean) =
         launch { settingsRepository.setDefaultDownloadAudio(value) }
 
+    // ---- 文件传输 ----
+
+    fun setTransferAllowOverwrite(value: Boolean) =
+        launch { settingsRepository.setTransferAllowOverwrite(value) }
+
+    fun setTransferAutoReceive(value: Boolean) =
+        launch { settingsRepository.setTransferAutoReceive(value) }
+
     fun setUseTitleAsFileName(value: Boolean) =
         launch { settingsRepository.setUseTitleAsFileName(value) }
 

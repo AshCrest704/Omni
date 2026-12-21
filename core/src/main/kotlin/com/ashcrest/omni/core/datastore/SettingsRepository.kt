@@ -151,6 +151,16 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setConvertOutputTreeUri(uri: String) = put(Keys.CONVERT_TREE, uri)
 
+    // ---- 文件传输 ----
+
+    /** 同名文件自动覆盖（默认关闭）。 */
+    suspend fun setTransferAllowOverwrite(value: Boolean) =
+        put(Keys.TRANSFER_OVERWRITE, value)
+
+    /** 后台自动接收（默认关闭）。 */
+    suspend fun setTransferAutoReceive(value: Boolean) =
+        put(Keys.TRANSFER_AUTO_RECEIVE, value)
+
 
     private suspend fun <T> put(key: Preferences.Key<T>, value: T) {
         store.edit { it[key] = value }
@@ -189,5 +199,7 @@ class SettingsRepository @Inject constructor(
         val BOTTOM_BAR = stringPreferencesKey("bottom_bar_style")
 
         val CONVERT_TREE = stringPreferencesKey("convert_tree_uri")
+        val TRANSFER_OVERWRITE = booleanPreferencesKey("transfer_allow_overwrite")
+        val TRANSFER_AUTO_RECEIVE = booleanPreferencesKey("transfer_auto_receive")
     }
 }

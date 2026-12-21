@@ -30,6 +30,7 @@ import javax.inject.Singleton
         DownloadTaskEntity::class,
         ParseCacheEntity::class,
         ConvertTaskEntity::class,
+        TransferHistoryEntity::class,
     ],
     version = OmniDatabase.DB_VERSION,
     exportSchema = false,
@@ -41,6 +42,8 @@ abstract class OmniDatabase : RoomDatabase() {
     abstract fun parseCacheDao(): ParseCacheDao
 
     abstract fun convertTaskDao(): ConvertTaskDao
+
+    abstract fun transferHistoryDao(): TransferHistoryDao
 
     companion object {
         /**
@@ -63,7 +66,7 @@ abstract class OmniDatabase : RoomDatabase() {
          * - **2**：`convert_tasks` 新增 `outputSize`（产物文件大小）
          * - **3**：`convert_tasks` 新增 `outputName`（产物文件名，支持重命名）
          */
-        const val DB_VERSION = 3
+        const val DB_VERSION = 4
         const val DB_NAME = "omni.db"
 
         /**
@@ -92,6 +95,34 @@ abstract class OmniDatabase : RoomDatabase() {
                 )
             }
         }
+
+        /**
+         * v3 → v4：新增 `transfer_history`（文件传输历史）。
+         *
+         * 纯新增表，不动既有数据；索引放在 `finishedAt` 上（列表按完成时间倒序）。
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `transfer_history` (" +
+                        "`taskKey` TEXT NOT NULL PRIMARY KEY, " +
+                        "`direction` TEXT NOT NULL, " +
+                        "`peerFingerprint` TEXT NOT NULL, " +
+                        "`peerName` TEXT NOT NULL, " +
+                        "`fileName` TEXT NOT NULL, " +
+                        "`size` INTEGER NOT NULL, " +
+                        "`sha256` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, " +
+                        "`errorMessage` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`finishedAt` INTEGER NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_transfer_history_finishedAt` " +
+                        "ON `transfer_history` (`finishedAt`)",
+                )
+            }
+        }
     }
 }
 
@@ -111,7 +142,11 @@ object DatabaseModule {
         Room.databaseBuilder(context, OmniDatabase::class.java, OmniDatabase.DB_NAME)
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             // 迁移必须逐个注册：Room 会自己串起 v1→v2→v3 的路径。
-            .addMigrations(OmniDatabase.MIGRATION_1_2, OmniDatabase.MIGRATION_2_3)
+            .addMigrations(
+            OmniDatabase.MIGRATION_1_2,
+            OmniDatabase.MIGRATION_2_3,
+            OmniDatabase.MIGRATION_3_4,
+        )
             .build()
 
     @Provides
@@ -122,4 +157,7 @@ object DatabaseModule {
 
     @Provides
     fun provideConvertTaskDao(db: OmniDatabase): ConvertTaskDao = db.convertTaskDao()
+
+    @Provides
+    fun provideTransferHistoryDao(db: OmniDatabase): TransferHistoryDao = db.transferHistoryDao()
 }

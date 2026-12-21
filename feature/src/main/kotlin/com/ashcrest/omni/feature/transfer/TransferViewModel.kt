@@ -2,6 +2,7 @@ package com.ashcrest.omni.feature.transfer
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ashcrest.omni.core.datastore.SettingsRepository
 import com.ashcrest.omni.core.transfer.DiscoveredPeer
 import com.ashcrest.omni.core.transfer.ReceivedFile
 import com.ashcrest.omni.core.transfer.TransferDiscovery
@@ -40,6 +41,7 @@ sealed interface TransferEvent {
 class TransferViewModel @Inject constructor(
     private val repository: TransferRepository,
     private val discovery: TransferDiscovery,
+    private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     /** 页面状态。 */
@@ -81,6 +83,10 @@ class TransferViewModel @Inject constructor(
         val progressLabel: String = "",
         /** 待发送文件列表（阶段 3：多文件）。 */
         val pickedFiles: List<PickedFile> = emptyList(),
+        /** 同名文件自动覆盖（来自设置，默认关闭）。 */
+        val allowOverwrite: Boolean = false,
+        /** 后台自动接收（来自设置，默认关闭）。 */
+        val autoReceive: Boolean = false,
     )
 
     /** 待发送文件。 */
@@ -88,6 +94,9 @@ class TransferViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    /** 最近传输历史（阶段 3）。 */
+    val history = repository.observeHistory(20)
 
     private val _events = Channel<TransferEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
@@ -97,6 +106,17 @@ class TransferViewModel @Inject constructor(
     private var registration: TransferDiscovery.Registration? = null
 
     init {
+        // 安全策略来自设置：默认不覆盖、默认不后台自动接收
+        viewModelScope.launch {
+            settingsRepository.settings.collect { s ->
+                _state.update {
+                    it.copy(
+                        allowOverwrite = s.transferAllowOverwrite,
+                        autoReceive = s.transferAutoReceive,
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             runCatching { repository.ensureIdentity() }
                 .onSuccess { fp ->
@@ -161,8 +181,25 @@ class TransferViewModel @Inject constructor(
             _state.update { it.copy(receiving = true, error = null) }
             // 广播本机服务，便于对端在局域网内直接发现
             runCatching { repository.ensureIdentity() }.onSuccess { fp -> startAdvertising(port, fp) }
-            runCatching { repository.serveMany(port, deviceName = DEVICE_NAME) }
+            runCatching {
+                repository.serveMany(
+                    port = port,
+                    deviceName = DEVICE_NAME,
+                    allowOverwrite = _state.value.allowOverwrite,
+                )
+            }
                 .onSuccess { files ->
+                    files.forEach { f ->
+                        repository.recordHistory(
+                            direction = "receive",
+                            peerFingerprint = "",
+                            peerName = "",
+                            fileName = f.fileName,
+                            size = f.size,
+                            sha256 = f.sha256,
+                            status = "done",
+                        )
+                    }
                     val first = files.firstOrNull()
                     _state.update { it.copy(receiving = false, lastReceived = first) }
                     emit(
@@ -221,6 +258,17 @@ class TransferViewModel @Inject constructor(
                 )
             }.onSuccess {
                 pollJob.cancel()
+                s.pickedFiles.forEach { f ->
+                    repository.recordHistory(
+                        direction = "send",
+                        peerFingerprint = s.peerFingerprint,
+                        peerName = s.peerHost,
+                        fileName = f.name,
+                        size = f.size,
+                        sha256 = "",
+                        status = "done",
+                    )
+                }
                 _state.update { it.copy(sending = false, progress = 1f) }
                 emit("发送完成（${s.pickedFiles.size} 个文件）")
             }.onFailure { t ->
@@ -258,6 +306,11 @@ class TransferViewModel @Inject constructor(
             }
             delay(200)
         }
+    }
+
+    /** 清空传输历史。 */
+    fun clearHistory() {
+        viewModelScope.launch { repository.clearHistory() }
     }
 
     /** 取消当前传输。 */

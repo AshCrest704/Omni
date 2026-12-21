@@ -21,7 +21,7 @@
 use std::cell::RefCell;
 
 use jni::objects::{JObject, JString};
-use jni::sys::{jint, jstring};
+use jni::sys::{jboolean, jint, jstring};
 use jni::JNIEnv;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -329,8 +329,10 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
     key_pem: JString,
     device_name: JString,
     trusted_fingerprints: JString,
+    allow_overwrite: jboolean,
 ) -> jstring {
     let result = catch_unwind(AssertUnwindSafe(|| {
+        let allow_overwrite = allow_overwrite != 0;
         let (Some(bind), Some(dest), Some(cert), Some(key), Some(name), Some(trusted)) = (
             jstring_to_string(&mut env, &bind_addr),
             jstring_to_string(&mut env, &dest_dir),
@@ -358,7 +360,7 @@ pub extern "system" fn Java_com_ashcrest_omni_core_common_native_OmniNative_nati
                 dest_dir: std::path::PathBuf::from(dest),
                 device_name: name,
                 trusted_client_fingerprints: trusted_list,
-                allow_overwrite: false,
+                allow_overwrite,
                 confirm: Box::new(|_o| {
                     Some(omni_transfer::server::Decision::Accept { offset: 0 })
                 }),
