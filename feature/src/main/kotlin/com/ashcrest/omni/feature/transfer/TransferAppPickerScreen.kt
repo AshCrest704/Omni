@@ -67,7 +67,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import androidx.compose.runtime.withFrameNanos
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.DropdownEntry
@@ -212,7 +211,6 @@ fun TransferAppPickerScreen(
         // 覆盖在内容上且没有渐进式模糊（之前截图里的现象）。
         // scrollToItem(0) 会把「旧锚点」清掉并把列表钉回第 0 项，
         // 保证排序与过滤切换后都回到顶部。
-        withFrameNanos { }
         listState.scrollToItem(0)
 
         // ## 程序化滚动不过 nestedScroll → Miuix 顶栏状态要手动归零

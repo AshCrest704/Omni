@@ -92,6 +92,9 @@ class ConvertManager @Inject constructor(
         }
 
     /** 列出某源类型的全部可用目标 */
+    /** 该目标格式是否支持把多个源文件合并成一个输出（目前：图片 → PDF）。 */
+    fun canMerge(target: TargetFormat): Boolean = docConverter.supportsMerge(target)
+
     fun availableTargets(sourceKind: FormatKind): List<TargetFormat> =
         TargetFormat.entries.filter { canConvert(sourceKind, it) }
 

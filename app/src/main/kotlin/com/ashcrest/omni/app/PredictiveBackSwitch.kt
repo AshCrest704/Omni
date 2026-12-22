@@ -1,5 +1,6 @@
 package com.ashcrest.omni.app
 
+import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import java.lang.reflect.InvocationTargetException
@@ -177,7 +178,32 @@ object PredictiveBackSwitch {
         }
     }
 
-    /** 记录启动阶段的写入结果，等 `MainActivity` 首帧消费 */
+    // ------------------------------------------------------------------
+    // 同步持久化镜像（SharedPreferences）
+    //
+    // DataStore 首读是异步的：如果等它读完再写 ApplicationInfo 标志位，
+    // 就可能发生在窗口创建之后 → 窗口按旧值派发，而 App 以为是新值 → 冷启动偶发返回失效。
+    // 这里用 SharedPreferences 做一份**可同步读取**的镜像：
+    // - OmniApp.onCreate（任何 Activity/窗口创建之前）同步读出并写入标志位；
+    // - 用户切换设置时（MainActivity）写回。
+    // 这样整个进程生命周期内标志位只在启动时写一次，没有异步回写造成的竞态。
+    // ------------------------------------------------------------------
+
+    private const val PREFS_NAME = "omni_predictive_back"
+    private const val KEY_ENABLED = "enabled"
+
+    /** 同步读取上次持久化的值（没写过返回 [DEFAULT_VALUE]）。 */
+    fun readPersisted(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_ENABLED, DEFAULT_VALUE)
+
+    /** 写入同步镜像（用户切换设置时调用）。 */
+    fun persist(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+
     fun recordStartupOutcome(outcome: Outcome) {
         startupOutcome = outcome
     }

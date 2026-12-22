@@ -56,6 +56,9 @@ class DocConverter @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : IConverter {
 
+    /** 该目标格式是否支持「多个源文件合并成一个输出」（目前：图片 → PDF 多页合并）。 */
+    fun supportsMerge(target: TargetFormat): Boolean = target == TargetFormat.IMAGE_TO_PDF
+
     override fun supports(source: FormatKind, target: TargetFormat): Boolean {
         if (target.engine != com.ashcrest.omni.core.converter.Engine.DOC) return false
         return when (target) {
@@ -339,31 +342,50 @@ class DocConverter @Inject constructor(
     // ------------------------------------------------------------------ 图片 → PDF
 
     private fun imageToPdf(request: ConvertRequest, onProgress: (ConvertProgress) -> Unit): android.net.Uri {
-        onProgress(ConvertProgress.Running(0.3f, "读取图片"))
-        val bitmap = decodeBitmap(request.sourceUri)
-            ?: throw IOException("无法解码该图片，可能文件已损坏")
-
-        return try {
-            val doc = PdfDocument()
-            // 144dpi 下保证清晰度，同时把页面限制在 PDF 允许的尺寸内
-            val w = (bitmap.width / 2).coerceIn(1, 14400)
-            val h = (bitmap.height / 2).coerceIn(1, 14400)
-            val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, 1).create())
-            page.canvas.drawBitmap(
-                bitmap,
-                null,
-                android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()),
-                android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
-            )
-            doc.finishPage(page)
+        // 合并模式：把 sourceUri + extraSourceUris 的多张图片写进同一个多页 PDF；
+        // 未传 extraSourceUris（数量 1）时保持原有单页行为。
+        val uris = listOf(request.sourceUri) + request.extraSourceUris
+        val doc = PdfDocument()
+        var pageNumber = 0
+        try {
+            uris.forEachIndexed { index, uri ->
+                onProgress(
+                    ConvertProgress.Running(
+                        fraction = if (uris.size > 1) 0.1f + 0.6f * index / uris.size else 0.3f,
+                        stage = if (uris.size > 1) "读取第 ${index + 1}/${uris.size} 张图片" else "读取图片",
+                    ),
+                )
+                val bitmap = decodeBitmap(uri)
+                    ?: throw IOException("无法解码图片（第 ${index + 1} 张，文件可能已损坏）")
+                try {
+                    // 144dpi 下保证清晰度，同时按页面大小写入 PDF 的物理尺寸。
+                    val w = (bitmap.width / 2).coerceIn(1, 14400)
+                    val h = (bitmap.height / 2).coerceIn(1, 14400)
+                    val page = doc.startPage(PdfDocument.PageInfo.Builder(w, h, ++pageNumber).create())
+                    page.canvas.drawBitmap(
+                        bitmap,
+                        null,
+                        android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat()),
+                        android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG),
+                    )
+                    doc.finishPage(page)
+                } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                }
+            }
 
             onProgress(ConvertProgress.Running(0.85f, "写入 PDF"))
-            StorageWriter.writePdf(context, request.outputTreeUri, buildOutputName(request, "pdf")) { out ->
+            return StorageWriter.writePdf(
+                context,
+                request.outputTreeUri,
+                buildOutputName(request, "pdf"),
+            ) { out ->
                 doc.writeTo(out)
                 doc.close()
             }
-        } finally {
-            if (!bitmap.isRecycled) bitmap.recycle()
+        } catch (t: Throwable) {
+            runCatching { doc.close() }
+            throw t
         }
     }
 

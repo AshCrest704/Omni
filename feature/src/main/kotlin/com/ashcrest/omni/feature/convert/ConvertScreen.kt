@@ -3,6 +3,12 @@ package com.ashcrest.omni.feature.convert
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -351,6 +357,31 @@ fun ConvertScreen(
                             summary = "共 ${state.availableTargets.size} 种可选",
                             state = targetDropdown,
                         )
+                    }
+                }
+
+                // 可合并的目标（如多张图片 → 同一个 PDF）：目标格式下面多一张勾选卡片，
+                // 展开/收起带动画（AnimatedVisibility 的竖向 expand/shrink + 淡入淡出）。
+                item(key = "merge") {
+                    AnimatedVisibility(
+                        visible = state.supportsMerge,
+                        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                    ) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = GroupGutter)
+                                .padding(bottom = GroupGutter),
+                            cornerRadius = CardDefaults.CornerRadius,
+                        ) {
+                            CheckboxPreference(
+                                title = "合并为一个文件",
+                                summary = "将 ${state.sources.size} 张图片合并成一个 PDF 文档",
+                                checked = state.mergeEnabled,
+                                onCheckedChange = { viewModel.setMergeEnabled(it) },
+                            )
+                        }
                     }
                 }
 

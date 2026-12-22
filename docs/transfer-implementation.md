@@ -573,3 +573,62 @@ overscrollOffset` 显式归零（完全展开、无过滚），后续拖动由 n
 修法：按窗口创建时实际读到的派发模式（`windowPredictiveBack`）二选一 ——
 预测性返回开启时**不注册** BackHandler，交给 NavDisplay 的 handler 独占；
 只有旧式派发（用户关闭预测性返回）时才注册 BackHandler。
+
+
+## 18. 转换格式：可合并的目标多出「合并为一个文件」卡片（204）
+
+- 可合并判定：`ConvertManager.canMerge(target)` ← `DocConverter.supportsMerge(target)`
+  （目前仅 `TargetFormat.IMAGE_TO_PDF`）。
+- `ConvertRequest` 新增 `extraSourceUris: List<String> = emptyList()`（排在 sourceUri 之后的其余源）。
+- `DocConverter.imageToPdf`：`uris = [sourceUri] + extraSourceUris` 逐张解码、各写一页进同一个
+  `PdfDocument`（多页 PDF）；进度按页汇报；失败时关闭文档并回收位图。
+- `ConvertViewModel`：
+  - `UiState.supportsMerge`（多张同类型图片 + 当前目标可合并）与 `mergeEnabled`；
+  - `selectTarget` 重新计算 `supportsMerge`，目标不再支持合并时清掉勾选；
+  - `setMergeEnabled(enabled)`；
+  - `startConvert`：合并时只入队 1 个任务（`sourceUri` = 第一张，`extraSourceUris` = 其余），
+    否则按原逻辑每张各一个任务。
+- `ConvertScreen`：目标格式卡片下面新增 `item(key = "merge")`，
+  `AnimatedVisibility(expandVertically + fadeIn / shrinkVertically + fadeOut)` 包裹一张 Card，
+  内含 `CheckboxPreference("合并为一个文件", summary = "将 N 张图片合并成一个 PDF 文档")`。
+  始终放在 LazyList 里（不可见时高度 0），这样展开/收起才有过渡动画。
+
+
+## 19. 排序切换恢复 item 位移动画（204 内修）
+
+203 为了修「排序回顶后顶栏不响应」在应用选择页的排序 effect 里加了 `withFrameNanos { }`，
+把 `scrollToItem(0)` 推迟到新顺序完成布局之后：此时 `Modifier.animateItem()` 的位移
+动画已经开始，紧接着的 `scrollToItem(0)` 又把滚动位置一次性钉死，动画被吞掉 ——
+表现就是「切换排序没有动画」。
+
+修法：去掉那次 `withFrameNanos`，恢复 202 的时序
+（应用排序 → `scrollToItem(0)` 清 key 锚点 → 顶栏 scrollBehavior 状态归零），
+位移动画与「回顶部 + 顶栏状态正确」三者可以共存。
+
+
+## 20. 返回手势：删掉全部旧补丁，修真正的根因（204）
+
+### 删除了什么
+
+- 删除 `MainActivity` 里无条件/条件注册的 `BackHandler` 以及 200ms 去重窗口
+  （`lastBackAt`）——这些都是在和 NavDisplay 自己的返回处理器抢事件。
+- 删除 203 的 `predictiveBackDispatch = windowPredictiveBack ?: true` 条件注册逻辑。
+- 删除「启动读到的 `lastAppliedValue` vs DataStore 真值」的窗口重建对账分支
+  （它本身也是异步竞态的一部分）。
+- 只保留 `onBack = { if (!backInterceptor.consume() && backStack.size > 1) backStack.removeLastOrNull() }`，
+  返回完全交给 NavDisplay 内部的 `PredictiveBackHandlerWithSessions`
+  （activity 1.13 的 OnBackPressedDispatcher 已经建在同一个 NavigationEventDispatcher 上，
+  旧式/预测式两条派发都汇入它，不需要我们另注册 handler）。
+
+### 真正的根因：启动期 ApplicationInfo 标志位的写入竞态
+
+- `OmniApp.onCreate` 原来先写默认值 true，再在**后台协程**里按 DataStore 真值回写
+  （若用户把预测性返回关了，就会回写成 false）。
+- 而 `MainActivity` 在 `onCreate` 里读 `PredictiveBackSwitch.lastAppliedValue` 记为
+  `windowPredictiveBack`，窗口创建（onResume 之后）时才真正读 ApplicationInfo 的标志位。
+  回写时机可能落在两者之间 → 窗口按一个值派发，App 以为的是另一个值 →
+  偶尔冷启动后返回手势失效。且 `OmniApp` 的异步回写也可能晚于窗口创建。
+- 修法：增加**同步可读的 SharedPreferences 镜像**（`omni_predictive_back`）。
+  `OmniApp.onCreate` 同步读出并写入 ApplicationInfo（在 Activity/窗口创建之前，值确定）；
+  用户切换设置时（`LaunchedEffect(predictiveBack)`）才 apply + 写镜像 + recreate。
+  `launchedEffect` 用 `rememberSaveable` 的 `appliedPredictiveBack` 防止重建后重复触发/失败死循环。

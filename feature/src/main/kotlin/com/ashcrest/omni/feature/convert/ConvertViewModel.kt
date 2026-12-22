@@ -80,6 +80,10 @@ class ConvertViewModel @Inject constructor(
         val availableTargets: List<TargetFormat> = emptyList(),
         val selectedTarget: TargetFormat? = null,
         val tasks: List<ConvertTaskEntity> = emptyList(),
+        /** 当前目标格式是否支持「多个文件合并成一个输出」（目前：图片 → PDF）。 */
+        val supportsMerge: Boolean = false,
+        /** 用户是否勾选了合并（仅在 [supportsMerge] 为 true 时有意义）。 */
+        val mergeEnabled: Boolean = false,
         /** 一次性提示（例如「已忽略不同类型文件」），由 UI 用 Toast 展示后调 [clearNotice]。 */
         val notice: String? = null,
         /** 提示的版本号：变化时 UI 重新弹出一次（notice 为同一句话也能再提示）。 */
@@ -153,10 +157,15 @@ class ConvertViewModel @Inject constructor(
             val targets = commonTargets(sameKind)
 
             val prev = _local.value
+            val firstTarget = targets.firstOrNull()
             _local.value = prev.copy(
                 sources = sameKind,
                 availableTargets = targets,
-                selectedTarget = targets.firstOrNull(),
+                selectedTarget = firstTarget,
+                // 多张同类型图片 → PDF 才允许合并
+                supportsMerge = sameKind.size > 1 &&
+                    firstTarget != null && convertManager.canMerge(firstTarget),
+                mergeEnabled = false,
                 notice = if (dropped > 0) {
                     "已忽略 $dropped 个不同类型的文件，仅保留同类型的 ${sameKind.size} 个"
                 } else {
@@ -292,30 +301,64 @@ class ConvertViewModel @Inject constructor(
     }
 
     fun selectTarget(target: TargetFormat) {
-        _local.value = _local.value.copy(selectedTarget = target)
+        val prev = _local.value
+        val canMerge = prev.sources.size > 1 && convertManager.canMerge(target)
+        _local.value = prev.copy(
+            selectedTarget = target,
+            supportsMerge = canMerge,
+            // 换成不支持合并的目标后，之前的勾选失效
+            mergeEnabled = prev.mergeEnabled && canMerge,
+        )
     }
 
-    /** 提交转换：每个已选源文件各入队一个任务，共用同一个目标格式。 */
+    /** 勾选 / 取消「合并为一个文件」。 */
+    fun setMergeEnabled(enabled: Boolean) {
+        _local.value = _local.value.copy(mergeEnabled = enabled && _local.value.supportsMerge)
+    }
+
+    /**
+     * 提交转换。
+     *
+     * - 普通：每个已选源文件各入队一个任务，共用同一个目标格式；
+     * - 勾选了「合并」（且目标支持，比如图片 → PDF）：只入队**一个**任务，
+     *   第一个文件作为主源、其余放进 [ConvertRequest.extraSourceUris]，引擎写成一个多页 PDF。
+     */
     fun startConvert() {
         val current = _local.value
         val sources = current.sources
         val target = current.selectedTarget ?: return
         if (sources.isEmpty()) return
+        val merge = current.mergeEnabled && current.supportsMerge && sources.size > 1
 
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
             val baseKey = System.currentTimeMillis()
-            sources.forEachIndexed { index, source ->
+            if (merge) {
+                val first = sources.first()
                 val request = ConvertRequest(
-                    taskKey = "convert:$baseKey:$index:${source.name}",
-                    sourceUri = source.uri,
-                    sourceName = source.name,
-                    sourceMime = source.mime,
-                    sourceSize = source.size,
+                    taskKey = "convert:$baseKey:merge:${first.name}",
+                    sourceUri = first.uri,
+                    sourceName = first.name,
+                    sourceMime = first.mime,
+                    sourceSize = first.size,
                     target = target,
+                    extraSourceUris = sources.drop(1).map { it.uri },
                     outputTreeUri = settings.convertOutputTreeUri,
                 )
                 convertManager.enqueue(request)
+            } else {
+                sources.forEachIndexed { index, source ->
+                    val request = ConvertRequest(
+                        taskKey = "convert:$baseKey:$index:${source.name}",
+                        sourceUri = source.uri,
+                        sourceName = source.name,
+                        sourceMime = source.mime,
+                        sourceSize = source.size,
+                        target = target,
+                        outputTreeUri = settings.convertOutputTreeUri,
+                    )
+                    convertManager.enqueue(request)
+                }
             }
         }
     }

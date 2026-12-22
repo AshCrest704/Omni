@@ -331,6 +331,11 @@ data class ConvertRequest(
     val sourceMime: String,
     val sourceSize: Long,
     val target: TargetFormat,
+    /**
+     * 需要合并的其余源文件 URI（按顺序排在 [sourceUri] 之后）。
+     * 仅支持合并的目标格式（目前：图片 → PDF）读取：多张图片写进同一个多页 PDF。
+     */
+    val extraSourceUris: List<String> = emptyList(),
     /** 目标目录 URI（SAF tree）；空串 = 用系统下载目录 */
     val outputTreeUri: String = "",
     /** 视频/音频转码时的目标码率（bps）；0 = 沿用源 */

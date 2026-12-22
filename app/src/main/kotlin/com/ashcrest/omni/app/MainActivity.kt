@@ -4,7 +4,6 @@ import android.Manifest
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -160,10 +159,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // 本 Activity 的窗口创建前，系统所见的预测性返回标志位快照。
-        // 必须在 setContent 之前读取：DataStore 的校准协程可能随后改写
-        // ApplicationInfo，届时再读到的只是「最新写入值」，无法反映窗口创建时的真实状态。
-        val windowPredictiveBack = PredictiveBackSwitch.lastAppliedValue
 
         setContent {
             val shell: ShellViewModel = hiltViewModel()
@@ -215,7 +210,6 @@ class MainActivity : ComponentActivity() {
             //
             // 记录「上次实际应用的值」，只有用户真的改动时才触发重建，
             // 否则每次进入页面都会因为初始值回流而误重建。
-            var appliedPredictiveBack by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
             // 启动阶段（Application.onCreate）的写入结果：失败必须明确告知用户。
             // consume 语义保证只提示一次 —— recreate() 会重跑 onCreate，
@@ -227,29 +221,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // 进程启动时 OmniApp 已按本地镜像同步写入过标志位（lastAppliedValue = 启动时的值）。
+            // 只有「设置值 != 启动时写入的值」（用户在设置里切换、或升级后镜像缺失）时才需要
+            // 重写标志位并重建 Activity，让系统重新读取派发方式。
+            // appliedPredictiveBack 用 rememberSaveable 记住「已经处理过的设置值」，
+            // 重建后不会重复触发（写入失败也不会死循环）。
+            var appliedPredictiveBack by rememberSaveable { mutableStateOf<Boolean?>(null) }
+
             LaunchedEffect(predictiveBack) {
-                // null = DataStore 还没读到真值，此时任何比较都没有意义
                 val current = predictiveBack ?: return@LaunchedEffect
+                if (appliedPredictiveBack == current) return@LaunchedEffect
+                appliedPredictiveBack = current
+                if (PredictiveBackSwitch.lastAppliedValue == current) return@LaunchedEffect
 
-                val previous = appliedPredictiveBack
-                if (previous == null) {
-                    appliedPredictiveBack = current
-                    // 对账：本窗口创建时的标志位若与持久化真值不一致，
-                    // 补写一次并重建，避免「设置显示关闭、系统仍在按开启派发」。
-                    if (windowPredictiveBack != null && windowPredictiveBack != current) {
-                        reportOutcome(PredictiveBackSwitch.apply(applicationInfo, current))
-                        recreateWithoutTransition()
-                    }
-                    return@LaunchedEffect
-                }
-
-                if (previous != current) {
-                    appliedPredictiveBack = current
-                    reportOutcome(PredictiveBackSwitch.apply(applicationInfo, current))
-                    // 即使写入失败也重建：让 UI 回到干净状态，避免半应用状态。
-                    // 失败原因已通过 Toast 明确告知，不是静默失败。
-                    recreateWithoutTransition()
-                }
+                val outcome = PredictiveBackSwitch.apply(applicationInfo, current)
+                reportOutcome(outcome)
+                PredictiveBackSwitch.persist(this@MainActivity, current)
+                recreateWithoutTransition()
             }
 
             OmniTheme(
@@ -272,8 +260,6 @@ class MainActivity : ComponentActivity() {
                     OmniRoot(
                         blurEnabled = blurEnabled,
                         edgeBackGesture = edgeBack,
-                        // 窗口创建时系统实际看到的派发模式（null=未知，按 targetSdk 默认=预测性返回）
-                        predictiveBackDispatch = windowPredictiveBack ?: true,
                     )
                 }
             }
@@ -351,7 +337,6 @@ class MainActivity : ComponentActivity() {
 private fun OmniRoot(
     blurEnabled: Boolean,
     edgeBackGesture: Boolean,
-    predictiveBackDispatch: Boolean,
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
 
@@ -379,93 +364,9 @@ private fun OmniRoot(
     // 后者让「多选态横滑取消选择」无法在页面内实现 —— 所以这里提供一份
     // 登记处，页面上报「我想拦截」，外壳的 onBack 先问一句再决定是否出栈。
     val backInterceptor = rememberBackInterceptorState()
-    // ## 去重守卫：两条返回路径可能在同一帧都调到这里
-    //
-    // 预测性返回**开启**时走 `OnBackInvokedCallback`（`NavDisplay` 内部处理器），
-    // **关闭**时走 `OnBackPressedDispatcher`（下面的 `BackHandler`）。
-    // 正常情况下二者互斥，但系统在开关切换的瞬间、或 ROM 同时派发时，
-    // 可能出现「同一帧内两条路径都触发」—— 那会连退两级页面。
-    //
-    // 用一个很短的时间窗去重：200ms 内的重复返回只认第一次。
-    // 人手不可能在 200ms 内连按两次返回，所以不会误吞真实操作。
-    val lastBackAt = remember { java.util.concurrent.atomic.AtomicLong(0L) }
     val onBack: () -> Unit = {
-        val now = android.os.SystemClock.elapsedRealtime()
-        val previous = lastBackAt.get()
-        if (now - previous > 200L) {
-            lastBackAt.set(now)
-            if (!backInterceptor.consume() && backStack.size > 1) backStack.removeLastOrNull()
-        }
+        if (!backInterceptor.consume() && backStack.size > 1) backStack.removeLastOrNull()
     }
-
-    // ---- 旧式返回路径兜底 ----
-    //
-    // 系统有两条派发路径，取决于 `ApplicationInfo.isOnBackInvokedCallbackEnabled`：
-    //
-    // | 开关 | 派发机制 | 谁来处理 |
-    // |---|---|---|
-    // | 开 | `OnBackInvokedCallback` | `NavDisplay` 内部的 `PredictiveBackHandlerWithSessions` |
-    // | 关 | `OnBackPressedDispatcher` | **本 `BackHandler`** |
-    //
-    // ## 为什么不再按 `predictiveBackEnabled` 条件注册
-    //
-    // 该值来自 DataStore 的**异步**首读，且 `MainActivity` 首帧还会因
-    // 对账触发 `recreate()`。条件注册意味着「读到的值」与「系统实际
-    // 派发方式」之间存在一段窗口：只要两者不一致，就没有任何 handler
-    // 接得住返回事件 —— 这正是「偶尔完全失灵」的来源。
-    //
-    // ## 2023 修正：按「窗口实际派发模式」二选一，不再两个 handler 并存
-    //
-    // activity-compose 1.13 起 `BackHandler`（OnBackPressedDispatcher）与
-    // miuix-nav 的 `PredictiveBackHandlerWithSessions`（NavigationEventDispatcher）
-    // 都会挂到同一套系统返回事件上：**最后注册的那个生效**。
-    // 之前「预测性返回开着也保留旧版 BackHandler」的做法（注释里说它不会抢事件）
-    // 在新版本里不再成立 —— 两者争抢的结果随重组顺序变化，表现就是
-    // 「偶尔系统返回手势完全没反应」。这也是「重新冷启动就好」的根因：
-    // 每次冷启动的注册顺序/时机不同，有时就落到空的那条链上。
-    //
-    // 现在只保留一条：
-    // - 窗口按预测性返回创建（默认，targetSdk 36）→ 交给 NavDisplay 自己的
-    //   `PredictiveBackHandlerWithSessions`，这里**不注册** BackHandler；
-    // - 窗口是旧式派发（用户关掉了预测性返回：ApplicationInfo 的标志位为 false）
-    //   → NavDisplay 的 predictive handler 收不到事件，此时才注册旧版 BackHandler。
-    // 两者互斥，没有竞争。`predictiveBackDispatch` 是窗口创建时读到的实际值。
-    if (!predictiveBackDispatch) {
-        BackHandler(enabled = backStack.size > 1) {
-            onBack()
-        }
-    }
-    // ---- 返回事件处理 ----
-    //
-    // ## **不在外层注册** `NavigationBackHandler`
-    //
-    // `NavDisplay` **内部已经注册了** `PredictiveBackHandlerWithSessions`
-    // （`miuix-nav/.../NavDisplay.kt`，`enabled = backStack.size > 1`），
-    // 它在手势过程中驱动 `animatedTop`、完成时调 `onBack`。
-    //
-    // 早期本文件在外面又注册了一个 `NavigationBackHandler`，于是
-    // **两个 handler 争抢同一个 `OnBackInvokedCallback`** ——
-    // 谁最后注册谁生效，而 Compose 的重组顺序不保证稳定，
-    // 表现就是「系统返回手势偶尔完全没反应」。
-    //
-    // 写法只有：
-    // ```kotlin
-    // NavDisplay(backStack = backStack, onBack = { navigator.pop() })
-    // ```
-    // 返回完全交给 `NavDisplay`，外层不再插手。这里对齐同一种结构。
-    //
-    // ## 预测性返回被关闭时的兜底
-    //
-    // 用户关掉「预测性返回手势」后，framework 不再派发 `OnBackInvokedCallback`，
-    // `NavDisplay` 内部的 handler 收不到事件 —— 这时才需要一个走
-    // `OnBackPressedDispatcher` 的旧式 `BackHandler`。两者互斥，不会竞争。
-
-    // 模态浮层标志：页面内部打开 More 菜单 / 删除确认弹窗时，横滑返回应当禁用。
-    //
-    // `NavDisplay` 的 `swipeDismiss` 在 `entry<>()` 注册时一次性给定，
-    // 页面内部拿不到也改不了 —— 所以用 `ModalOverlayState` 把状态**上报**到这里，
-    // 由外壳决定这一帧的值。`modalOpen` 是 Compose 状态，
-    // 变化会驱动 NavDisplay 重组、重算 `swipeDismiss`。
     val modalOverlay = remember { ModalOverlayState() }
     val modalOpen = modalOverlay.count
 

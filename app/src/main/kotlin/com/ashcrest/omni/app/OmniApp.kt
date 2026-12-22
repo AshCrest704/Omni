@@ -87,23 +87,14 @@ class OmniApp : Application() {
     private fun applyPredictiveBackSetting() {
         if (!PredictiveBackSwitch.isSupported) return
 
-        // 1. 先按默认值写入，保证本次启动的手势行为立即可用
-        val outcome = PredictiveBackSwitch.apply(
-            applicationInfo,
-            PredictiveBackSwitch.DEFAULT_VALUE,
-        )
+        // 同步读本地 SharedPreferences 镜像（极快，不需要 DataStore 首读），
+        // 在**任何 Activity/窗口创建之前**把 ApplicationInfo 标志位写成确定值。
+        // 之前这里先写默认值 true、再在后台协程按 DataStore 真值回写 —— 回写时机与
+        // 窗口创建存在竞态：窗口可能读到回写后的值，而 MainActivity 记录的是回写前的值
+        // （或反之），系统派发方式与 App 的假设不一致 → 冷启动偶发返回手势失效。
+        val value = PredictiveBackSwitch.readPersisted(this)
+        val outcome = PredictiveBackSwitch.apply(applicationInfo, value)
         PredictiveBackSwitch.recordStartupOutcome(outcome)
-
-        // 2. 后台校准：读到真实设置后按需补写
-        appScope.launch {
-            val real = runCatching {
-                settingsRepository.settings.first().predictiveBack
-            }.getOrNull() ?: return@launch
-            if (real == PredictiveBackSwitch.DEFAULT_VALUE) return@launch
-            // 仅在真实值与启动默认值不同时补写，避免无谓的反射调用
-            runCatching { PredictiveBackSwitch.apply(applicationInfo, real) }
-                .onSuccess { Timber.i("预测性返回：启动后校准为 %s", real) }
-        }
     }
 
     /**
