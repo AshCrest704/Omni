@@ -272,6 +272,8 @@ class MainActivity : ComponentActivity() {
                     OmniRoot(
                         blurEnabled = blurEnabled,
                         edgeBackGesture = edgeBack,
+                        // 窗口创建时系统实际看到的派发模式（null=未知，按 targetSdk 默认=预测性返回）
+                        predictiveBackDispatch = windowPredictiveBack ?: true,
                     )
                 }
             }
@@ -349,6 +351,7 @@ class MainActivity : ComponentActivity() {
 private fun OmniRoot(
     blurEnabled: Boolean,
     edgeBackGesture: Boolean,
+    predictiveBackDispatch: Boolean,
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
 
@@ -411,12 +414,26 @@ private fun OmniRoot(
     // 派发方式」之间存在一段窗口：只要两者不一致，就没有任何 handler
     // 接得住返回事件 —— 这正是「偶尔完全失灵」的来源。
     //
-    // 现在**无条件注册**。它在 predictive 开启时不会抢事件：
-    // 那时 framework 根本不走 `OnBackPressedDispatcher`，本 handler
-    // 收不到回调，`NavDisplay` 的处理器独占。
-    // `enabled` 直接读 `backStack.size`，保证随栈深度实时翻转。
-    BackHandler(enabled = backStack.size > 1) {
-        onBack()
+    // ## 2023 修正：按「窗口实际派发模式」二选一，不再两个 handler 并存
+    //
+    // activity-compose 1.13 起 `BackHandler`（OnBackPressedDispatcher）与
+    // miuix-nav 的 `PredictiveBackHandlerWithSessions`（NavigationEventDispatcher）
+    // 都会挂到同一套系统返回事件上：**最后注册的那个生效**。
+    // 之前「预测性返回开着也保留旧版 BackHandler」的做法（注释里说它不会抢事件）
+    // 在新版本里不再成立 —— 两者争抢的结果随重组顺序变化，表现就是
+    // 「偶尔系统返回手势完全没反应」。这也是「重新冷启动就好」的根因：
+    // 每次冷启动的注册顺序/时机不同，有时就落到空的那条链上。
+    //
+    // 现在只保留一条：
+    // - 窗口按预测性返回创建（默认，targetSdk 36）→ 交给 NavDisplay 自己的
+    //   `PredictiveBackHandlerWithSessions`，这里**不注册** BackHandler；
+    // - 窗口是旧式派发（用户关掉了预测性返回：ApplicationInfo 的标志位为 false）
+    //   → NavDisplay 的 predictive handler 收不到事件，此时才注册旧版 BackHandler。
+    // 两者互斥，没有竞争。`predictiveBackDispatch` 是窗口创建时读到的实际值。
+    if (!predictiveBackDispatch) {
+        BackHandler(enabled = backStack.size > 1) {
+            onBack()
+        }
     }
     // ---- 返回事件处理 ----
     //

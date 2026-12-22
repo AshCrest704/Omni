@@ -66,6 +66,8 @@ import com.ashcrest.omni.feature.settings.SettingsPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import androidx.compose.runtime.withFrameNanos
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.DropdownEntry
@@ -184,6 +186,9 @@ fun TransferAppPickerScreen(
     var appliedShowOverlay by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
+    // 与 SettingsPage 共用同一个 MiuixScrollBehavior：程序化滚动（排序回顶）不经过嵌套滚动，
+    // 需要手动把顶栏状态归零（否则顶栏还停在旧的 collapsed / contentOffset，看起来不响应滚动）。
+    val scrollBehavior = MiuixScrollBehavior()
     val filterSignature = listOf(
         sort.name, descending.toString(),
         showSystemApps.toString(), showFrameworkApps.toString(), showOverlayApps.toString(),
@@ -207,7 +212,19 @@ fun TransferAppPickerScreen(
         // 覆盖在内容上且没有渐进式模糊（之前截图里的现象）。
         // scrollToItem(0) 会把「旧锚点」清掉并把列表钉回第 0 项，
         // 保证排序与过滤切换后都回到顶部。
+        withFrameNanos { }
         listState.scrollToItem(0)
+
+        // ## 程序化滚动不过 nestedScroll → Miuix 顶栏状态要手动归零
+        //
+        // 上面的 scrollToItem(0) 直接设置 LazyList 的位置，不会派发嵌套滚动事件，
+        // 所以 MiuixScrollBehavior.state 里的 heightOffset / contentOffset 还停留在
+        // 「排序前滚动到一半」的旧值：顶栏的折叠进度与列表实际位置脱节，
+        // 表现为列表已经回到顶部但标题 / 渐进式模糊不响应。
+        // 这里显式归零（完全展开、无过滚），后续用户拖动时 nestedScroll 会正常接管。
+        scrollBehavior.state.heightOffset = 0f
+        scrollBehavior.state.contentOffset = 0f
+        scrollBehavior.state.overscrollOffset = 0f
     }
 
     val apps = remember(
@@ -272,6 +289,8 @@ fun TransferAppPickerScreen(
             navigationIcon = { topBar.NavigationIcon(onBack) },
             // 排序 / 筛选后要能滚回顶部 → 列表状态提到页面里持有
             listState = listState,
+            // 顶栏滚动状态也由页面持有：程序化回顶后要手动归零（见 LaunchedEffect）
+            scrollBehavior = scrollBehavior,
             actions = {
                 // 多选态 → 全选；普通态 → 搜索 / 排序 / 更多
                 // 按钮统一用 TopBarIconButton + TopBarActionRow（8.dp 间距，与左上角同一元素）

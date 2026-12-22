@@ -543,3 +543,33 @@ fun pageTopPadding(innerPadding: PaddingValues): Dp =
     共用同一个 `selectedTarget`。
 - `ConvertScreen`：`SourceCard` 接收 `sources`；单选沿用原缩略图行，多选显示「已选择 N 个文件 /
   类型 · 共 XX MB」+ 逐文件行（缩略图 + 名称 + 类型/大小标签）；开始按钮 Toast 带上数量。
+
+
+## 17. 传输页「媒体」选视频、排序后顶栏不响应、返回手势冷启动偶发失效（203）
+
+### 17.1 传输页媒体不能选视频
+
+`VendorGalleryMultiPickContract()` 的混合 MIME（type 通配 + EXTRA_MIME_TYPES [image, video]）
+在部分 ROM 的厂商图库（MIUI `PickGalleryActivity`）里只展示图片。改为「媒体」按钮先弹
+`TransferMediaTypeSheet`（图片 / 视频），再用 `VendorGalleryMultiPickContract("image/*")`
+或 `("video/*")` 的单类型多选 —— 图片和视频都能多选，且保留厂商图库相册分类。
+`TransferAddSheet` 里的「媒体」入口同样走这个选择。
+
+### 17.2 排序回顶后顶栏不响应滚动
+
+`scrollToItem(0)` 是程序化滚动，不经过 nestedScroll → Miuix `ScrollBehavior.state` 的
+`heightOffset / contentOffset` 还是排序前的旧值，顶栏折叠进度与列表实际位置脱节，
+看起来就是「回到顶部了但标题/渐进式模糊不动」。
+修法：`SettingsPage` 增加可选 `scrollBehavior` 参数（应用选择页自己持有并传入），
+排序/过滤生效并 `scrollToItem(0)` 之后，等一帧再把 `heightOffset / contentOffset /
+overscrollOffset` 显式归零（完全展开、无过滚），后续拖动由 nestedScroll 正常接管。
+
+### 17.3 冷启动后偶发系统返回手势失效
+
+`BackHandler`（OnBackPressedDispatcher）与 miuix-nav 的 `PredictiveBackHandlerWithSessions`
+（NavigationEventDispatcher）在 activity-compose 1.13 上都挂到系统返回事件上，
+「最后注册的生效」。之前预测性返回开着时仍无条件注册 BackHandler → 两个 handler 竞争，
+注册顺序随重组变化 → 偶尔落到没启用的那条链上，就是「偶尔完全没反应，冷启动可恢复」。
+修法：按窗口创建时实际读到的派发模式（`windowPredictiveBack`）二选一 ——
+预测性返回开启时**不注册** BackHandler，交给 NavDisplay 的 handler 独占；
+只有旧式派发（用户关闭预测性返回）时才注册 BackHandler。

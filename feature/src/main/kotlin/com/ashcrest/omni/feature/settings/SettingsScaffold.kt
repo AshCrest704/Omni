@@ -50,6 +50,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -114,6 +115,8 @@ internal fun SettingsPage(
     dialogs: @Composable (Backdrop?) -> Unit = {},
     // 列表滚动状态：默认内部 remember；需要「排序/筛选后滚回顶部」的页面可传自己的进来
     listState: LazyListState = rememberLazyListState(),
+    // 顶栏滚动状态：默认内部创建；需要在程序化滚动后手动校正顶栏（如排序回顶）的页面可传自己的进来
+    scrollBehavior: ScrollBehavior? = null,
     // list 必须放最后：调用点用尾随 lambda 传列表内容
     list: LazyListScope.() -> Unit,
 ) {
@@ -136,6 +139,7 @@ internal fun SettingsPage(
             popups = popups,
             dialogs = dialogs,
             listState = listState,
+            externalScrollBehavior = scrollBehavior,
             list = list,
         )
     }
@@ -154,9 +158,11 @@ private fun SettingsPageContent(
     popups: @Composable BoxScope.(Backdrop?) -> Unit,
     dialogs: @Composable (Backdrop?) -> Unit,
     listState: LazyListState,
+    externalScrollBehavior: ScrollBehavior?,
     list: LazyListScope.() -> Unit,
 ) {
-    val scrollBehavior = MiuixScrollBehavior()
+    val defaultScrollBehavior = MiuixScrollBehavior()
+    val scrollBehavior = externalScrollBehavior ?: defaultScrollBehavior
     // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换），所以需要布局方向
     val layoutDirection = LocalLayoutDirection.current
     // 宽屏侧边栏让位宽度。窄屏 / 非 MainShell 场景下 LocalSidebarStartInset

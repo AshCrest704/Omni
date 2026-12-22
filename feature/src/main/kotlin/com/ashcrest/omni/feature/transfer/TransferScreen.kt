@@ -262,12 +262,12 @@ fun TransferScreen(
         }
     }
 
-    // 媒体：图片 + 视频一起选（多选）。走厂商原生图库选择器（小米是
-    // com.miui.gallery.picker.PickGalleryActivity，带相册分类），
-    // 不用官方 Photo Picker 的 HyperMainActivity 壳。
-    val mediaPicker = rememberLauncherForActivityResult(
-        contract = com.ashcrest.omni.core.system.picker.VendorGalleryMultiPickContract(),
-    ) { uris ->
+    // 媒体：图片 / 视频分开选（「媒体」按钮先弹类型选择，再启动对应单类型的厂商图库多选）。
+    //
+    // 之前用 `VendorGalleryMultiPickContract()`（type = "*/*" + EXTRA_MIME_TYPES [image/*, video/*]）
+    // 想一次选两种媒体，但部分 ROM 的厂商图库在混合类型下只展示图片、选不到视频。
+    // 拆成 image/* 与 video/* 两个单类型多选后，图片和视频都能多选，也都保留厂商图库的相册分类。
+    fun onMediaUris(uris: List<android.net.Uri>) {
         uris.forEach { uri ->
             val name = queryDisplayName(context, uri) ?: uri.lastPathSegment ?: "媒体文件"
             scope.launch {
@@ -281,6 +281,14 @@ fun TransferScreen(
             }
         }
     }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = com.ashcrest.omni.core.system.picker.VendorGalleryMultiPickContract("image/*"),
+    ) { uris -> if (uris.isNotEmpty()) onMediaUris(uris) }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = com.ashcrest.omni.core.system.picker.VendorGalleryMultiPickContract("video/*"),
+    ) { uris -> if (uris.isNotEmpty()) onMediaUris(uris) }
 
     // 文件夹：递归收集目录内文件
     val folderPicker = rememberLauncherForActivityResult(
@@ -386,6 +394,8 @@ fun TransferScreen(
     // 已选卡片：编辑模式（点击缩略图移除）与「添加」BottomSheet
     var editMode by remember { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
+    // 「媒体」类型选择（图片 / 视频）BottomSheet
+    var showMediaChooser by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -468,7 +478,7 @@ fun TransferScreen(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.Top,
                 overscrollEffect = null,
-                userScrollEnabled = !moreMenuOpen && !showAddSheet && !showTextDialog,
+                userScrollEnabled = !moreMenuOpen && !showAddSheet && !showTextDialog && !showMediaChooser,
             ) { page ->
                 val pageListState = if (page == 0) receiveListState else sendListState
                 LazyColumn(
@@ -551,7 +561,7 @@ fun TransferScreen(
                 item(key = "sourceCard") {
                     if (state.pickedFiles.isEmpty()) {
                         TransferSourceCard(
-                            onPickMedia = { mediaPicker.launch(Unit) },
+                            onPickMedia = { showMediaChooser = true },
                             onPickFile = { filePicker.launch(arrayOf("*/*")) },
                             onPickApp = { onOpenAppPicker() },
                             onPickClipboard = pickClipboard,
@@ -876,7 +886,7 @@ fun TransferScreen(
                 backdrop = if (blurEnabled) backdrop else null,
                 onPickMedia = {
                     showAddSheet = false
-                    mediaPicker.launch(Unit)
+                    showMediaChooser = true
                 },
                 onPickFile = {
                     showAddSheet = false
@@ -898,6 +908,21 @@ fun TransferScreen(
                 onPickFolder = {
                     showAddSheet = false
                     folderPicker.launch(null)
+                },
+            )
+
+            // 「媒体」先选类型（图片 / 视频），再按各自的单类型 MIME 打开厂商图库多选
+            TransferMediaTypeSheet(
+                show = showMediaChooser,
+                onDismiss = { showMediaChooser = false },
+                backdrop = if (blurEnabled) backdrop else null,
+                onPickImages = {
+                    showMediaChooser = false
+                    imagePicker.launch(Unit)
+                },
+                onPickVideos = {
+                    showMediaChooser = false
+                    videoPicker.launch(Unit)
                 },
             )
         }
