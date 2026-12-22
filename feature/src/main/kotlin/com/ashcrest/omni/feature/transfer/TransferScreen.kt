@@ -27,7 +27,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -52,13 +51,13 @@ import com.ashcrest.omni.core.ui.component.TextInputDialog
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
+import com.ashcrest.omni.core.ui.component.rememberTopBarScrollSync
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.topBarStartInset
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -112,7 +111,6 @@ import com.ashcrest.omni.core.ui.component.pageTopPadding
 import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.TopBarActionRow
 import androidx.compose.runtime.key
-import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 
 /**
@@ -176,31 +174,23 @@ fun TransferScreen(
         }
     }
 
-    // ## 列表内容变化 / 从二级页返回时对齐顶栏
+    // ## 顶栏对齐：切页 + 列表内容变化（已选文件数量）时，以当前页的列表为准
     //
-    // 顶栏的 heightOffset 只由 nestedScroll 驱动（用户滚动时）。而列表位置还会因为非滚动原因变化：
-    // - 从应用选择 / 二维码等二级页返回时，rememberLazyListState 恢复了滚动位置，
-    //   而 MiuixScrollBehavior 是新建的（展开态 0）；
-    // - 选了文件 / 附近设备刷新后列表头部插入了新卡片，LazyColumn 的 key 锚定会把
-    //   旧首个可见项推到第二个位置（index=1）。
-    // 这两种情况都会让「顶栏大标题还画着、内容却已经滚在下面」。这里在布局完成后
-    // 把顶栏状态对齐到列表的 canScrollBackward；tab 切换不触发（两页共用一份滚动状态是预期行为）。
+    // 顶栏的 heightOffset 只由 nestedScroll 驱动（用户滚动时）。但列表位置还会因为
+    // 非滚动原因变化：从二级页返回 / 选中文件后列表头部插入卡片（key 锚定）、以及
+    // **切页** —— 两个列表各自保存滚动位置，但共用一份 scrollBehavior：
+    // 接收页回顶后再切回仍处于滚动位置的发送页，顶栏还是上一页的展开态 → 重叠。
+    //
+    // 用共享的 rememberTopBarScrollSync：只在这里（屏幕级）挂**一处**同步，listState 传
+    // 当前选中页的列表；listState 变化（切页）或 pickedCount 变化时重新对齐。
+    // 不回顶、不重建顶栏；两页共用一个顶栏的折叠状态（不记录每页的半折叠进度）。
+    val activeListState = if (topBarPage == 0) receiveListState else sendListState
     val pickedCount = state.pickedFiles.size
-    LaunchedEffect(pickedCount) {
-        val sb = scrollBehavior.state
-        if (!(sb.heightOffsetLimit.isFinite() && sb.heightOffsetLimit > -1_000_000f)) {
-            snapshotFlow { sb.heightOffsetLimit }.first { it.isFinite() && it > -1_000_000f }
-        }
-        withFrameNanos { }
-        withFrameNanos { }
-        val list = if (topBarPage == 0) receiveListState else sendListState
-        val target = if (list.canScrollBackward) sb.heightOffsetLimit else 0f
-        if (abs(sb.heightOffset - target) > 1f) {
-            sb.heightOffset = target
-            sb.contentOffset = target
-            sb.overscrollOffset = 0f
-        }
-    }
+    rememberTopBarScrollSync(
+        scrollBehavior = scrollBehavior,
+        listState = activeListState,
+        trigger = pickedCount,
+    )
 
     // More 菜单：GlassTransformPopup 的锚点与开关状态
     val moreAnchor = rememberGlassPopupAnchor()

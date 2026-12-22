@@ -681,3 +681,18 @@ Miuix 顶栏的 `ScrollBehavior.state.heightOffset` **只由 nestedScroll 驱动
   - 清掉 LazyColumn 的 key 锚点（否则旧首个可见项会被拉到它在新顺序里的位置 = 跟随应用）；
   - 把列表钉回原来的数值位置（不回顶部）。
 - `rememberTopBarScrollSync` 的 trigger 改用 applied 值；位置数值不变 → 顶栏状态仍一致（通常无需纠正）。
+
+
+## 24. 传输页切页后的顶栏错位（发送页 / 接收页共用顶栏折叠状态）
+
+发送页与接收页各自保存列表滚动位置，但共用一份 `scrollBehavior`。之前的顶栏对齐只在
+`pickedCount` 变化时执行；切页不触发 → 接收页回顶后切回仍处于滚动位置的发送页时，
+顶栏还是上一页的展开态，出现标题、分段栏与内容重叠。
+
+- 删除 `TransferScreen` 里手写的 `LaunchedEffect(pickedCount)` 同步块；
+- 改为在屏幕级调用**一处** `rememberTopBarScrollSync(scrollBehavior, listState = activeListState, trigger = pickedCount)`，
+  `activeListState = if (topBarPage == 0) receiveListState else sendListState` ——
+  `listState` 变化（切页）或 `pickedCount` 变化时都会重新对齐：当前列表 `canScrollBackward` → 收起，否则展开；
+- 两个列表各自保留位置；顶栏仍是同一个 `scrollBehavior`；Pager/Tab 动画不动；不回顶、不重建顶栏；
+  不记录每页的半折叠进度（按最小修复约定）。
+- 同步清理不再使用的 import（`withFrameNanos`、`kotlin.math.abs`、`kotlinx.coroutines.flow.first`）。
