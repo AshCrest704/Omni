@@ -174,13 +174,9 @@ fun TransferAppPickerScreen(
         if (value == null) value = AppListCache.load(context)
     }
 
-    // 排序 / 过滤切换时**保持当前数字滚动位置不变**（同一个 firstVisibleItemIndex +
-    // firstVisibleItemScrollOffset）：不回顶部，也不跟随某个应用（不按 key 锚定到旧首项）。
-    //
-    // 实现：用 applied* 间接状态驱动列表；应用新顺序前记下当前 index/offset，
-    // 应用后立刻 scrollToItem(index, offset) —— 它会清掉 LazyColumn 的 key 锚点
-    // （否则旧首个可见项会被拉到它在新顺序里的位置，列表就等于「跟着应用跑」），
-    // 然后钉回原来的位置。位置数值不变 → 顶栏 scrollBehavior 与列表仍一致。
+    // 排序 / 过滤切换时保持当前数字滚动位置（index + 像素 offset），不按应用 key 跟随。
+    // 用 applied* 在同一轮提交新顺序与 requestScrollToItem，让下一次布局直接使用原位置；
+    // scrollToItem 会立即重测旧数据，后续新顺序仍可能重新按 key 锚定。
     val listState = rememberLazyListState()
     val scrollBehavior = MiuixScrollBehavior()
     var appliedSort by remember { mutableStateOf(AppSort.NAME) }
@@ -196,21 +192,19 @@ fun TransferAppPickerScreen(
     LaunchedEffect(filterSignature) {
         val index = listState.firstVisibleItemIndex
         val offset = listState.firstVisibleItemScrollOffset
+        listState.requestScrollToItem(index, offset)
         appliedSort = sort
         appliedDescending = descending
         appliedShowSystem = showSystemApps
         appliedShowFramework = showFrameworkApps
         appliedShowOverlay = showOverlayApps
-        // 保持当前滚动值（index + 像素 offset），不跟随应用、不回顶
-        listState.scrollToItem(index, offset)
     }
 
+    // 排序不改变滚动位置，也不强制改变顶栏当前的折叠程度。
     rememberTopBarScrollSync(
         scrollBehavior = scrollBehavior,
         listState = listState,
-        trigger = listOf(
-            appliedSort, appliedDescending, appliedShowSystem, appliedShowFramework, appliedShowOverlay,
-        ),
+        trigger = listOf(appliedShowSystem, appliedShowFramework, appliedShowOverlay),
     )
 
     val apps = remember(
@@ -274,7 +268,7 @@ fun TransferAppPickerScreen(
             navigationIcon = { topBar.NavigationIcon(onBack) },
             // 列表状态提到页面里持有（页面内不再程序化回顶，只用于普通滚动）
             listState = listState,
-            // 顶栏滚动状态也由页面持有（排序/过滤重排后对齐，见 rememberTopBarScrollSync）
+            // 顶栏滚动状态由页面持有；排序不触发强制展开 / 收起
             scrollBehavior = scrollBehavior,
             actions = {
                 // 多选态 → 全选；普通态 → 搜索 / 排序 / 更多
@@ -465,7 +459,7 @@ fun TransferAppPickerScreen(
                     val key = app.packageName
                     val checked = selectedKeys[key] == true
                     AppRowCard(
-                        modifier = animatedListItem(),
+                        modifier = animatedListItem(animatePlacement = false),
                         app = app,
                         isFirst = index == 0,
                         isLast = index == apps.lastIndex,
