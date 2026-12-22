@@ -27,6 +27,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -57,6 +58,7 @@ import com.ashcrest.omni.core.ui.component.topBarStartInset
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -171,6 +173,32 @@ fun TransferScreen(
     val isContentScrolled by remember(scrollBehavior) {
         derivedStateOf {
             scrollBehavior.state.contentOffset < -1f || scrollBehavior.state.overscrollOffset < -1f
+        }
+    }
+
+    // ## 列表内容变化 / 从二级页返回时对齐顶栏
+    //
+    // 顶栏的 heightOffset 只由 nestedScroll 驱动（用户滚动时）。而列表位置还会因为非滚动原因变化：
+    // - 从应用选择 / 二维码等二级页返回时，rememberLazyListState 恢复了滚动位置，
+    //   而 MiuixScrollBehavior 是新建的（展开态 0）；
+    // - 选了文件 / 附近设备刷新后列表头部插入了新卡片，LazyColumn 的 key 锚定会把
+    //   旧首个可见项推到第二个位置（index=1）。
+    // 这两种情况都会让「顶栏大标题还画着、内容却已经滚在下面」。这里在布局完成后
+    // 把顶栏状态对齐到列表的 canScrollBackward；tab 切换不触发（两页共用一份滚动状态是预期行为）。
+    val pickedCount = state.pickedFiles.size
+    LaunchedEffect(pickedCount) {
+        val sb = scrollBehavior.state
+        if (!(sb.heightOffsetLimit.isFinite() && sb.heightOffsetLimit > -1_000_000f)) {
+            snapshotFlow { sb.heightOffsetLimit }.first { it.isFinite() && it > -1_000_000f }
+        }
+        withFrameNanos { }
+        withFrameNanos { }
+        val list = if (topBarPage == 0) receiveListState else sendListState
+        val target = if (list.canScrollBackward) sb.heightOffsetLimit else 0f
+        if (abs(sb.heightOffset - target) > 1f) {
+            sb.heightOffset = target
+            sb.contentOffset = target
+            sb.overscrollOffset = 0f
         }
     }
 

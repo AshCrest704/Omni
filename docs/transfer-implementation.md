@@ -643,3 +643,28 @@ overscrollOffset` 显式归零（完全展开、无过滚），后续拖动由 n
   `scrollBehavior` 传出来手动归零（没有程序化滚动，nestedScroll 正常驱动顶栏状态）。
 - 列表切换排序 / 过滤时，LazyColumn 的 key 锚定会保留当前阅读位置（旧首个可见项仍为首个可见项），
   不会跳回顶部；`animatedListItem()` 的位移过渡照旧。
+
+
+## 22. 顶栏大标题压在滚动内容上：新增 `rememberTopBarScrollSync`（206）
+
+### 现象
+应用选择页排序/过滤后、传输页从二级页返回或选中文件后，顶栏还是展开的大标题（没有渐进式模糊），
+而列表内容已经滚到下面 —— 大标题叠在内容上。
+
+### 根因
+Miuix 顶栏的 `ScrollBehavior.state.heightOffset` **只由 nestedScroll 驱动**（用户手指滚动时）。
+但列表位置还会因为非滚动原因变化：
+- 排序/过滤重排后 `LazyColumn` 按 key 锚定，首个可见项被拉到新顺序里的位置（不走 nestedScroll）；
+- 从二级页返回 / 选中文件后列表头部插入新卡片，`rememberLazyListState` 恢复/锚定滚动位置，
+  而 `MiuixScrollBehavior()` 是 `remember` 的（不是 saveable）→ 重建后是展开态 `0`。
+
+### 修法
+新增 `core/.../ui/component/TopBarScrollSync.kt` 的 `rememberTopBarScrollSync(scrollBehavior, listState, trigger)`：
+布局完成后（等 `heightOffsetLimit` 可用 + 两帧）把顶栏对齐到列表的 `canScrollBackward` ——
+能往上滚 → `heightOffset = heightOffsetLimit`（收起）；否则 0（展开）；`contentOffset` 同步；`overscrollOffset = 0`。
+只在失配时纠正（`abs(heightOffset - target) > 1f`），不干扰用户滚动中的渐进折叠动画。
+
+- `TransferAppPickerScreen`：重新持有 `scrollBehavior` 传给 `SettingsPage`，
+  `trigger = listOf(sort, descending, showSystemApps, showFrameworkApps, showOverlayApps)` —— 排序/过滤重排后对齐。
+- `TransferScreen`：`LaunchedEffect(pickedCount)`（`state.pickedFiles.size`）—— 首次进入（从二级页返回）
+  与选中文件后内容变化时对齐当前 Tab 的 `receiveListState/sendListState`；切 Tab 不触发（两页共用一份滚动状态是预期行为）。

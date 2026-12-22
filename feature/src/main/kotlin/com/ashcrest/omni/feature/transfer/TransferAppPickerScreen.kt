@@ -62,11 +62,13 @@ import com.ashcrest.omni.core.ui.component.TopBarStateContent
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.rememberSelectionTopBarTitle
 import com.ashcrest.omni.core.ui.component.rememberSelectionUiState
+import com.ashcrest.omni.core.ui.component.rememberTopBarScrollSync
 import com.ashcrest.omni.feature.settings.SettingsPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
@@ -176,6 +178,14 @@ fun TransferAppPickerScreen(
     // LazyColumn 的 key 锚定会保留当前阅读位置（旧首个可见项仍保持在视口顶部）；
     // 也没有程序化滚动，顶栏 scrollBehavior 由 nestedScroll 正常驱动，无需手动归零。
     val listState = rememberLazyListState()
+    // 顶栏的滚动状态由页面持有：排序 / 过滤切换后要把它对齐到列表的实际位置
+    // （重排时 LazyColumn 的 key 锚定会改变首个可见项，但不会走 nestedScroll → 顶栏还停在展开态）。
+    val scrollBehavior = MiuixScrollBehavior()
+    rememberTopBarScrollSync(
+        scrollBehavior = scrollBehavior,
+        listState = listState,
+        trigger = listOf(sort, descending, showSystemApps, showFrameworkApps, showOverlayApps),
+    )
 
     val apps = remember(
         loadedApps, showSystemApps, showFrameworkApps, showOverlayApps, sort, descending,
@@ -238,6 +248,8 @@ fun TransferAppPickerScreen(
             navigationIcon = { topBar.NavigationIcon(onBack) },
             // 列表状态提到页面里持有（页面内不再程序化回顶，只用于普通滚动）
             listState = listState,
+            // 顶栏滚动状态也由页面持有（排序/过滤重排后对齐，见 rememberTopBarScrollSync）
+            scrollBehavior = scrollBehavior,
             actions = {
                 // 多选态 → 全选；普通态 → 搜索 / 排序 / 更多
                 // 按钮统一用 TopBarIconButton + TopBarActionRow（8.dp 间距，与左上角同一元素）
