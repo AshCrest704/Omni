@@ -85,6 +85,7 @@ import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.shareFiles
 import com.ashcrest.omni.core.ui.component.shareText
 import com.ashcrest.omni.core.ui.component.topBarStartInset
+import com.ashcrest.omni.core.ui.component.pageTopPadding
 import com.ashcrest.omni.core.ui.util.openWithSystem
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -450,7 +451,7 @@ private fun DownloadScreenContent(
                         .overScrollVertical(scrollBehavior)
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
                     contentPadding = PaddingValues(
-                        top = innerPadding.calculateTopPadding(),
+                        top = pageTopPadding(innerPadding),
                         // 二级页没有悬浮底栏，底部直接用 Scaffold 给的 inset
                         // （一级页时代这里接的是 MainShell 传进来的 contentPadding）。
                         bottom = innerPadding.calculateBottomPadding(),

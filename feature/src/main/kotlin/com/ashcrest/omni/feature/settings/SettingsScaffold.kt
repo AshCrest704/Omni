@@ -43,6 +43,7 @@ import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
 import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.topBarStartInset
+import com.ashcrest.omni.core.ui.component.pageTopPadding
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Icon
@@ -101,6 +102,11 @@ internal fun SettingsPage(
     onBack: (() -> Unit)? = null,
     blurEnabled: Boolean = true,
     extraBottomPadding: Dp = 0.dp,
+    // 标题透明度：默认沿用外壳的 `LocalTopAppBarTitleAlpha`；
+    // 多选/搜索等需要「标题随状态淡入淡出」的页面可自行提供。
+    titleAlpha: (() -> Float)? = null,
+    // 返回图标：默认是 ChevronBackward；多选页替换成 GlassTopBarNavIcon（返回/取消选择 两态）。
+    navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     popups: @Composable BoxScope.(Backdrop?) -> Unit = {},
     dialogs: @Composable (Backdrop?) -> Unit = {},
@@ -120,6 +126,8 @@ internal fun SettingsPage(
             onBack = onBack,
             blurEnabled = blurEnabled,
             extraBottomPadding = extraBottomPadding,
+            titleAlpha = titleAlpha,
+            navigationIcon = navigationIcon,
             actions = actions,
             popups = popups,
             dialogs = dialogs,
@@ -135,6 +143,8 @@ private fun SettingsPageContent(
     onBack: (() -> Unit)?,
     blurEnabled: Boolean,
     extraBottomPadding: Dp,
+    titleAlpha: (() -> Float)?,
+    navigationIcon: (@Composable () -> Unit)?,
     actions: @Composable RowScope.() -> Unit,
     popups: @Composable BoxScope.(Backdrop?) -> Unit,
     dialogs: @Composable (Backdrop?) -> Unit,
@@ -183,7 +193,7 @@ private fun SettingsPageContent(
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
                 // 收起侧栏后标题淡出：此时整条内容横贯屏幕，标题多余
-                titleAlpha = LocalTopAppBarTitleAlpha.current,
+                titleAlpha = titleAlpha ?: LocalTopAppBarTitleAlpha.current,
                 // 悬浮玻璃按钮：**滚动后才出现**。
                 //
                 // 语义见 `rememberIsContentScrolled`：`contentOffset < -1f` /
@@ -194,7 +204,7 @@ private fun SettingsPageContent(
                 isContentScrolled = isContentScrolled,
                 backdrop = samplingBackdrop,
                 scrollBehavior = scrollBehavior,
-                navigationIcon = {
+                navigationIcon = navigationIcon ?: {
                     if (onBack != null) {
                         GlassIconButton(onClick = onBack) {
                             Icon(
@@ -225,7 +235,7 @@ private fun SettingsPageContent(
                     .overScrollVertical(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding(),
+                    top = pageTopPadding(innerPadding),
                     bottom = extraBottomPadding,
                     // 横屏缺口 / 侧边导航栏：**必须把 Scaffold 给的 start/end 也用上**。
                     //

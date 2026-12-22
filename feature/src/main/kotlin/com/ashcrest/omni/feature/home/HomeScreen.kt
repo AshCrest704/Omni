@@ -67,6 +67,7 @@ import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
 import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.topBarStartInset
+import com.ashcrest.omni.core.ui.component.pageTopPadding
 import com.ashcrest.omni.parser.core.TrackVariant
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -237,7 +238,7 @@ fun HomeScreen(
                     // 卡片上沿正好压在顶栏的渐进模糊带下缘，轻微上滑就会糊到卡片。
                     // 上一版试过 16.dp，视觉上偏远；按设计系统规范改回 **12.dp**：
                     // 既让模糊带先落在空白区，又保持紧凑。
-                    top = innerPadding.calculateTopPadding() + 12.dp,
+                    top = pageTopPadding(innerPadding),
                     bottom = contentPadding.calculateBottomPadding(),
                     // 横屏缺口 / 侧边导航栏：Miuix `Scaffold` 的 `contentWindowInsets`
                     // 默认就是 `systemBars ∪ displayCutout`，且已 exclude 掉祖先消费过的 inset，

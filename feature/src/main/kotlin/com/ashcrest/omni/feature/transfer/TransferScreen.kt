@@ -105,6 +105,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
+import com.ashcrest.omni.core.ui.component.pageTopPadding
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 
 /**
@@ -488,7 +489,7 @@ fun TransferScreen(
                         // 首张卡片与顶栏（含分段 Tab）之间留 12.dp：
                         // Miuix 规范里分组卡片与标题/顶栏的外部间距是 12.dp
                         // （HomeScreen 同样写法；之前直接贴 innerPadding 会压在标题下沿）
-                        top = innerPadding.calculateTopPadding() + 12.dp,
+                        top = pageTopPadding(innerPadding),
                         bottom = contentPadding.calculateBottomPadding(),
                     ),
                 ) {

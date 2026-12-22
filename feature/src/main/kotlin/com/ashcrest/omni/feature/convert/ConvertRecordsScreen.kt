@@ -79,6 +79,7 @@ import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.shareFiles
 import com.ashcrest.omni.core.ui.component.topBarStartInset
+import com.ashcrest.omni.core.ui.component.pageTopPadding
 import com.ashcrest.omni.core.ui.icon.FileFormatIcons
 import com.ashcrest.omni.core.ui.util.openWithSystem
 import kotlinx.coroutines.launch
@@ -276,7 +277,7 @@ private fun ConvertRecordsContent(
                         .overScrollVertical(scrollBehavior)
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
                     contentPadding = PaddingValues(
-                        top = innerPadding.calculateTopPadding(),
+                        top = pageTopPadding(innerPadding),
                         bottom = innerPadding.calculateBottomPadding(),
                         start = innerPadding.calculateStartPadding(layoutDirection) + sidebarStartInset,
                         end = innerPadding.calculateEndPadding(layoutDirection),

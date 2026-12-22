@@ -184,15 +184,18 @@ class TransferViewModel @Inject constructor(
         }
         // 应用选择二级页选中的应用经中继加入待发送列表
         viewModelScope.launch {
-            TransferAppPickRelay.picked.filterNotNull().collect { app ->
+            TransferAppPickRelay.picked.filterNotNull().collect { apps ->
                 TransferAppPickRelay.consume()
-                onFilePicked(
-                    name = app.label + ".apk",
-                    path = app.apkPath,
-                    size = app.size,
-                    kind = PickKind.APP,
-                    appPackage = app.packageName,
-                )
+                // 单选（点击）与多选（长按后确认）都走同一条通道
+                apps.forEach { app ->
+                    onFilePicked(
+                        name = app.label + ".apk",
+                        path = app.apkPath,
+                        size = app.size,
+                        kind = PickKind.APP,
+                        appPackage = app.packageName,
+                    )
+                }
             }
         }
         // 二维码二级页扫码 / 粘贴的配对码经中继送到这里

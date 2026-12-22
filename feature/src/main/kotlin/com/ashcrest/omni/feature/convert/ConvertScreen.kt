@@ -60,6 +60,7 @@ import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
 import com.ashcrest.omni.core.ui.component.rememberSidebarStartInset
 import com.ashcrest.omni.core.ui.component.rememberTopAppBarExpandable
 import com.ashcrest.omni.core.ui.component.topBarStartInset
+import com.ashcrest.omni.core.ui.component.pageTopPadding
 import com.ashcrest.omni.core.ui.icon.FileFormatIcons
 import com.ashcrest.omni.core.ui.util.openWithSystem
 import com.ashcrest.omni.feature.settings.DropdownPopup
@@ -297,7 +298,7 @@ fun ConvertScreen(
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
                 // 首张卡片与顶栏之间留 12.dp（Miuix 卡片外部间距规范）
-                top = innerPadding.calculateTopPadding() + 12.dp,
+                top = pageTopPadding(innerPadding),
                 bottom = contentPadding.calculateBottomPadding(),
                 // 横屏缺口 / 侧边导航栏：Scaffold 的 contentWindowInsets 已包含
                 // displayCutout 并 exclude 掉祖先消费过的部分，start/end 直接用即可。

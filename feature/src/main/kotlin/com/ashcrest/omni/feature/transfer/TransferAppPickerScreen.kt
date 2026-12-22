@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,12 +13,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,20 +35,32 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ashcrest.omni.core.common.text.Formats
+import com.ashcrest.omni.core.ui.component.BackInterceptorHost
+import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
+import com.ashcrest.omni.core.ui.component.GlassToolbarAction
+import com.ashcrest.omni.core.ui.component.GlassToolbarRow
+import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
+import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
+import com.ashcrest.omni.core.ui.component.TopBarStateContent
 import com.ashcrest.omni.core.ui.component.TopLayer
+import com.ashcrest.omni.core.ui.component.rememberSelectionTopBarTitle
+import com.ashcrest.omni.core.ui.component.rememberSelectionUiState
 import com.ashcrest.omni.feature.settings.SettingsPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
 import top.yukonga.miuix.kmp.glass.GlassSearchOverlay
@@ -61,9 +74,11 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Send
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 /** 应用列表的排序方式。 */
 internal enum class AppSort(val label: String) {
@@ -76,21 +91,22 @@ internal enum class AppSort(val label: String) {
 /**
  * 「选择应用」二级页。
  *
+ * ## 两套选择方式
+ *
+ * - **默认点击 = 单选**：点一行就把该应用的 APK 交给传输页并返回（与之前一致）。
+ * - **长按 = 多选**：复用下载页 / 转换记录页的那套（[SelectionUiState] + 顶部多选栏 +
+ *   底部 [GlassSelectionToolbar] + 返回键逐级处理）。多选态里点行切换勾选；
+ *   底部「发送」一次把选中的应用都加入待发送列表。
+ *
  * ## 顶栏（从左到右）
  *
  * `Search`（GlassSearchOverlay）/ `Sort1`（排序 + 倒序）/ `More`（三类过滤）。
- * 两个下拉菜单**互斥**（打开一个先关另一个）；都渲染在 `SettingsPage` 的
- * `popups` 槽（已在 `TopLayer` 之上），保证层级在顶栏按钮之上。
+ * 两个下拉菜单互斥，渲染在 `TopLayer` 里（保证层级在顶栏按钮之上）。
  *
  * ## 列表（图 6 样式）
  *
- * 一张连续大卡：首行圆上角、末行圆下角、中间直角，行间无间距无分隔线。
- * 每行：左图标 + 右标题；标题下 `软件大小 | 软件版本`，再换行是包名。
- *
- * ## 性能
- *
- * 扫描走 `produceState` + `Dispatchers.IO`；图标按行懒加载、滚出即释放；
- * 列表是 keyed `LazyColumn`，只组合可见行。
+ * 一张连续大卡：首行圆上角、末行圆下角、中间直角。每行：左图标 + 名称、
+ * `软件大小 | 软件版本`、包名；多选态右侧出现勾选框。
  */
 @Composable
 fun TransferAppPickerScreen(
@@ -114,6 +130,37 @@ fun TransferAppPickerScreen(
     val moreAnchor = rememberGlassPopupAnchor()
     var moreMenuOpen by remember { mutableStateOf(false) }
 
+    // 多选：与下载页 / 转换记录页共用同一份 SelectionUiState。
+    // 应用页没有删除 / 重命名，两个回调给空实现（对话框也不会被打开）。
+    val selection = rememberSelectionUiState(
+        onDelete = { _, _ -> },
+        onRename = { _, _ -> },
+    )
+    val selectionMode = selection.selectionMode
+    val selectedKeys = selection.selectedKeys
+
+    // 顶栏标题：普通态「选择应用」，多选态「已选择 N 项」
+    val (animatedTitle, animatedTitleAlpha) = rememberSelectionTopBarTitle(
+        baseTitle = "选择应用",
+        selectionMode = selectionMode,
+        selectedCount = selectedKeys.size,
+    )
+
+    // 返回键：搜索浮层打开时先关搜索；否则交给多选状态（退出多选 / 关弹窗）
+    BackInterceptorHost {
+        when {
+            searchExpanded -> {
+                searchExpanded = false
+                true
+            }
+            else -> selection.handleBack()
+        }
+    }
+
+    ModalOverlayHost(
+        active = selectionMode || sortMenuOpen || moreMenuOpen || searchExpanded,
+    )
+
     // 全量元数据：IO 线程扫描一次；null 表示尚未扫完
     val loadedApps by produceState<List<AppListEntry>?>(initialValue = null) {
         value = withContext(Dispatchers.IO) { loadAppMetadata(context) }
@@ -132,223 +179,313 @@ fun TransferAppPickerScreen(
         )
     }
 
-    val onPick: (AppListEntry) -> Unit = remember(scope, context, onBack) {
-        { app ->
+    // 统一入口：把一组应用复制 APK 到缓存并交给传输页
+    val submitApps: (List<AppListEntry>) -> Unit = { targets ->
+        if (targets.isNotEmpty()) {
             scope.launch {
-                val dest = withContext(Dispatchers.IO) {
-                    copyApkToCache(context, app.sourceDir, app.label)
-                }
-                if (dest != null) {
-                    TransferAppPickRelay.submit(
+                val picked = withContext(Dispatchers.IO) {
+                    targets.mapNotNull { app ->
+                        val dest = copyApkToCache(context, app.sourceDir, app.label)
+                            ?: return@mapNotNull null
                         TransferAppPickRelay.PickedApp(
                             label = app.label,
                             packageName = app.packageName,
                             apkPath = dest.absolutePath,
                             size = dest.length(),
-                        ),
-                    )
+                        )
+                    }
+                }
+                if (picked.isNotEmpty()) {
+                    // 单个也走 submitAll：与多选同一条通道
+                    if (picked.size == 1) TransferAppPickRelay.submit(picked[0])
+                    else TransferAppPickRelay.submitAll(picked)
+                    selection.exitSelection()
                     onBack()
+                } else {
+                    Toast.makeText(context, "读取应用安装包失败", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    SettingsPage(
-        title = "选择应用",
-        onBack = onBack,
-        blurEnabled = blurEnabled,
-        actions = {
-            // GlassTopAppBar 的 actions 是无间距 Row，直接并排会贴在一起；
-            // 用 Row(spacedBy(8.dp)) 显式留间距（与传输页、官方 GlassPage 同写法）
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GlassIconButton(
-                onClick = {
-                    sortMenuOpen = false
-                    moreMenuOpen = false
-                    searchExpanded = true
-                },
-                modifier = Modifier.glassSearchBarTransition(searchExpanded) { searchBarAlpha.value },
-            ) {
-                Icon(
-                    imageVector = remember { MiuixIcons.Symbol.Search.toImageVector(defaultSize = 28.dp) },
-                    contentDescription = "搜索",
-                    tint = MiuixTheme.colorScheme.onSurface,
+        SettingsPage(
+            title = animatedTitle,
+            onBack = onBack,
+            blurEnabled = blurEnabled,
+            // 多选时标题跟着「已选择 N 项」做淡入淡出
+            titleAlpha = { animatedTitleAlpha() },
+            // 返回按钮换成两态（返回 / 取消选择），与下载页 / 转换记录页一致
+            navigationIcon = {
+                GlassTopBarNavIcon(
+                    selectionMode = selectionMode,
+                    onBack = onBack,
+                    onExitSelection = { selection.exitSelection() },
+                    label = "appPickerTopBarNav",
                 )
-            }
-            GlassIconButton(
-                onClick = {
-                    // 互斥：打开排序前先关掉「更多」
-                    moreMenuOpen = false
-                    sortMenuOpen = true
-                },
-                modifier = Modifier.glassPopupAnchor(sortAnchor, cornerRadius = 24.dp),
-            ) {
-                Icon(
-                    imageVector = remember { MiuixIcons.Symbol.Sort1.toImageVector(defaultSize = 28.dp) },
-                    contentDescription = "排序",
-                    tint = MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.glassPopupAnchorContent(sortAnchor),
-                )
-            }
-            GlassIconButton(
-                onClick = {
-                    // 互斥：打开「更多」前先关掉排序
-                    sortMenuOpen = false
-                    moreMenuOpen = true
-                },
-                modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-            ) {
-                Icon(
-                    imageVector = remember { MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp) },
-                    contentDescription = "更多",
-                    tint = MiuixTheme.colorScheme.onSurface,
-                    modifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                )
-            }
-            }
-        },
-        popups = { samplingBackdrop ->
-            // ## 必须提交到 TopLayer
-            //
-            // Scaffold 的内容盒在 topBar 下面，GlassIconDropdownMenu 画在内容盒里
-            // 就会被顶栏裁掉、且顶栏按钮（Sort1/More）压到菜单上面。
-            // 与设置页的 DropdownPopup 同样处理：提交到 TopLayer（由 TopLayerHost 渲染在页面之上）。
-            ModalOverlayHost(active = sortMenuOpen || moreMenuOpen)
-            TopLayer {
-            // 排序：四项字段 → 分隔线 → 倒序
-            // （DropdownEntry 每组之间由组件自动画分隔线）
-            GlassIconDropdownMenu(
-                show = sortMenuOpen,
-                onDismissRequest = { sortMenuOpen = false },
-                anchor = sortAnchor,
-                anchorContent = {
-                    Icon(
-                        imageVector = remember { MiuixIcons.Symbol.Sort1.toImageVector(defaultSize = 28.dp) },
-                        contentDescription = null,
-                    )
-                },
-                entries = listOf(
-                    DropdownEntry(
-                        items = AppSort.entries.map { option ->
-                            DropdownItem(
-                                text = option.label,
-                                selected = sort == option,
+            },
+            actions = {
+                TopBarStateContent(
+                    state = selectionMode,
+                    contentAlignment = Alignment.CenterEnd,
+                    label = "appPickerTopBarActions",
+                ) { raw ->
+                    if (raw == true) {
+                        // 多选态：全选 / 取消全选（只对当前筛选后的列表生效）
+                        val allSelected = apps.isNotEmpty() &&
+                            apps.all { selectedKeys[it.packageName] == true }
+                        GlassTopBarSelectAllAction(
+                            allSelected = allSelected,
+                            onToggleSelectAll = {
+                                if (allSelected) {
+                                    selectedKeys.clear()
+                                } else {
+                                    apps.forEach { selectedKeys[it.packageName] = true }
+                                }
+                            },
+                        )
+                    } else {
+                        // 普通态：搜索 → 排序 → 更多，三个按钮显式留 8.dp 间距
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GlassIconButton(
                                 onClick = {
-                                    sort = option
                                     sortMenuOpen = false
+                                    moreMenuOpen = false
+                                    searchExpanded = true
                                 },
+                                modifier = Modifier.glassSearchBarTransition(searchExpanded) {
+                                    searchBarAlpha.value
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.Search.toImageVector(defaultSize = 28.dp)
+                                    },
+                                    contentDescription = "搜索",
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                )
+                            }
+                            GlassIconButton(
+                                onClick = {
+                                    // 互斥：打开排序前先关掉「更多」
+                                    moreMenuOpen = false
+                                    sortMenuOpen = true
+                                },
+                                modifier = Modifier.glassPopupAnchor(sortAnchor, cornerRadius = 24.dp),
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.Sort1.toImageVector(defaultSize = 28.dp)
+                                    },
+                                    contentDescription = "排序",
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                    modifier = Modifier.glassPopupAnchorContent(sortAnchor),
+                                )
+                            }
+                            GlassIconButton(
+                                onClick = {
+                                    // 互斥：打开「更多」前先关掉排序
+                                    sortMenuOpen = false
+                                    moreMenuOpen = true
+                                },
+                                modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
+                            ) {
+                                Icon(
+                                    imageVector = remember {
+                                        MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                                    },
+                                    contentDescription = "更多",
+                                    tint = MiuixTheme.colorScheme.onSurface,
+                                    modifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            popups = { samplingBackdrop ->
+                // ## 菜单必须提交到 TopLayer
+                //
+                // Scaffold 的内容盒在 topBar 下面，GlassIconDropdownMenu 画在内容盒里
+                // 就会被顶栏裁掉、且顶栏按钮压到菜单上面（与设置页 DropdownPopup 同修法）。
+                TopLayer {
+                    // 排序：四项字段 → 分隔线 → 倒序
+                    GlassIconDropdownMenu(
+                        show = sortMenuOpen,
+                        onDismissRequest = { sortMenuOpen = false },
+                        anchor = sortAnchor,
+                        anchorContent = {
+                            Icon(
+                                imageVector = remember {
+                                    MiuixIcons.Symbol.Sort1.toImageVector(defaultSize = 28.dp)
+                                },
+                                contentDescription = null,
                             )
                         },
-                    ),
-                    DropdownEntry(
-                        items = listOf(
-                            DropdownItem(
-                                text = "倒序",
-                                selected = descending,
-                                onClick = {
-                                    descending = !descending
-                                    sortMenuOpen = false
+                        entries = listOf(
+                            DropdownEntry(
+                                items = AppSort.entries.map { option ->
+                                    DropdownItem(
+                                        text = option.label,
+                                        selected = sort == option,
+                                        onClick = {
+                                            sort = option
+                                            sortMenuOpen = false
+                                        },
+                                    )
                                 },
                             ),
+                            DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = "倒序",
+                                        selected = descending,
+                                        onClick = {
+                                            descending = !descending
+                                            sortMenuOpen = false
+                                        },
+                                    ),
+                                ),
+                            ),
                         ),
-                    ),
-                ),
-                backdrop = samplingBackdrop,
-                collapseOnSelection = false,
-            )
-
-            // 更多：三类过滤开关
-            GlassIconDropdownMenu(
-                show = moreMenuOpen,
-                onDismissRequest = { moreMenuOpen = false },
-                anchor = moreAnchor,
-                anchorContent = {
-                    Icon(
-                        imageVector = remember { MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp) },
-                        contentDescription = null,
+                        backdrop = samplingBackdrop,
+                        collapseOnSelection = false,
                     )
-                },
-                entries = listOf(
-                    DropdownEntry(
-                        items = listOf(
-                            DropdownItem(
-                                text = "显示系统应用",
-                                selected = showSystemApps,
-                                onClick = {
-                                    showSystemApps = !showSystemApps
-                                    moreMenuOpen = false
+
+                    // 更多：三类过滤开关
+                    GlassIconDropdownMenu(
+                        show = moreMenuOpen,
+                        onDismissRequest = { moreMenuOpen = false },
+                        anchor = moreAnchor,
+                        anchorContent = {
+                            Icon(
+                                imageVector = remember {
+                                    MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
                                 },
-                            ),
-                            DropdownItem(
-                                text = "显示系统框架应用",
-                                selected = showFrameworkApps,
-                                onClick = {
-                                    showFrameworkApps = !showFrameworkApps
-                                    moreMenuOpen = false
-                                },
-                            ),
-                            DropdownItem(
-                                text = "显示 Overlay 应用",
-                                selected = showOverlayApps,
-                                onClick = {
-                                    showOverlayApps = !showOverlayApps
-                                    moreMenuOpen = false
-                                },
+                                contentDescription = null,
+                            )
+                        },
+                        entries = listOf(
+                            DropdownEntry(
+                                items = listOf(
+                                    DropdownItem(
+                                        text = "显示系统应用",
+                                        selected = showSystemApps,
+                                        onClick = {
+                                            showSystemApps = !showSystemApps
+                                            moreMenuOpen = false
+                                        },
+                                    ),
+                                    DropdownItem(
+                                        text = "显示系统框架应用",
+                                        selected = showFrameworkApps,
+                                        onClick = {
+                                            showFrameworkApps = !showFrameworkApps
+                                            moreMenuOpen = false
+                                        },
+                                    ),
+                                    DropdownItem(
+                                        text = "显示 Overlay 应用",
+                                        selected = showOverlayApps,
+                                        onClick = {
+                                            showOverlayApps = !showOverlayApps
+                                            moreMenuOpen = false
+                                        },
+                                    ),
+                                ),
                             ),
                         ),
-                    ),
-                ),
-                backdrop = samplingBackdrop,
-                collapseOnSelection = false,
-            )
-            }
-        },
-    ) {
-        // 直接在 SettingsPage 的 LazyListScope 上注册 items：
-        // 若再包一层 LazyColumn，会在外层 LazyColumn 的 item 里测量到无限高度而崩溃。
-        val loaded = loadedApps
-        if (loaded == null || apps.isEmpty()) {
-            item(key = "apps-placeholder") {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .padding(top = 12.dp, bottom = 12.dp),
+                        backdrop = samplingBackdrop,
+                        collapseOnSelection = false,
+                    )
+                }
+
+                // 多选浮动工具栏（与下载页 / 转换记录页同一实现）
+                GlassSelectionToolbar(
+                    visible = selectionMode && selectedKeys.isNotEmpty(),
                 ) {
-                    Text(
-                        text = if (loaded == null) "正在读取应用列表…" else "没有符合条件的应用",
-                        style = MiuixTheme.textStyles.body1,
-                        color = MiuixTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(16.dp),
+                    GlassFloatingToolbar(
+                        backdrop = samplingBackdrop,
+                        cornerRadius = 20.dp,
+                    ) {
+                        GlassToolbarRow {
+                            GlassToolbarAction(
+                                icon = MiuixIcons.Symbol.Send,
+                                label = "发送",
+                                enabled = selectedKeys.isNotEmpty(),
+                                onClick = {
+                                    val targets = loadedApps.orEmpty()
+                                        .filter { selectedKeys[it.packageName] == true }
+                                    submitApps(targets)
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+        ) {
+            // 直接在 SettingsPage 的 LazyListScope 上注册 items：
+            // 若再包一层 LazyColumn，会在外层 LazyColumn 的 item 里测量到无限高度而崩溃。
+            val loaded = loadedApps
+            if (loaded == null || apps.isEmpty()) {
+                item(key = "apps-placeholder") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp),
+                    ) {
+                        Text(
+                            text = if (loaded == null) "正在读取应用列表…" else "没有符合条件的应用",
+                            style = MiuixTheme.textStyles.body1,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(16.dp),
+                        )
+                    }
+                }
+            } else {
+                items(
+                    count = apps.size,
+                    key = { index -> apps[index].packageName },
+                ) { index ->
+                    val app = apps[index]
+                    val key = app.packageName
+                    val checked = selectedKeys[key] == true
+                    AppRowCard(
+                        app = app,
+                        isFirst = index == 0,
+                        isLast = index == apps.lastIndex,
+                        selectionMode = selectionMode,
+                        checked = checked,
+                        onClick = {
+                            if (selectionMode) {
+                                if (checked) selectedKeys.remove(key) else selectedKeys[key] = true
+                            } else {
+                                submitApps(listOf(app))
+                            }
+                        },
+                        onLongClick = {
+                            // 长按进入多选（并把长按的这一项勾上），与下载页 / 转换记录页一致
+                            if (!selectionMode) {
+                                searchExpanded = false
+                                selection.selectionMode = true
+                            }
+                            selectedKeys[key] = true
+                        },
                     )
                 }
             }
-        } else {
-            items(
-                count = apps.size,
-                key = { index -> apps[index].packageName },
-            ) { index ->
-                val app = apps[index]
-                AppRowCard(
-                    app = app,
-                    isFirst = index == 0,
-                    isLast = index == apps.lastIndex,
-                    onClick = { onPick(app) },
-                )
-            }
         }
-    }
 
-    AppSearchOverlay(
-        expanded = searchExpanded,
-        onDismiss = { searchExpanded = false },
-        allApps = loadedApps.orEmpty(),
-        onPick = { app ->
-            searchExpanded = false
-            onPick(app)
-        },
-    )
+        AppSearchOverlay(
+            expanded = searchExpanded,
+            onDismiss = { searchExpanded = false },
+            allApps = loadedApps.orEmpty(),
+            onPick = { app ->
+                searchExpanded = false
+                submitApps(listOf(app))
+            },
+        )
     }
 }
 
@@ -358,7 +495,10 @@ private fun AppRowCard(
     app: AppListEntry,
     isFirst: Boolean,
     isLast: Boolean,
+    selectionMode: Boolean = false,
+    checked: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val icon by produceState<ImageBitmap?>(initialValue = null, key1 = app.packageName) {
@@ -378,7 +518,11 @@ private fun AppRowCard(
                 ),
             ),
         cornerRadius = 0.dp,
+        pressFeedbackType = PressFeedbackType.None,
+        showIndication = true,
+        holdDownState = selectionMode && checked,
         onClick = onClick,
+        onLongPress = onLongClick,
     ) {
         Row(
             modifier = Modifier
@@ -417,6 +561,14 @@ private fun AppRowCard(
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (selectionMode) {
+                Spacer(Modifier.size(12.dp))
+                // 勾选框只做显示，点击交给外层 Card，避免一次点击被消费两次
+                MiuixCheckbox(
+                    state = if (checked) ToggleableState.On else ToggleableState.Off,
+                    onClick = null,
                 )
             }
         }
@@ -515,7 +667,7 @@ internal data class AppListEntry(
     val isSystem: Boolean,
     /** 系统框架应用：`FLAG_SYSTEM` 且没有启动入口。 */
     val isFramework: Boolean,
-    /** Overlay 应用（`FLAG_OVERLAY`）。 */
+    /** Overlay 应用（RRO，`ApplicationInfo.isResourceOverlay()`）。 */
     val isOverlay: Boolean,
     /** 预先算好的拼音首字母串（扫描时算一次，搜索时直接比较）。 */
     val pinyinInitials: String = "",
@@ -524,25 +676,28 @@ internal data class AppListEntry(
 /**
  * 扫描已安装应用的**元数据**（不碰图标）。
  *
- * 走 `getInstalledApplications` 而不是 `queryIntentActivities(MAIN/LAUNCHER)`：
- * 后者天然看不到系统框架与 Overlay 包，而三个过滤开关正需要它们。
- * 但只有带启动入口的应用才是「可发送的应用」，所以额外查一次 launcher 集合来区分。
+ * ## 两个来源取并集（这是「195 能列出应用、196/197 列不出」的修复）
  *
- * **注意**：`getInstalledApplications` 受包可见性限制，manifest 必须有
- * `QUERY_ALL_PACKAGES`（已声明），否则只会返回自身 —— 上一版应用页只剩
- * 「应用 (1)」就是这个原因。
+ * - `queryIntentActivities(MAIN/LAUNCHER)`：manifest 的 `<queries>` 已声明这个 intent，
+ *   **不需要** `QUERY_ALL_PACKAGES` 就能拿到所有可启动应用 —— 195 版本走的就是这条路。
+ * - `getInstalledApplications`：受包可见性限制，必须配合 `QUERY_ALL_PACKAGES`（已声明）
+ *   才能拿到全部；它额外补上系统应用 / 系统框架 / Overlay。
+ *
+ * 两个来源按包名合并：即使某个 ROM 忽略了 `QUERY_ALL_PACKAGES`，可启动应用也绝不会消失。
  */
 internal fun loadAppMetadata(context: Context): List<AppListEntry> = runCatching {
     val pm = context.packageManager
-    val launcherPackages = runCatching {
+
+    val launcherInfos: List<ApplicationInfo> = runCatching {
         pm.queryIntentActivities(
             android.content.Intent(android.content.Intent.ACTION_MAIN)
                 .addCategory(android.content.Intent.CATEGORY_LAUNCHER),
             0,
-        ).mapNotNull { it.activityInfo?.packageName }.toSet()
-    }.getOrDefault(emptySet())
+        ).mapNotNull { it.activityInfo?.applicationInfo }
+    }.getOrDefault(emptyList())
+    val launcherPackages = launcherInfos.map { it.packageName }.toSet()
 
-    val installed = runCatching {
+    val installed: List<ApplicationInfo> = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0L))
         } else {
@@ -551,28 +706,40 @@ internal fun loadAppMetadata(context: Context): List<AppListEntry> = runCatching
         }
     }.getOrDefault(emptyList())
 
-    installed.mapNotNull { ai ->
-        val isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-        val isOverlay = (ai.flags and OVERLAY_FLAG) != 0
-        val hasLauncher = ai.packageName in launcherPackages
-        val isFramework = isSystem && !hasLauncher
+    // 合并：先放 getInstalledApplications 的结果，再把 launcher 里有、它没有的补进来
+    val byPackage = LinkedHashMap<String, ApplicationInfo>()
+    installed.forEach { ai -> byPackage[ai.packageName] = ai }
+    launcherInfos.forEach { ai -> if (ai.packageName !in byPackage) byPackage[ai.packageName] = ai }
 
-        val pkgInfo = runCatching { pm.getPackageInfo(ai.packageName, 0) }.getOrNull()
-        val label = runCatching { pm.getApplicationLabel(ai).toString() }
-            .getOrDefault(ai.packageName)
-        AppListEntry(
-            label = label,
-            packageName = ai.packageName,
-            versionName = pkgInfo?.versionName.orEmpty(),
-            sourceDir = ai.sourceDir,
-            apkSize = runCatching { java.io.File(ai.sourceDir).length() }.getOrDefault(0L),
-            firstInstallTime = pkgInfo?.firstInstallTime ?: 0L,
-            lastUpdateTime = pkgInfo?.lastUpdateTime ?: 0L,
-            isSystem = isSystem,
-            isFramework = isFramework,
-            isOverlay = isOverlay,
-            pinyinInitials = PinyinIndex.initials(label),
-        )
+    byPackage.values.mapNotNull { ai ->
+        // 单个应用解析失败不能拖垮整张列表（之前整个 mapNotNull 被外层 runCatching 包住，
+        // 任何一个包抛异常都会让整个列表变成空）
+        runCatching {
+            val isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            // ApplicationInfo 没有 FLAG_OVERLAY 常量；1 shl 7 是 FLAG_UPDATED_SYSTEM_APP（错的）。
+            // 真正的 RRO overlay 用 isResourceOverlay() 判断。
+            val isOverlay = ai.isResourceOverlay()
+            val hasLauncher = ai.packageName in launcherPackages
+            val isFramework = isSystem && !hasLauncher
+
+            val pkgInfo = runCatching { pm.getPackageInfo(ai.packageName, 0) }.getOrNull()
+            val label = runCatching { pm.getApplicationLabel(ai).toString() }
+                .getOrDefault(ai.packageName)
+            AppListEntry(
+                label = label,
+                packageName = ai.packageName,
+                versionName = pkgInfo?.versionName.orEmpty(),
+                sourceDir = ai.sourceDir ?: "",
+                apkSize = runCatching { java.io.File(ai.sourceDir ?: "").length() }
+                    .getOrDefault(0L),
+                firstInstallTime = pkgInfo?.firstInstallTime ?: 0L,
+                lastUpdateTime = pkgInfo?.lastUpdateTime ?: 0L,
+                isSystem = isSystem,
+                isFramework = isFramework,
+                isOverlay = isOverlay,
+                pinyinInitials = PinyinIndex.initials(label),
+            )
+        }.getOrNull()
     }.distinctBy { it.packageName }
 }.getOrDefault(emptyList())
 
@@ -624,6 +791,3 @@ private fun copyApkToCache(context: Context, sourceDir: String, label: String): 
     }
     out
 }.getOrNull()
-
-/** `ApplicationInfo.FLAG_OVERLAY`（API 29+ 才有常量，用字面量保证低版本可编译）。 */
-private const val OVERLAY_FLAG = 1 shl 7

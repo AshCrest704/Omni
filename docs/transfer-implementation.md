@@ -384,3 +384,69 @@ DataStore 异步读完才回真值，于是首帧先渲染默认值再动画到�
   首字母在扫描时算好缓存在 `AppListEntry.pinyinInitials`，搜索时纯字符串比较
 - rc06 的 `GlassSearchOverlay` **没有** `queryState` 参数（参考仓库是更新版本），
   查询文本从 content lambda 的 `query` 参数拿到
+
+
+## 12. 统一页面顶部间距、应用页长按多选、找回应用列表（198）
+
+### 12.1 顶部间距收敛为共享元素 `pageTopPadding`
+
+问题反复出现：媒体页（`HomeScreen`）和转换页（`ConvertScreen`）早期调过
+`top = innerPadding.calculateTopPadding() + 12.dp`，其他页面要么没加、要么各写各的。
+`SettingsPage` 这一路（应用选择 / 主题设置 / 传输记录 / 二维码 / 转换设置…）全都没有加，
+**应用选择页顶着标题的根因就是这个**。
+
+现在在 `core/ui/component/PageContentPadding.kt` 定义唯一来源：
+
+```kotlin
+val PageTopCardGap: Dp = 12.dp
+fun pageTopPadding(innerPadding: PaddingValues): Dp =
+    innerPadding.calculateTopPadding() + PageTopCardGap
+```
+
+所有 `Scaffold` 内容页的 `contentPadding.top` 必须写 `top = pageTopPadding(innerPadding)`，
+**不要再手写 `calculateTopPadding()`**。本轮已统一：
+
+| 页面 | 之前 | 现在 |
+|---|---|---|
+| `HomeScreen`（媒体） | `+ 12.dp` | `pageTopPadding(innerPadding)` |
+| `ConvertScreen`（转换） | `+ 12.dp` | `pageTopPadding(innerPadding)` |
+| `TransferScreen`（传输） | `+ 12.dp` | `pageTopPadding(innerPadding)` |
+| `ConvertRecordsScreen`（转换记录） | 未加 | `pageTopPadding(innerPadding)` |
+| `DownloadScreen`（下载） | 未加 | `pageTopPadding(innerPadding)` |
+| `SettingsScaffold` → `SettingsPage`（应用选择 / 设置 / 传输记录 / 二维码 / 转换设置等全部） | 未加 | `pageTopPadding(innerPadding)` |
+
+例外：`AboutScreen` 是 logo 主视觉页，logo 自带 `LogoTopGap = 52.dp` 的独立间距，
+不是「顶栏 + 卡片」结构，保留原有布局。
+
+`SettingsPage` 同时补了两个可选参数，供需要多选/动画标题的页面使用：
+`titleAlpha: (() -> Float)?`、`navigationIcon: (@Composable () -> Unit)?`。
+
+### 12.2 应用选择页长按多选（与下载页 / 转换记录页同一套）
+
+- 默认**单击 = 单选**：点一行 → 复制 APK → 交给传输页 → 返回（不变）。
+- **长按 = 进入多选**：`selection.selectionMode = true` 并勾选长按那一行。
+- 复用 `SelectionUiState` + `rememberSelectionTopBarTitle` + `GlassTopBarNavIcon`
+  （普通态返回箭头 / 多选态取消）+ `GlassTopBarSelectAllAction`（全选）
+  + `GlassSelectionToolbar` + `GlassFloatingToolbar` + `GlassToolbarAction("发送", Send)`
+  + `BackInterceptorHost`（返回键先退出多选）+ `ModalOverlayHost`。
+- 多选态点击行切换勾选，行尾显示 `MiuixCheckbox`（显示用，`onClick = null`，点击交给 Card）。
+- 底部工具栏「发送」：把选中的应用逐个复制 APK 到缓存然后一起交付。
+- 中继改为列表：`TransferAppPickRelay.PickedApp?` → `List<PickedApp>?`，
+  新增 `submitAll`；`TransferViewModel` 收集后逐条 `onFilePicked`（StateFlow 会合并快速发射，
+  逐条 submit 会丢中间项）。单选仍走 `submit`（内部包成单元素列表），同一通道。
+
+### 12.3 为什么 195 能拿到应用，196/197 拿不到
+
+- **195**：用 `queryIntentActivities(MAIN/LAUNCHER)`。manifest 的 `<queries>` 已声明这个 intent，
+  Android 11+ 包可见性下**无需任何权限**就能拿到全部有启动入口的应用。
+- **196**：改成 `getInstalledApplications()` 想连系统/框架/Overlay 一起列。
+  但该 API 受包可见性限制，`<queries>` 的 intent 声明**不能**让它返回其他包 →
+  只剩 Omni 自己（截图里的「应用 (1)」）。
+- **197**：加了 `<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />`。
+- **198（本轮）**：
+  1. **两个来源取并集**：`getInstalledApplications` ∪ `queryIntentActivities(MAIN/LAUNCHER)`。
+     即使某个 ROM 忽略 `QUERY_ALL_PACKAGES`，可启动应用也绝不会消失（回到 195 的行为），
+     系统应用 / 框架 / Overlay 由前者补齐。
+  2. 修 `isOverlay` 判断：之前用的 `1 shl 7` 实际是 `FLAG_UPDATED_SYSTEM_APP`（128），
+     会误伤更新的系统应用；改用 `ApplicationInfo.isResourceOverlay()`。
+  3. 单个应用解析失败不再拖垮整张列表（`mapNotNull` 内每项单独 `runCatching`）。
