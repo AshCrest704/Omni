@@ -283,3 +283,55 @@ DataStore 异步读完才回真值，于是首帧先渲染默认值再动画到�
   - 新增 `sharedTransferViewModel()`：取 Activity 作用域的同一个 ViewModel（传输主页/二维码/历史共用）
   - `TransferViewModel.init` 里身份生成 / 本机 IP / 配对码 / 同步目录 全部包进 `withContext(Dispatchers.IO)`
   - 二维码位图改用 `produceState` + `Dispatchers.Default` 后台生成，不阻塞首帧
+
+
+## 10. 应用选择页性能、排序过滤与分段 Tab 的模糊修复
+
+### 应用选择页「加载半天」
+
+旧实现三处问题叠加，进页面直接卡住：
+
+1. `remember { loadAppsWithIcon(context) }` 在**组合期主线程**同步跑完整扫描：
+   每个应用 `loadIcon`（解 drawable）+ `getPackageInfo`（IPC）+ `File.length()`，
+   几百个应用就是几百次 IPC 与位图分配；
+2. 图标在扫描阶段**全部**解码成 96px 位图常驻内存；
+3. 列表用 `SettingsGroup` + `forEach` 一次性组合所有行，没有虚拟化。
+
+现在：
+
+- 扫描走 `produceState` + `Dispatchers.IO`，`initialValue = null` 表示「未加载完」
+  （空列表无法区分加载中与真的没有应用，否则首帧会先闪「正在读取」再跳列表）；
+- 只取元数据，**图标按行懒加载**（每行自己的 `produceState` + IO），滚出组合即释放；
+- 列表改为 keyed `LazyColumn` items，只组合可见行；
+- 复制 APK 也放到 IO 线程。
+
+### 应用页顶栏：Sort1 排序 + More 过滤
+
+`GlassGroupedDropdown` 在 miuix rc06 与 main 分支**都不存在**（已核对源码与 docs），
+改用功能等价的 `GlassIconDropdownMenu` + `DropdownEntry`：
+它天然支持分组，**每组之间自动画分隔线**，正好满足「前四项排序、分隔线后是倒序」。
+
+- `Sort1` 菜单：应用名 / 包名 / 安装时间 / 更新时间 → 分隔线 → 倒序（默认**不**倒序）
+- `More` 菜单：显示系统应用 / 显示系统框架应用 / 显示 Overlay 应用
+
+数据来源从 `queryIntentActivities(MAIN/LAUNCHER)` 换成 `getInstalledApplications`：
+后者才看得到系统框架与 Overlay 包。再额外查一次 launcher 集合区分三类：
+
+| 类别 | 判定 |
+|---|---|
+| Overlay | `FLAG_OVERLAY`（`1 shl 7`，API 29+ 才有常量，用字面量保证低版本可编译） |
+| 框架 | `FLAG_SYSTEM` 且无 launcher 入口 |
+| 系统应用 | `FLAG_SYSTEM` 且有 launcher 入口 |
+| 用户应用 | 其余，**始终显示** |
+
+### 切 Tab 后渐进式模糊不消失
+
+- 现象：发送页上滑 → 切到接收页 → 再切回发送页，顶栏的渐进式模糊带一直糊着
+- 原因：两个 Tab **共用一个** `MiuixScrollBehavior`。它的 `state.collapsedFraction`
+  是被「哪一页正在滚」驱动的有状态对象；发送页滚上去后该值停在 1，
+  切到没滚过的接收页时没有任何东西把它重置回 0，
+  于是 `GlassTopAppBar` 的 `bandProgress` 恒为 1
+- 修法：每页各一份 `MiuixScrollBehavior` + `LazyListState`（Tab 固定 2 个，显式声明；
+  `MiuixScrollBehavior()` 本身是 `@Composable`，不能放进 `remember` 的 lambda）；
+  顶栏跟随 `tabState.selectedPage`（点击即刻生效的目标页）而不是 pager 的
+  `currentPage`（切页动画期间会在两页间翻转，会让模糊带抖动）

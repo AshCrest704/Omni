@@ -101,6 +101,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
@@ -138,16 +139,36 @@ fun TransferScreen(
     val scope = rememberCoroutineScope()
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
-    val scrollBehavior = MiuixScrollBehavior()
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
 
     // 顶部分段 Tab：接收文件 / 发送文件（与下载页同一套 TabPagerState + HorizontalPager）
     val tabs = remember { listOf("接收文件", "发送文件") }
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val tabState = rememberTabPagerState(pagerState)
-    // 每页各一个 LazyListState，切 Tab 各自记住滚动位置
-    val listStates = remember(tabs.size) { List(tabs.size) { LazyListState() } }
-    val currentListState = listStates.getOrNull(pagerState.currentPage) ?: listStates.first()
+
+    // ## 每页一份 ScrollBehavior（不要共用！）
+    //
+    // 之前两个 Tab 共用一个 `MiuixScrollBehavior`：它的 `state.collapsedFraction`
+    // 是**一个有状态对象**，被「哪一页正在滚」驱动。把发送页滚上去后 collapsedFraction = 1，
+    // 切到没滚过的接收页时没有任何东西把它重置回 0，
+    // 于是 `GlassTopAppBar` 的 `bandProgress` 一直是 1 —— 渐进式模糊带一直显示
+    // （就是截图里顶栏那层糊掉的样子）。
+    //
+    // 现在每页各自一份 behavior + listState，顶栏跟随当前页；
+    // 切页后新页的 behavior 从 0 开始，模糊带自然收起。
+    // `MiuixScrollBehavior()` 本身是 @Composable，不能放进 remember 的 lambda，
+    // 所以按页数显式调用两次（Tab 数固定为 2）。
+    val receiveScrollBehavior = MiuixScrollBehavior()
+    val sendScrollBehavior = MiuixScrollBehavior()
+    val receiveListState = rememberLazyListState()
+    val sendListState = rememberLazyListState()
+
+    // 顶栏跟随「选中的 Tab」而不是 pager 的 currentPage：
+    // 切页动画期间 currentPage 会在两页之间来回翻转，顶栏的模糊带会跟着抖；
+    // tabState.selectedPage 是点击即刻生效的目标页，切换时一步到位。
+    val topBarPage = tabState.selectedPage.coerceIn(0, tabs.lastIndex)
+    val scrollBehavior = if (topBarPage == 0) receiveScrollBehavior else sendScrollBehavior
+    val currentListState = if (topBarPage == 0) receiveListState else sendListState
     val isContentScrolled = rememberIsContentScrolled(scrollBehavior, currentListState)
 
     // More 菜单：GlassTransformPopup 的锚点与开关状态
@@ -453,13 +474,16 @@ fun TransferScreen(
                 overscrollEffect = null,
                 userScrollEnabled = !moreMenuOpen && !showAddSheet && !showTextDialog,
             ) { page ->
+                val pageScrollBehavior =
+                    if (page == 0) receiveScrollBehavior else sendScrollBehavior
+                val pageListState = if (page == 0) receiveListState else sendListState
                 LazyColumn(
-                    state = listStates[page],
+                    state = pageListState,
                     modifier = Modifier
                         .fillMaxSize()
                         .scrollEndHaptic()
-                        .overScrollVertical(scrollBehavior)
-                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                        .overScrollVertical(pageScrollBehavior)
+                        .nestedScroll(pageScrollBehavior.nestedScrollConnection),
                     contentPadding = PaddingValues(
                         // 首张卡片与顶栏（含分段 Tab）之间留 12.dp：
                         // Miuix 规范里分组卡片与标题/顶栏的外部间距是 12.dp

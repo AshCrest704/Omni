@@ -52,4 +52,7 @@ dependencies {
     // 覆盖 dagger-compiler 传递的 2.3.21：其内置解析器最高只认元数据 2.4.0，
     // Kotlin 2.5.0 编译产物会触发 Hilt 的 Metadata 版本异常
     ksp(libs.kotlin.metadata.jvm)
+
+    // 纯 JVM 单测（应用列表的过滤/排序逻辑不依赖 Android 框架）
+    testImplementation(libs.junit)
 }
