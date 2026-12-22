@@ -189,7 +189,7 @@ fun TransferAppPickerScreen(
         showSystemApps.toString(), showFrameworkApps.toString(), showOverlayApps.toString(),
     )
     LaunchedEffect(filterSignature) {
-        // 只在已经偏离顶部时滚动，首次进入不会产生多余动画
+        // 先动画滚回顶部（与切换「显示系统应用」等过滤的行为一致）
         if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
             listState.animateScrollToItem(0)
         }
@@ -198,6 +198,16 @@ fun TransferAppPickerScreen(
         appliedShowSystem = showSystemApps
         appliedShowFramework = showFrameworkApps
         appliedShowOverlay = showOverlayApps
+
+        // ## 关键：重排之后还要再重置一次滚动位置
+        //
+        // LazyColumn 会用 key 锚定「首个可见项」：排序 / 过滤让顺序变化后，
+        // 它会把旧首个可见项（旧排序里的第 0 个）在新顺序里的位置拉到顶部 ——
+        // 于是排序完列表并没有停在顶部：列表已滚动、顶栏却还是展开的大标题，
+        // 覆盖在内容上且没有渐进式模糊（之前截图里的现象）。
+        // scrollToItem(0) 会把「旧锚点」清掉并把列表钉回第 0 项，
+        // 保证排序与过滤切换后都回到顶部。
+        listState.scrollToItem(0)
     }
 
     val apps = remember(

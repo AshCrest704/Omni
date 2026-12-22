@@ -512,3 +512,17 @@ fun pageTopPadding(innerPadding: PaddingValues): Dp =
 - 去掉 `key(topBarPage)` 与切 Tab 的 `heightOffset` 回填逻辑 → 切 Tab 的 Tab 指示器动画恢复。
 - `isContentScrolled` 也改为从共享 `scrollBehavior.state`（contentOffset / overscrollOffset）
   派生（`derivedStateOf`，不在组合期逐帧读），顶栏的按钮浮起 / 模糊带与标题状态保持一致。
+
+
+## 15. 排序/过滤后强制回顶：清掉 LazyColumn 的 key 锚点（201）
+
+现象：点排序后列表并没有回到顶部（顶部大标题压在内容上、没有渐进式模糊）。
+
+根因：`LazyColumn` 用 **key 锚定首个可见项**。排序 / 过滤后顺序变了，它会把「旧的首个可见项」
+在新顺序里的位置仍拉到顶部 —— 于是列表看似停在中间（`firstVisibleItemIndex` 不再是 0），
+顶栏 `scrollBehavior` 的 `heightOffset` 又是 0（之前 at top）→ 大标题展开 + 内容滚动在下面。
+
+修法：`LaunchedEffect(filterSignature)` 里先按原逻辑 `animateScrollToItem(0)`，应用新的
+`applied*` 值之后，再调用一次 `listState.scrollToItem(0)` —— 它会把旧的 key 锚点
+（`requestPositionAndForgetLastKnownKey`）清掉并把列表钉回第 0 项。
+这样排序与「显示系统应用 / 框架 / Overlay」这些过滤切换的行为一致：都回顶部。
