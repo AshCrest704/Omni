@@ -459,7 +459,8 @@ fun TransferAppPickerScreen(
                     val key = app.packageName
                     val checked = selectedKeys[key] == true
                     AppRowCard(
-                        modifier = animatedListItem(animatePlacement = false),
+                        // 行换位保留共享过渡；列表滚动位置由 requestScrollToItem 固定。
+                        modifier = animatedListItem(),
                         app = app,
                         isFirst = index == 0,
                         isLast = index == apps.lastIndex,

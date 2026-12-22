@@ -235,9 +235,7 @@ fun SelectionCheckboxTransition(
  * 列表卡片出现 / 消失 / 移动的共享过渡（`LazyItemScope.animateItem()`）。
  *
  * 下载页 / 转换记录页删除、新增任务时用的就是这套默认 `animateItem()`；
- * 应用选择页可关闭换位动画，只保留出现 / 消失，避免排序时追随应用移动。
+ * 应用选择页的搜索、排序、过滤导致的增删与换位也复用这一份，
+ * 不在每个页面各自写 `Modifier.animateItem()`。
  */
-fun LazyItemScope.animatedListItem(
-    base: Modifier = Modifier,
-    animatePlacement: Boolean = true,
-): Modifier = if (animatePlacement) base.animateItem() else base.animateItem(placementSpec = null)
+fun LazyItemScope.animatedListItem(base: Modifier = Modifier): Modifier = base.animateItem()
