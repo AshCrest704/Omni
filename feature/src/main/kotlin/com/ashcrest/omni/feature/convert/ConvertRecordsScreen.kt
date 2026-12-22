@@ -56,6 +56,11 @@ import com.ashcrest.omni.core.ui.component.BackInterceptorHost
 import com.ashcrest.omni.core.ui.component.showRenameResult
 import com.ashcrest.omni.core.ui.component.showDeleteResult
 import com.ashcrest.omni.core.ui.component.rememberSelectionUiState
+import com.ashcrest.omni.core.ui.component.animatedListItem
+import com.ashcrest.omni.core.ui.component.SelectionCheckboxTransition
+import com.ashcrest.omni.core.ui.component.SelectionFloatingToolbar
+import com.ashcrest.omni.core.ui.component.SelectionSystemHost
+import com.ashcrest.omni.core.ui.component.rememberSelectionTopBar
 import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
 import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
 import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
@@ -180,8 +185,13 @@ private fun ConvertRecordsContent(
     val selectionMode = selection.selectionMode
     val selectedKeys = selection.selectedKeys
 
-    val (animatedTitle, animatedTitleAlpha) =
-        rememberSelectionTopBarTitle("转换记录", selectionMode, selectedKeys.size)
+    // 多选顶栏（标题 / 返回·取消 / 全选）：与下载页、应用选择页共用同一份实现
+    val topBar = rememberSelectionTopBar(
+        selection = selection,
+        baseTitle = "转换记录",
+        selectableKeys = state.tasks.map { it.taskKey },
+        label = "recordTopBar",
+    )
 
     // ---- 系统分享选中的结果文件 ----
     fun shareSelected() {
@@ -198,11 +208,7 @@ private fun ConvertRecordsContent(
         shareFiles(context, files, chooserTitle = "分享转换结果")
     }
 
-    ModalOverlayHost(
-        active = selectionMode || selection.deleteDialogOpen || selection.renameDialogOpen,
-    )
-
-    BackInterceptorHost { selection.handleBack() }
+    SelectionSystemHost(selection)
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -214,47 +220,18 @@ private fun ConvertRecordsContent(
                 // 有选中项「已选择 X 项」、一项没选「请选择项目」。
                 // 切换走 titleAlpha 淡出→换字→淡入的过渡
                 // （Miuix GlassTopAppBar 的 title 只接受 String）。
-                title = animatedTitle,
+                title = topBar.title,
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
                 expandable = rememberTopAppBarExpandable(),
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
-                titleAlpha = { baseTitleAlpha() * animatedTitleAlpha() },
+                titleAlpha = { baseTitleAlpha() * topBar.titleAlpha() },
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = isContentScrolled,
-                navigationIcon = {
-                    GlassTopBarNavIcon(
-                        selectionMode = selectionMode,
-                        onBack = onBack,
-                        onExitSelection = selection::exitSelection,
-                        label = "recordTopBarNav",
-                    )
-                },
-                actions = {
-                    val hasSelectable = state.tasks.isNotEmpty()
-                    val allSelected = hasSelectable &&
-                        state.tasks.all { selectedKeys[it.taskKey] == true }
-
-                    TopBarStateContent(
-                        state = selectionMode && hasSelectable,
-                        contentAlignment = Alignment.CenterEnd,
-                        label = "recordTopBarActions",
-                    ) { raw ->
-                        if (raw == true) {
-                            GlassTopBarSelectAllAction(
-                                allSelected = allSelected,
-                                onToggleSelectAll = {
-                                    if (allSelected) {
-                                        selectedKeys.clear()
-                                    } else {
-                                        state.tasks.forEach { selectedKeys[it.taskKey] = true }
-                                    }
-                                },
-                            )
-                        }
-                    }
-                },
+                navigationIcon = { topBar.NavigationIcon(onBack) },
+                // 本页普通态没有顶栏动作；多选态的全选由 topBar.Actions 统一渲染
+                actions = { topBar.Actions(normalVisible = false) {} },
             )
         },
     ) { innerPadding ->
@@ -312,7 +289,7 @@ private fun ConvertRecordsContent(
                         val checked = selectedKeys[key] == true
                         ConvertRecordCard(
                             // 删除/新增时淡入淡出 + 位移（key 已在 itemsIndexed 指定）
-                            modifier = Modifier.animateItem(),
+                            modifier = animatedListItem(),
                             task = task,
                             isFirst = index == 0,
                             isLast = index == state.tasks.lastIndex,
@@ -357,14 +334,11 @@ private fun ConvertRecordsContent(
             //
             // 与下载页共享 `GlassSelectionToolbar`：进出场动画、底部间距（24dp）、
             // 内边距全部来自同一份实现 —— 此前两边各写 24/32dp 导致对不齐。
-            GlassSelectionToolbar(
+            // 与下载页 / 应用选择页共用同一份多选工具栏容器
+            SelectionFloatingToolbar(
                 visible = selectionMode && selectedKeys.isNotEmpty(),
+                backdrop = if (blurEnabled) backdrop else null,
             ) {
-                GlassFloatingToolbar(
-                    backdrop = if (blurEnabled) backdrop else null,
-                    cornerRadius = 20.dp,
-                ) {
-                    GlassToolbarRow {
                             GlassToolbarAction(
                                 icon = MiuixIcons.Symbol.Edit,
                                 label = "重命名",
@@ -381,9 +355,7 @@ private fun ConvertRecordsContent(
                                 label = "删除",
                                 onClick = { selection.requestDelete() },
                             )
-                        }
-                    }
-                }
+            }
 
             // ---- 批量删除确认弹窗----
             DeleteTasksDialog(
@@ -639,27 +611,12 @@ private fun ConvertRecordCard(
             // 按目标状态渲染内容，切换走 `SizeTransform(clip = false)` +
             // folme spring —— 宽度从 0 弹开，勾选框才有「出现」的动画。
             endActions = {
-                AnimatedContent(
-                    targetState = selectionMode,
-                    transitionSpec = {
-                        (fadeIn(animationSpec = GlassMotion.fadeIn()) togetherWith
-                            fadeOut(animationSpec = GlassMotion.fadeOut()))
-                            .using(
-                                SizeTransform(clip = false) { _, _ ->
-                                    GlassMotion.springOf(0.85f, 0.3f)
-                                },
-                            )
-                    },
-                    contentAlignment = Alignment.CenterEnd,
+                // 多选态显示勾选框（带出现/消失动画）—— 与下载页、应用选择页共用
+                SelectionCheckboxTransition(
+                    selectionMode = selectionMode,
+                    checked = checked,
                     label = "recordEndAction",
-                ) { inSelection ->
-                    if (inSelection) {
-                        MiuixCheckbox(
-                            state = if (checked) ToggleableState.On else ToggleableState.Off,
-                            onClick = null,
-                        )
-                    }
-                }
+                )
             },
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         ) {

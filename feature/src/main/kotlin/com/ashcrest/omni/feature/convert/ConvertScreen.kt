@@ -50,6 +50,7 @@ import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.system.picker.VendorGalleryPickContract
 import com.ashcrest.omni.core.ui.component.CompactTag
+import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
@@ -272,15 +273,13 @@ fun ConvertScreen(
                     // 原来这里是「转换设置」入口（那个二级页已删除，输出位置移到了
                     // 设置主页）。记录本来是页面底部的一张卡片，现在独立成二级页 ——
                     // 逻辑与布局对齐下载页（同样的卡片 UI、同样的 TopLayer 宿主）。
-                    GlassIconButton(onClick = onOpenRecords) {
-                        Icon(
-                            imageVector = remember {
+                    TopBarIconButton(
+                    icon = remember {
                                 MiuixIcons.Symbol.ViewWatchOnWrist.toImageVector(defaultSize = 28.dp)
                             },
-                            contentDescription = "转换记录",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
+                    contentDescription = "转换记录",
+                    onClick = onOpenRecords,
+                )
                 },
             )
         },

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ashcrest.omni.core.ui.component.GroupGutter
+import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.effect.BgEffectBackground
 import com.ashcrest.omni.core.ui.component.horizontalCutoutPadding
@@ -186,15 +187,13 @@ fun AboutScreen(
                 isContentScrolled = isContentScrolled,
                 titleAlpha = { titleAlpha },
                 navigationIcon = {
-                    GlassIconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(
-                                defaultSize = 28.dp,
-                            ),
-                            contentDescription = "返回",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
+                    TopBarIconButton(
+                        icon = remember {
+                            MiuixIcons.Symbol.ChevronBackward.toImageVector(defaultSize = 28.dp)
+                        },
+                        contentDescription = "返回",
+                        onClick = onBack,
+                    )
                 },
             )
         },

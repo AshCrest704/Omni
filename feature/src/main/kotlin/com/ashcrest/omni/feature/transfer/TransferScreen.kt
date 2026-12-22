@@ -106,6 +106,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import com.ashcrest.omni.core.ui.component.pageTopPadding
+import com.ashcrest.omni.core.ui.component.TopBarIconButton
+import com.ashcrest.omni.core.ui.component.TopBarActionRow
+import androidx.compose.runtime.key
+import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 
 /**
@@ -171,6 +175,22 @@ fun TransferScreen(
     val scrollBehavior = if (topBarPage == 0) receiveScrollBehavior else sendScrollBehavior
     val currentListState = if (topBarPage == 0) receiveListState else sendListState
     val isContentScrolled = rememberIsContentScrolled(scrollBehavior, currentListState)
+
+    // ## 切 Tab 后把「新一页的顶栏状态」同步成与它自己的滚动位置一致
+    //
+    // 两个 Tab 的列表滚动程度通常不同，而每个 Tab 的 `MiuixScrollBehavior` 是独立实例：
+    // 切过去时它的 `heightOffset` 还是过去的旧值（或者 0），与当前列表的实际位置对不上 ——
+    // 于是出现「列表已经滚到底、顶栏还是大标题」或反过来（图 2 / 图 3 的不一致）。
+    // 这里等顶栏完成一次测量（`heightOffsetLimit` 写入）后，按 `canScrollBackward` 回填，
+    // 保证切到任何一页，顶栏的展开/收起都与该页的滚动位置一致。
+    LaunchedEffect(topBarPage) {
+        val state = scrollBehavior.state
+        // 新 behavior 的折叠上限还没被顶栏测量写入前是 -Float.MAX_VALUE
+        snapshotFlow { state.heightOffsetLimit }.first { it.isFinite() && it > -1_000_000f }
+        val scrolled = currentListState.canScrollBackward
+        state.heightOffset = if (scrolled) state.heightOffsetLimit else 0f
+        state.contentOffset = if (scrolled) state.heightOffsetLimit else 0f
+    }
 
     // More 菜单：GlassTransformPopup 的锚点与开关状态
     val moreAnchor = rememberGlassPopupAnchor()
@@ -389,6 +409,16 @@ fun TransferScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
+            // ## 为什么按 Tab 做 key
+            //
+            // Miuix 的 TopAppBarLayout 在 `onSizeChanged` 里给**当前** scrollBehavior 写
+            // `heightOffsetLimit`。切 Tab 时我们换了 scrollBehavior 实例（每页一份），
+            // 但顶栏尺寸没变 → onSizeChanged 不再触发 → 新 behavior 的 heightOffsetLimit
+            // 还停在初始的 -Float.MAX_VALUE → collapsedFraction 恒≈0 → 该 Tab 的顶栏
+            // 永远展开、不随滚动收起（图 2/图 3 不一致的根因：接收页会收起、发送页不会）。
+            // 用 key(topBarPage) 让顶栏在切页时重建，重新触发一次尺寸回调，
+            // 把新 behavior 的折叠上限补上 → 两个 Tab 的顶栏都跟随本页滚动状态。
+            key(topBarPage) {
             GlassTopAppBar(
                 title = "文件传输",
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
@@ -400,48 +430,41 @@ fun TransferScreen(
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = isContentScrolled,
                 navigationIcon = {
-                    GlassIconButton(onClick = onOpenQrPage) {
-                        Icon(
-                            imageVector = remember {
-                                MiuixIcons.Symbol.QrCode.toImageVector(defaultSize = 28.dp)
-                            },
-                            contentDescription = "二维码配对",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
+                    // 左上角与右上角共用同一个 TopBarIconButton
+                    TopBarIconButton(
+                        icon = remember {
+                            MiuixIcons.Symbol.QrCode.toImageVector(defaultSize = 28.dp)
+                        },
+                        contentDescription = "二维码配对",
+                        onClick = onOpenQrPage,
+                    )
                 },
                 actions = {
-                    // 多个动作按钮必须显式给间距：GlassTopAppBar 的 actions 是
-                    // 无间距的 Row，直接放两个 GlassIconButton 会贴在一起（官方示例
-                    // 同样是 Row(horizontalArrangement = spacedBy(8.dp))）。
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassIconButton(onClick = onOpenTransferHistory) {
-                            Icon(
-                                imageVector = remember {
-                                    MiuixIcons.Symbol.Send.toImageVector(defaultSize = 28.dp)
-                                },
-                                contentDescription = "传输历史",
-                                tint = MiuixTheme.colorScheme.onSurface,
-                            )
-                        }
-                        GlassIconButton(onClick = { startScan() }) {
-                            Icon(
-                                imageVector = remember { MiuixIcons.Symbol.Scan.toImageVector(defaultSize = 28.dp) },
-                                contentDescription = "扫码配对",
-                                tint = MiuixTheme.colorScheme.onSurface,
-                            )
-                        }
-                        GlassIconButton(
+                    // 多个动作按钮的统一间距走 TopBarActionRow（8.dp，与其它页面共享）
+                    TopBarActionRow {
+                        TopBarIconButton(
+                            icon = remember {
+                                MiuixIcons.Symbol.Send.toImageVector(defaultSize = 28.dp)
+                            },
+                            contentDescription = "传输历史",
+                            onClick = onOpenTransferHistory,
+                        )
+                        TopBarIconButton(
+                            icon = remember {
+                                MiuixIcons.Symbol.Scan.toImageVector(defaultSize = 28.dp)
+                            },
+                            contentDescription = "扫码配对",
+                            onClick = { startScan() },
+                        )
+                        TopBarIconButton(
+                            icon = remember {
+                                MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                            },
+                            contentDescription = "更多",
                             onClick = { moreMenuOpen = true },
                             modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-                        ) {
-                            Icon(
-                                imageVector = remember { MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp) },
-                                contentDescription = "更多",
-                                tint = MiuixTheme.colorScheme.onSurface,
-                                modifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                            )
-                        }
+                            iconModifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                        )
                     }
                 },
                 bottomContent = {
@@ -461,6 +484,7 @@ fun TransferScreen(
                     )
                 },
             )
+            }
         },
     ) { innerPadding ->
         Box(

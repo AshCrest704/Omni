@@ -182,6 +182,11 @@ class TransferViewModel @Inject constructor(
                 }
             }
         }
+        // 应用选择页首次打开要扫一遍已安装应用；这里先在后台热一遍缓存，
+        // 用户真正点「应用」时直接命中进程内缓存（AppListCache），不再等待扫描。
+        viewModelScope.launch {
+            AppListCache.load(appContext)
+        }
         // 应用选择二级页选中的应用经中继加入待发送列表
         viewModelScope.launch {
             TransferAppPickRelay.picked.filterNotNull().collect { apps ->

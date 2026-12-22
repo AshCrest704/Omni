@@ -57,6 +57,13 @@ import com.ashcrest.omni.core.ui.component.BackInterceptorHost
 import com.ashcrest.omni.core.ui.component.showRenameResult
 import com.ashcrest.omni.core.ui.component.showDeleteResult
 import com.ashcrest.omni.core.ui.component.rememberSelectionUiState
+import com.ashcrest.omni.core.ui.component.animatedListItem
+import com.ashcrest.omni.core.ui.component.TopBarIconButton
+import com.ashcrest.omni.core.ui.component.TopBarActionRow
+import com.ashcrest.omni.core.ui.component.SelectionCheckboxTransition
+import com.ashcrest.omni.core.ui.component.SelectionFloatingToolbar
+import com.ashcrest.omni.core.ui.component.SelectionSystemHost
+import com.ashcrest.omni.core.ui.component.rememberSelectionTopBar
 import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
 import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
 import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
@@ -249,15 +256,13 @@ private fun DownloadScreenContent(
     val selectionMode = selection.selectionMode
     val selectedKeys = selection.selectedKeys
 
-    ModalOverlayHost(
-        active = moreMenuOpen || selection.deleteDialogOpen || selection.renameDialogOpen || selection.selectionMode,
-    )
+    // 当前筛选页的可见 key（全选只对可见项生效）
+    val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
+    // 多选顶栏：标题 / 返回·取消 / 全选，三个多选页共用同一份实现
+    val topBar = rememberSelectionTopBar(selection, "下载", visibleKeys, "downloadTopBar")
 
-    val (animatedTitle, animatedTitleAlpha) =
-        rememberSelectionTopBarTitle("下载", selectionMode, selectedKeys.size)
-
-    // 返回：弹窗 → 多选 → 上一级（外壳统一处理系统返回键与边缘横滑）
-    BackInterceptorHost { selection.handleBack() }
+    // 返回：弹窗 → 多选 → 上一级；模态遮罩把页面自己的菜单也算进去
+    SelectionSystemHost(selection, extraModalActive = moreMenuOpen)
 
     // 用一个本地记住的「已应用下标」做去重，避免 StateFlow 的重复发射把动画重启。
     val selectedIndex = filters.indexOf(state.filter).coerceAtLeast(0)
@@ -291,7 +296,7 @@ private fun DownloadScreenContent(
                 // 一项没选「请选择项目」。切换走淡出→换字→淡入的过渡
                 // （Miuix GlassTopAppBar 的 title 只接受 String，无法放
                 // AnimatedContent；用 titleAlpha 做过渡，时长取 GlassMotion 规格）。
-                title = animatedTitle,
+                title = topBar.title,
                 // 渐进式模糊：顶栏顶部最强（32dp）、向下渐变到清晰。
                 // 需要非空 backdrop + 运行时 shader 支持，否则自动回退渐变 band。
                 // 小窗/分屏保持开启，只有极端小窗口才降级（见 allowProgressiveBlur 注释）。
@@ -302,93 +307,28 @@ private fun DownloadScreenContent(
                 contentModifier = Modifier.topBarStartInset(),
                 centerObstructionStart = LocalTopAppBarCenterObstructionStart.current,
                 // 收起侧栏后标题淡出：此时整条内容横贯屏幕，标题多余
-                titleAlpha = { baseTitleAlpha() * animatedTitleAlpha() },
+                titleAlpha = { baseTitleAlpha() * topBar.titleAlpha() },
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
                 // 判定来自 rememberIsContentScrolled。
                 isContentScrolled = isContentScrolled,
-                navigationIcon = {
-                    GlassTopBarNavIcon(
-                        selectionMode = selectionMode,
-                        onBack = onBack,
-                        onExitSelection = selection::exitSelection,
-                        label = "downloadTopBarNav",
-                    )
-                },
+                navigationIcon = { topBar.NavigationIcon(onBack) },
                 actions = {
-                    // ## 三种状态
-                    //
-                    // 1. **普通态**：`More` → 批量操作菜单（全部开始 / 全部暂停）
-                    // 2. **多选态**：`SelectAll` → 全选当前页可见项
-                    // 3. **「已完成」页普通态**：**完全隐藏**
-                    //
-                    // 第 3 条的原因：「已完成」页没有任何可开始/暂停的任务，
-                    // 那个 More 菜单点开全是空操作。
-                    // 但长按卡片进入多选后仍要能全选（清空记录/删除），
-                    // 所以只隐藏普通态的 More，不动多选态的 SelectAll。
-                    val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
-                    val allSelected = visibleKeys.isNotEmpty() &&
-                        visibleKeys.all { selectedKeys[it] == true }
-                    val canSelectAll = visibleKeys.isNotEmpty()
-                    // 「已完成」页普通态不显示任何按钮
+                    // 多选态 → 全选；普通态 → More（「已完成」页普通态隐藏）；
+                    // 状态切换的动画与内容由 rememberSelectionTopBar 统一处理。
                     val hideInDoneTab = state.filter == DownloadViewModel.Filter.DONE && !selectionMode
-
-                    // ## 动画 key 必须把「是否隐藏」也算进去
-                    //
-                    // 早先 `hideInDoneTab` 只在内容里做 `if`，`AnimatedContent`
-                    // 的 targetState 仍是 `selectionMode && canSelectAll` ——
-                    // 切到「已完成」时 targetState 没变，组件不认为需要过渡，
-                    // 于是按钮**直接消失、没有动画**。
-                    //
-                    // 现在把这个布尔并进 key：hidden 态也成为一个独立的
-                    // target，进出场自然走同一套 alpha/scale 过渡。
-                    val showSelectAllButton = selectionMode && canSelectAll
-                    val actionState = when {
-                        showSelectAllButton -> 1
-                        hideInDoneTab -> 2
-                        else -> 0
-                    }
-
-                    TopBarStateContent(
-                        state = actionState,
-                        contentAlignment = Alignment.CenterEnd,
-                        label = "downloadTopBarActions",
-                    ) { stateKey ->
-                        when (stateKey) {
-                            1 -> {
-                                GlassTopBarSelectAllAction(
-                                    allSelected = allSelected,
-                                    onToggleSelectAll = {
-                                        if (allSelected) {
-                                            selectedKeys.clear()
-                                        } else {
-                                            visibleKeys.forEach { selectedKeys[it] = true }
-                                        }
-                                    },
-                                )
-                            }
-
-                            0 -> {
-                                GlassIconButton(
-                                    onClick = { moreMenuOpen = true },
-                                    modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = remember {
-                                            MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
-                                        },
-                                        contentDescription = "更多操作",
-                                        tint = MiuixTheme.colorScheme.onSurface,
-                                        modifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                                    )
-                                }
-                            }
-
-                            // 2 = 「已完成」页普通态：什么都不画。
-                            // 仍保留一个 0 尺寸占位，让 AnimatedContent 有
-                            // 一个「空态」可过渡（否则会退回 0 尺寸被裁切）。
-                            else -> Unit
+                    topBar.Actions(normalVisible = !hideInDoneTab) {
+                        TopBarActionRow {
+                            TopBarIconButton(
+                                icon = remember {
+                                    MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                                },
+                                contentDescription = "更多操作",
+                                onClick = { moreMenuOpen = true },
+                                modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
+                                iconModifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                            )
                         }
                     }
                 },
@@ -499,7 +439,7 @@ private fun DownloadScreenContent(
                             TaskCard(
                                 // 删除/新增时淡入淡出 + 位移。`key` 已在 itemsIndexed 指定，
                                 // animateItem 才能区分「消失的那一项」与「剩下的项」。
-                                modifier = Modifier.animateItem(),
+                                modifier = animatedListItem(),
                                 task = task,
                                 selectionMode = selectionMode,
                                 checked = checked,
@@ -630,15 +570,11 @@ private fun DownloadScreenContent(
                 //
                 // 进出场动画、底部间距、内边距全部由 `GlassSelectionToolbar`
                 // 统一提供（与转换记录页共享同一份实现，间距不会再对不齐）。
-                GlassSelectionToolbar(
+                // 多选浮动工具栏：容器（进出场 / 底部 inset / 间距）走共享的 SelectionFloatingToolbar
+                SelectionFloatingToolbar(
                     visible = selectionMode && selectedKeys.isNotEmpty(),
+                    backdrop = if (blurEnabled) backdrop else null,
                 ) {
-                    GlassFloatingToolbar(
-                        backdrop = if (blurEnabled) backdrop else null,
-                        // `cornerRadius = 20.dp`（带文字时两端不宜过圆）
-                        cornerRadius = 20.dp,
-                    ) {
-                        GlassToolbarRow {
                                 GlassToolbarAction(
                                     icon = MiuixIcons.Symbol.Edit,
                                     label = "重命名",
@@ -670,9 +606,7 @@ private fun DownloadScreenContent(
                                         selection.requestDelete()
                                     },
                                 )
-                            }
-                        }
-                    }
+                }
 
         // ---- 删除确认弹窗（GlassDialog）----
         //
@@ -907,42 +841,22 @@ private fun TaskCard(
             // endActions 恒定存在，内部用 AnimatedContent 在勾选框与操作按钮之间
             // 做交叉淡入淡出 + 宽度过渡（SizeTransform(clip = false) 不裁剪内容）。
             endActions = {
-                AnimatedContent(
-                    targetState = if (selectionMode) TaskAction.CHECKBOX else TaskAction.PRIMARY,
-                    transitionSpec = {
-                        (fadeIn(animationSpec = GlassMotion.fadeIn()) togetherWith
-                            fadeOut(animationSpec = GlassMotion.fadeOut()))
-                            .using(
-                                SizeTransform(clip = false) { _, _ ->
-                                    GlassMotion.springOf(0.85f, 0.3f)
-                                },
-                            )
-                    },
-                    contentAlignment = Alignment.CenterEnd,
+                // 普通态显示操作按钮、多选态换成勾选框（带出现/消失动画）——
+                // 与转换记录页、应用选择页共用同一份 SelectionCheckboxTransition
+                SelectionCheckboxTransition(
+                    selectionMode = selectionMode,
+                    checked = checked,
                     label = "taskEndAction",
-                ) { action ->
-                    when (action) {
-                        TaskAction.CHECKBOX -> {
-                            MiuixCheckbox(
-                                state = if (checked) ToggleableState.On else ToggleableState.Off,
-                                // 点击交给外层 `Card` 的 `onClick`，这里只做显示，
-                                // 避免勾选框与卡片各自消费一次点击
-                                onClick = null,
-                            )
-                        }
-
-                        TaskAction.PRIMARY -> {
-                            if (primaryAction != null) {
-                                TextButton(
-                                    text = primaryAction.first,
-                                    onClick = primaryAction.second,
-                                    minWidth = ButtonDefaults.MinWidth,
-                                    minHeight = ButtonDefaults.MinHeight,
-                                    cornerRadius = ButtonDefaults.CornerRadius,
-                                    colors = ButtonDefaults.textButtonColors(),
-                                )
-                            }
-                        }
+                ) {
+                    if (primaryAction != null) {
+                        TextButton(
+                            text = primaryAction.first,
+                            onClick = primaryAction.second,
+                            minWidth = ButtonDefaults.MinWidth,
+                            minHeight = ButtonDefaults.MinHeight,
+                            cornerRadius = ButtonDefaults.CornerRadius,
+                            colors = ButtonDefaults.textButtonColors(),
+                        )
                     }
                 }
             },
@@ -1086,10 +1000,4 @@ private val RowCornerRadius = 16.dp
  * 这样状态切换时它才知道该播哪个方向的过渡。用两个布尔（`selectionMode` /
  * `hasPrimary`）会组合出 4 种状态，语义也更含糊。
  */
-private enum class TaskAction {
-    /** 多选态：显示勾选框 */
-    CHECKBOX,
 
-    /** 普通态：显示暂停 / 继续 / 重试按钮 */
-    PRIMARY,
-}

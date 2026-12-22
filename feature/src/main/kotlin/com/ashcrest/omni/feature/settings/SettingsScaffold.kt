@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
+import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.TopLayer
@@ -110,6 +112,8 @@ internal fun SettingsPage(
     actions: @Composable RowScope.() -> Unit = {},
     popups: @Composable BoxScope.(Backdrop?) -> Unit = {},
     dialogs: @Composable (Backdrop?) -> Unit = {},
+    // 列表滚动状态：默认内部 remember；需要「排序/筛选后滚回顶部」的页面可传自己的进来
+    listState: LazyListState = rememberLazyListState(),
     // list 必须放最后：调用点用尾随 lambda 传列表内容
     list: LazyListScope.() -> Unit,
 ) {
@@ -131,6 +135,7 @@ internal fun SettingsPage(
             actions = actions,
             popups = popups,
             dialogs = dialogs,
+            listState = listState,
             list = list,
         )
     }
@@ -148,10 +153,10 @@ private fun SettingsPageContent(
     actions: @Composable RowScope.() -> Unit,
     popups: @Composable BoxScope.(Backdrop?) -> Unit,
     dialogs: @Composable (Backdrop?) -> Unit,
+    listState: LazyListState,
     list: LazyListScope.() -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
-    val listState = rememberLazyListState()
     // `PaddingValues` 的 start/end 要按布局方向解算（RTL 下互换），所以需要布局方向
     val layoutDirection = LocalLayoutDirection.current
     // 宽屏侧边栏让位宽度。窄屏 / 非 MainShell 场景下 LocalSidebarStartInset
@@ -206,15 +211,14 @@ private fun SettingsPageContent(
                 scrollBehavior = scrollBehavior,
                 navigationIcon = navigationIcon ?: {
                     if (onBack != null) {
-                        GlassIconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(
-                                    defaultSize = 28.dp,
-                                ),
-                                contentDescription = "返回",
-                                tint = MiuixTheme.colorScheme.onSurface,
-                            )
-                        }
+                        // 左上角返回按钮与右上角动作共用 TopBarIconButton
+                        TopBarIconButton(
+                            icon = remember {
+                                MiuixIcons.Symbol.ChevronBackward.toImageVector(defaultSize = 28.dp)
+                            },
+                            contentDescription = "返回",
+                            onClick = onBack,
+                        )
                     }
                 },
                 actions = actions,

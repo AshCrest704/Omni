@@ -450,3 +450,49 @@ fun pageTopPadding(innerPadding: PaddingValues): Dp =
   2. 修 `isOverlay` 判断：之前用的 `1 shl 7` 实际是 `FLAG_UPDATED_SYSTEM_APP`（128），
      会误伤更新的系统应用；改用 `ApplicationInfo.isResourceOverlay()`。
   3. 单个应用解析失败不再拖垮整张列表（`mapNotNull` 内每项单独 `runCatching`）。
+
+
+## 13. 多选 / 顶栏 / 卡片动画收成共享元素 + 应用列表性能 + 切 Tab 顶栏一致性（199）
+
+### 13.1 共享元素清单（`core/ui/component`）
+
+| 元素 | 文件 | 作用 |
+|---|---|---|
+| `TopBarIconButton` | `TopBarElements.kt` | 顶栏图标按钮，**左上角与右上角同一元素**（尺寸 / 材质 / 锚点修饰符一致） |
+| `TopBarActionRow` | `TopBarElements.kt` | 顶栏动作按钮组，统一 8.dp 间距（修「两个按钮挨太近」） |
+| `rememberSelectionTopBar` → `SelectionTopBar` | `SelectionComponents.kt` | 多选顶栏：标题（普通 ↔ 已选择 N 项）、返回/取消两态图标、全选动作 |
+| `SelectionFloatingToolbar` | `SelectionComponents.kt` | 底部浮动工具栏容器（GlassSelectionToolbar + GlassFloatingToolbar + GlassToolbarRow） |
+| `SelectionSystemHost` | `SelectionComponents.kt` | 返回键逐级处理（弹窗 → 多选 → 上一级）+ 模态遮罩登记 |
+| `SelectionCheckboxTransition` | `SelectionComponents.kt` | 行尾「普通内容 ↔ 勾选框」出现/消失动画（始终组合，避免 AnimatedVisibility 首帧不播） |
+| `LazyItemScope.animatedListItem()` | `SelectionComponents.kt` | 列表卡片出现/消失/位移过渡（`animateItem()`） |
+| `pageTopPadding` | `PageContentPadding.kt` | 顶栏与首张卡片之间统一的 12.dp（第 12 节） |
+
+迁移范围：下载页、转换记录页、应用选择页（多选三件套 + 勾选框动画 + 卡片动画）；
+传输页 / 媒体页 / 转换页 / 关于页 / 设置页骨架（顶栏图标按钮与动作组）。
+
+### 13.2 应用列表性能
+
+| 问题 | 处理 |
+|---|---|
+| 每次进页面都重扫（等一会儿） | `AppListCache`：首次 IO 扫描后常驻；`TransferViewModel.init` 后台预热 |
+| 逐包 `getPackageInfo`（N 次 IPC） | 改用一次 `getInstalledPackages(0)`，只有 launcher 兜底来源才补单包查询 |
+| 同一应用图标反复解码 | `AppIconCache`（LruCache 160），`produceState` 首帧直接用缓存 |
+| 搜索时逐项 lowercase / 拼串 | `AppListEntry.searchIndex`（扫描时预拼小写索引），搜索一次 `contains` |
+| 打开搜索先铺全量列表 | 空查询不再返回全量；关闭（`expanded = false`）时不再组合结果列表，让收起动画不再被拖住 |
+
+### 13.3 排序 / 筛选：先回顶部再应用
+
+排序与筛选拆成「菜单选中值」和「列表实际使用的 applied 值」：
+选择变化 → `animateScrollToItem(0)` 动画回顶 → 再切换 applied 值，配合
+`animatedListItem()` 做换位/增删过渡（不再在列表中间错位、也不再把大标题压在内容上）。
+
+### 13.4 传输页切 Tab 顶栏一致
+
+两个原因：
+1. Miuix `TopAppBarLayout` 只在 `onSizeChanged` 时把 `heightOffsetLimit` 写进**当前**
+   scrollBehavior；切 Tab 换了 behavior 但尺寸没变 → 新 behavior 的折叠上限还是
+   `-Float.MAX_VALUE` → 该页顶栏永远展开（图 3）。修法：`key(topBarPage)` 包住顶栏，
+   切页时重建并重新测量。
+2. 新 behavior 的 `heightOffset` 与列表实际滚动位置无关 → 追加以
+   `snapshotFlow { heightOffsetLimit }` 等待测量完成后，按 `canScrollBackward`
+   回填 `heightOffset` / `contentOffset`，保证任何 Tab 的顶栏都与其滚动状态一致。

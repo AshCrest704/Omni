@@ -54,6 +54,7 @@ import com.ashcrest.omni.core.common.media.MediaType
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.ui.component.CompactTag
+import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
@@ -208,15 +209,13 @@ fun HomeScreen(
                 isContentScrolled = isContentScrolled,
                 actions = {
                     // 右上角：悬浮圆形玻璃按钮 → 下载任务中心（不再显示文字）
-                    GlassIconButton(onClick = onNavigateToDownloads) {
-                        Icon(
-                            imageVector = remember {
+                    TopBarIconButton(
+                    icon = remember {
                                 MiuixIcons.Symbol.Download.toImageVector(defaultSize = 28.dp)
                             },
-                            contentDescription = "查看下载任务",
-                            tint = MiuixTheme.colorScheme.onSurface,
-                        )
-                    }
+                    contentDescription = "查看下载任务",
+                    onClick = onNavigateToDownloads,
+                )
                 },
             )
         },
