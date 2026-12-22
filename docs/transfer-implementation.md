@@ -526,3 +526,20 @@ fun pageTopPadding(innerPadding: PaddingValues): Dp =
 `applied*` 值之后，再调用一次 `listState.scrollToItem(0)` —— 它会把旧的 key 锚点
 （`requestPositionAndForgetLastKnownKey`）清掉并把列表钉回第 0 项。
 这样排序与「显示系统应用 / 框架 / Overlay」这些过滤切换的行为一致：都回顶部。
+
+
+## 16. 转换格式：同类型多选，一起转换（202）
+
+- 「图片 / 视频」按钮改用 `VendorGalleryMultiPickContract("image/*" / "video/*")`
+  （新增 mimeType 参数，null 仍为媒体页的图片+视频混合多选）；
+  「文件」按钮改用 `ActivityResultContracts.OpenMultipleDocuments()`。
+- `ConvertViewModel`：
+  - `UiState.sources: List<SourceFile>`（`source` 保留为 `sources.firstOrNull()` 的兼容 getter）；
+  - `onSourcesPicked(context, uris)`：逐个读元信息 → **只保留与第一个文件同 FormatKind 的文件**
+    （不同类型被忽略的数量写进 `UiState.notice`，UI 用 Toast 展示后 `clearNotice()`）；
+  - `commonTargets(sources)`：对所有源文件可用目标取**交集**（选出来的目标对每个文件都有效，
+    例如 jpg+png 时不会再出现 jpg→jpg / png→png 这类自我转换）；
+  - `startConvert()`：每个源文件各 `enqueue` 一个任务（taskKey 带时间戳 + 序号 + 文件名），
+    共用同一个 `selectedTarget`。
+- `ConvertScreen`：`SourceCard` 接收 `sources`；单选沿用原缩略图行，多选显示「已选择 N 个文件 /
+  类型 · 共 XX MB」+ 逐文件行（缩略图 + 名称 + 类型/大小标签）；开始按钮 Toast 带上数量。

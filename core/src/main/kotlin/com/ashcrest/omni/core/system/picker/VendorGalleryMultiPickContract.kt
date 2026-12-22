@@ -20,10 +20,17 @@ import androidx.activity.result.contract.ActivityResultContract
  *
  * 结果同时从 `intent.data` 与 `intent.clipData` 汇总（多选时系统放在 clipData）。
  */
-class VendorGalleryMultiPickContract : ActivityResultContract<Unit, List<Uri>>() {
+class VendorGalleryMultiPickContract(
+    /** 限定 MIME（如图片 `image` 通配、视频 `video` 通配）；null 表示图片 + 视频混合多选（媒体页用）。 */
+    private val mimeType: String? = null,
+) : ActivityResultContract<Unit, List<Uri>>() {
 
     override fun createIntent(context: Context, input: Unit): Intent {
-        val mimeTypes = arrayOf("image/*", "video/*")
+        val mimeTypes = when {
+            mimeType.isNullOrBlank() -> arrayOf("image/*", "video/*")
+            else -> arrayOf(mimeType)
+        }
+        val typeValue = if (mimeTypes.size == 1) mimeTypes[0] else "*/*"
 
         GalleryPickerProviders.forEach { provider ->
             val component = ComponentName(provider.packageName, provider.activityName)
@@ -34,7 +41,7 @@ class VendorGalleryMultiPickContract : ActivityResultContract<Unit, List<Uri>>()
                 return Intent(provider.action).apply {
                     this.component = component
                     // 混合类型（图片 + 视频）只能用 */* 并配合 EXTRA_MIME_TYPES
-                    type = "*/*"
+                    type = typeValue
                     putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
                     putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -44,7 +51,7 @@ class VendorGalleryMultiPickContract : ActivityResultContract<Unit, List<Uri>>()
 
         // 全都不存在 → 官方 Photo Picker（多选）
         return Intent(MediaStore.ACTION_PICK_IMAGES).apply {
-            type = "*/*"
+            type = typeValue
             putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes)
             putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 100)
         }

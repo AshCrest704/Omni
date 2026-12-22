@@ -75,11 +75,19 @@ class ConvertViewModel @Inject constructor(
      * - `keepSource`：`ConvertManager` 从不读 `convertKeepSource`，设置是断线的
      */
     data class UiState(
-        val source: SourceFile? = null,
+        /** 已选源文件（同一种数据类型，可多个，一起转换）。 */
+        val sources: List<SourceFile> = emptyList(),
         val availableTargets: List<TargetFormat> = emptyList(),
         val selectedTarget: TargetFormat? = null,
         val tasks: List<ConvertTaskEntity> = emptyList(),
-    )
+        /** 一次性提示（例如「已忽略不同类型文件」），由 UI 用 Toast 展示后调 [clearNotice]。 */
+        val notice: String? = null,
+        /** 提示的版本号：变化时 UI 重新弹出一次（notice 为同一句话也能再提示）。 */
+        val noticeToken: Long = 0L,
+    ) {
+        /** 兼容旧调用点：第一个源文件。 */
+        val source: SourceFile? get() = sources.firstOrNull()
+    }
 
     private val _local = MutableStateFlow(UiState())
 
@@ -95,45 +103,85 @@ class ConvertViewModel @Inject constructor(
      *
      * 从 `contentResolver` 读元信息；读不到时用文件名兜底推断类型。
      */
-    fun onSourcePicked(context: android.content.Context, uri: Uri) {
+    fun onSourcePicked(context: android.content.Context, uri: Uri) =
+        onSourcesPicked(context, listOf(uri))
+
+    /**
+     * 多选源文件。
+     *
+     * ## 同种数据类型约束
+     *
+     * 只保留与第一个文件相同 [FormatKind] 的文件（比如选了 3 张图片 + 1 个视频，只留图片）；
+     * 被丢弃的数量通过 [UiState.notice] 提示。所有文件共享同一个目标格式
+     * （[commonTargets] 取每个文件可用目标的交集）。
+     */
+    fun onSourcesPicked(context: android.content.Context, uris: List<Uri>) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
             val resolver = context.contentResolver
-            val mime = resolver.getType(uri).orEmpty()
-
-            var name = "未命名文件"
-            var size = 0L
-            runCatching {
-                resolver.query(
-                    uri,
-                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-                    null,
-                    null,
-                    null,
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-                        if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
-                        if (sizeIndex >= 0) size = cursor.getLong(sizeIndex)
+            val files = uris.map { uri ->
+                val mime = resolver.getType(uri).orEmpty()
+                var name = "未命名文件"
+                var size = 0L
+                runCatching {
+                    resolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            if (nameIndex >= 0) name = cursor.getString(nameIndex) ?: name
+                            if (sizeIndex >= 0) size = cursor.getLong(sizeIndex)
+                        }
                     }
-                }
-            }.onFailure { Timber.w(it, "读取文件信息失败") }
+                }.onFailure { Timber.w(it, "读取文件信息失败") }
+                SourceFile(uri = uri.toString(), name = name, mime = mime, size = size)
+            }
 
-            val source = SourceFile(
-                uri = uri.toString(),
-                name = name,
-                mime = mime,
-                size = size,
-            )
+            // 同种数据类型：以第一个文件的 kind 为准（未知类型不限制）
+            val firstKind = files.firstOrNull()?.kind ?: FormatKind.UNKNOWN
+            val sameKind = if (firstKind == FormatKind.UNKNOWN) {
+                files
+            } else {
+                files.filter { it.kind == firstKind }
+            }
+            val dropped = files.size - sameKind.size
+            val targets = commonTargets(sameKind)
 
-            val targets = runCatching { targetsFor(source) }.getOrDefault(emptyList())
-
-            _local.value = _local.value.copy(
-                source = source,
+            val prev = _local.value
+            _local.value = prev.copy(
+                sources = sameKind,
                 availableTargets = targets,
                 selectedTarget = targets.firstOrNull(),
+                notice = if (dropped > 0) {
+                    "已忽略 $dropped 个不同类型的文件，仅保留同类型的 ${sameKind.size} 个"
+                } else {
+                    null
+                },
+                noticeToken = if (dropped > 0) prev.noticeToken + 1 else prev.noticeToken,
             )
         }
+    }
+
+    /** 多选时必须所有文件都支持同一目标：取交集（保证选出来的格式对每个文件都有效）。 */
+    private fun commonTargets(sources: List<SourceFile>): List<TargetFormat> {
+        if (sources.isEmpty()) return emptyList()
+        return sources
+            .map { targetsFor(it) }
+            .reduce { acc, list ->
+                val keys = list.map { it.key }.toSet()
+                acc.filter { it.key in keys }
+            }
+            .distinctBy { it.key }
+    }
+
+    /** UI 已展示提示后清掉，避免重组时重复弹 Toast。 */
+    fun clearNotice() {
+        _local.value = _local.value.copy(notice = null)
     }
 
     /**
@@ -247,24 +295,28 @@ class ConvertViewModel @Inject constructor(
         _local.value = _local.value.copy(selectedTarget = target)
     }
 
-    /** 提交转换 */
+    /** 提交转换：每个已选源文件各入队一个任务，共用同一个目标格式。 */
     fun startConvert() {
         val current = _local.value
-        val source = current.source ?: return
+        val sources = current.sources
         val target = current.selectedTarget ?: return
+        if (sources.isEmpty()) return
 
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
-            val request = ConvertRequest(
-                taskKey = "convert:${System.currentTimeMillis()}:${source.name}",
-                sourceUri = source.uri,
-                sourceName = source.name,
-                sourceMime = source.mime,
-                sourceSize = source.size,
-                target = target,
-                outputTreeUri = settings.convertOutputTreeUri,
-            )
-            convertManager.enqueue(request)
+            val baseKey = System.currentTimeMillis()
+            sources.forEachIndexed { index, source ->
+                val request = ConvertRequest(
+                    taskKey = "convert:$baseKey:$index:${source.name}",
+                    sourceUri = source.uri,
+                    sourceName = source.name,
+                    sourceMime = source.mime,
+                    sourceSize = source.size,
+                    target = target,
+                    outputTreeUri = settings.convertOutputTreeUri,
+                )
+                convertManager.enqueue(request)
+            }
         }
     }
 

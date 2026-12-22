@@ -48,7 +48,7 @@ import coil3.compose.AsyncImage
 import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.converter.FormatKind
-import com.ashcrest.omni.core.system.picker.VendorGalleryPickContract
+import com.ashcrest.omni.core.system.picker.VendorGalleryMultiPickContract
 import com.ashcrest.omni.core.ui.component.CompactTag
 import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.GroupGutter
@@ -148,6 +148,15 @@ fun ConvertScreen(
     // 只剩「窗口高度 < 200dp 的极端小窗」一档兜底降级（见 rememberAllowProgressiveBlur）。
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
 
+    // 文件选择提示（例如「已忽略 N 个不同类型的文件」）
+    LaunchedEffect(state.noticeToken, state.notice) {
+        val notice = state.notice
+        if (notice != null) {
+            Toast.makeText(context, notice, Toast.LENGTH_SHORT).show()
+            viewModel.clearNotice()
+        }
+    }
+
     // ---- 转换完成提示（系统 Toast）----
     //
     // ## 为什么不能比较「完成数量」
@@ -191,46 +200,53 @@ fun ConvertScreen(
     // **文件走 `OpenDocument`**：任意文档类型（含 .mkv / .flac 等相册不索引的格式）
     // 只能通过 SAF 文挡选择器拿，图库选择器不支持。
     val imagePicker = rememberLauncherForActivityResult(
-        contract = VendorGalleryPickContract("image/*"),
-    ) { uri ->
-        if (uri != null) {
-            // Photo Picker 返回的 URI 自带读权限，但**不保证**跨进程重启有效；
-            // 能持久化就持久化，失败也不影响本次会话使用。
-            ignoreFailure {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+        contract = VendorGalleryMultiPickContract("image/*"),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                // Photo Picker 返回的 URI 自带读权限，但不保证跨进程重启有效；
+                // 能持久化就持久化，失败也不影响本次会话使用。
+                ignoreFailure {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
             }
-            viewModel.onSourcePicked(context, uri)
+            viewModel.onSourcesPicked(context, uris)
         }
     }
 
     val videoPicker = rememberLauncherForActivityResult(
-        contract = VendorGalleryPickContract("video/*"),
-    ) { uri ->
-        if (uri != null) {
-            ignoreFailure {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+        contract = VendorGalleryMultiPickContract("video/*"),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                ignoreFailure {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
             }
-            viewModel.onSourcePicked(context, uri)
+            viewModel.onSourcesPicked(context, uris)
         }
     }
 
+    // 文件：SAF 多选（OpenMultipleDocuments 返回 List<Uri>）
     val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            ignoreFailure {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                )
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                ignoreFailure {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
             }
-            viewModel.onSourcePicked(context, uri)
+            viewModel.onSourcesPicked(context, uris)
         }
     }
 
@@ -310,7 +326,7 @@ fun ConvertScreen(
             // 卡片头上的「源文件」小标题已按要求去掉
             item(key = "source") {
                 SourceCard(
-                    source = state.source,
+                    sources = state.sources,
                     onPick = launchPicker,
                 )
             }
@@ -350,7 +366,12 @@ fun ConvertScreen(
                             // 提交反馈：用系统 Toast。
                             // 转换是后台任务，页面不会立刻出现结果，没有这句提示
                             // 用户会以为「点了没反应」。
-                            Toast.makeText(context, "已开始转换", Toast.LENGTH_SHORT).show()
+                            val count = state.sources.size
+                            Toast.makeText(
+                                context,
+                                if (count > 1) "已开始转换 $count 个文件" else "已开始转换",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         },
                         enabled = state.selectedTarget != null,
                         colors = ButtonDefaults.buttonColorsPrimary(),
@@ -365,13 +386,13 @@ fun ConvertScreen(
                         )
                     }
                 }
-            } else if (state.source != null) {
+            } else if (state.sources.isNotEmpty()) {
                 // 选了文件但一个目标都没有：如实告知，并针对文档类型给出具体原因
                 //
                 // 文档页已接入 Engine.DOC，这条分支只会命中尚未支持转换的文档
                 // （旧版 doc / xls / ppt 等二进制 Office 格式），不是「识别失败」。
                 item(key = "no_target") {
-                    val kind = state.source?.kind
+                    val kind = state.sources.firstOrNull()?.kind
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -443,7 +464,7 @@ fun ConvertScreen(
  */
 @Composable
 private fun SourceCard(
-    source: ConvertViewModel.SourceFile?,
+    sources: List<ConvertViewModel.SourceFile>,
     onPick: (SourceKind) -> Unit,
 ) {
     Card(
@@ -454,9 +475,9 @@ private fun SourceCard(
         cornerRadius = CardDefaults.CornerRadius,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            if (source == null) {
+            if (sources.isEmpty()) {
                 Text(
-                    text = "选择一个要转换的文件",
+                    text = "选择一个或多个要转换的文件",
                     style = MiuixTheme.textStyles.body1,
                     // 用 onSurface 而不是 onSurfaceVariantSummary：
                     // 后者是「说明文字」级别的低对比度灰，作为主提示太暗淡。
@@ -464,7 +485,7 @@ private fun SourceCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "支持视频、音频、图片、文档、数据、字幕、压缩包与字体",
+                    text = "支持视频、音频、图片、文档、数据、字幕、压缩包与字体（同类型可多选）",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -503,36 +524,80 @@ private fun SourceCard(
                     }
                 }
             } else {
-                // ---- 已选文件：缩略图 + 信息 ----
-                //
-                // 左槽 52dp 缩略图：
-                // - `IMAGE` → Coil 加载原图
-                // - `VIDEO` → 抽一帧 + 播放角标（`Start`，wght 250）
-                // - 其它 → 类型图标占位
-                //
-                // 点击缩略图 → 系统相册/播放器全屏打开（`ACTION_VIEW`）。
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SourceThumbnail(
-                        source = source,
-                        modifier = Modifier.size(52.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = source.name,
-                            fontSize = MiuixTheme.textStyles.body1.fontSize,
-                            color = MiuixTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis,
+                if (sources.size == 1) {
+                    // ---- 单选：缩略图 + 信息（与之前一致）----
+                    val source = sources.first()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SourceThumbnail(
+                            source = source,
+                            modifier = Modifier.size(52.dp),
                         )
-                        Spacer(Modifier.height(3.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CompactTag(text = source.kind.label)
-                            if (source.size > 0) {
-                                CompactTag(text = Formats.bytes(source.size))
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = source.name,
+                                fontSize = MiuixTheme.textStyles.body1.fontSize,
+                                color = MiuixTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CompactTag(text = source.kind.label)
+                                if (source.size > 0) {
+                                    CompactTag(text = Formats.bytes(source.size))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // ---- 多选：汇总 + 逐文件行（同一种数据类型，一起转换）----
+                    Text(
+                        text = "已选择 ${sources.size} 个文件",
+                        style = MiuixTheme.textStyles.body1,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    val totalSize = sources.sumOf { it.size }
+                    Text(
+                        text = buildString {
+                            append(sources.first().kind.safeLabel)
+                            if (totalSize > 0) append(" · 共 ${Formats.bytes(totalSize)}")
+                        },
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        sources.forEach { source ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                SourceThumbnail(
+                                    source = source,
+                                    modifier = Modifier.size(44.dp),
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = source.name,
+                                        fontSize = MiuixTheme.textStyles.body2.fontSize,
+                                        color = MiuixTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        CompactTag(text = source.kind.label)
+                                        if (source.size > 0) {
+                                            CompactTag(text = Formats.bytes(source.size))
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
