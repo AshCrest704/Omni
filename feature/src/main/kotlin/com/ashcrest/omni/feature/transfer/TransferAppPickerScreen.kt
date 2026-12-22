@@ -5,8 +5,22 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,36 +28,44 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ashcrest.omni.core.common.text.Formats
-import com.ashcrest.omni.core.ui.component.PageBottomSpacer
-import com.ashcrest.omni.core.ui.component.SettingsGroup
+import com.ashcrest.omni.core.ui.component.ModalOverlayHost
+import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.feature.settings.SettingsPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassIconDropdownMenu
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlay
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlayDefaults
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
+import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
+import top.yukonga.miuix.kmp.glass.rememberGlassSearchBarAlpha
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 应用列表的排序方式。
- */
+/** 应用列表的排序方式。 */
 internal enum class AppSort(val label: String) {
     NAME("应用名"),
     PACKAGE("包名"),
@@ -54,22 +76,21 @@ internal enum class AppSort(val label: String) {
 /**
  * 「选择应用」二级页。
  *
- * 每项：左侧应用图标 + 右侧标题；下方 `<apk 大小> | <版本>`；最底部软件包名。
+ * ## 顶栏（从左到右）
  *
- * ## 性能（这页之前「加载半天」）
+ * `Search`（GlassSearchOverlay）/ `Sort1`（排序 + 倒序）/ `More`（三类过滤）。
+ * 两个下拉菜单**互斥**（打开一个先关另一个）；都渲染在 `SettingsPage` 的
+ * `popups` 槽（已在 `TopLayer` 之上），保证层级在顶栏按钮之上。
  *
- * 旧实现有三个问题，都会让进页面卡住：
- * 1. `remember { loadAppsWithIcon(context) }` 在**组合期主线程**同步跑完整扫描：
- *    对每个应用 `loadIcon`（解 drawable）+ `getPackageInfo`（IPC）+ `File.length()`，
- *    几百个应用就是几百次 IPC 与位图分配；
- * 2. 图标在扫描时全部解码成 96px 位图并常驻，内存与 GC 压力大；
- * 3. 列表用 `SettingsGroup` + `forEach` 一次性组合**所有**行，没有虚拟化。
+ * ## 列表（图 6 样式）
  *
- * 现在：
- * - 扫描放到 `produceState` + `Dispatchers.IO`，页面先出「正在读取…」再出列表；
- * - 只取元数据（label / 包名 / 版本 / 大小 / 时间），**图标懒加载**，
- *   每行用 `produceState` 按需解码自己的图标，滚出屏幕即释放；
- * - 列表改成 `LazyColumn` 的 keyed items，只组合可见行。
+ * 一张连续大卡：首行圆上角、末行圆下角、中间直角，行间无间距无分隔线。
+ * 每行：左图标 + 右标题；标题下 `软件大小 | 软件版本`，再换行是包名。
+ *
+ * ## 性能
+ *
+ * 扫描走 `produceState` + `Dispatchers.IO`；图标按行懒加载、滚出即释放；
+ * 列表是 keyed `LazyColumn`，只组合可见行。
  */
 @Composable
 fun TransferAppPickerScreen(
@@ -79,27 +100,28 @@ fun TransferAppPickerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // 过滤开关（More 菜单）
     var showSystemApps by remember { mutableStateOf(false) }
     var showFrameworkApps by remember { mutableStateOf(false) }
     var showOverlayApps by remember { mutableStateOf(false) }
-    // 排序（Sort1 菜单）
     var sort by remember { mutableStateOf(AppSort.NAME) }
     var descending by remember { mutableStateOf(false) }
+
+    var searchExpanded by remember { mutableStateOf(false) }
+    val searchBarAlpha = rememberGlassSearchBarAlpha(searchExpanded)
 
     val sortAnchor = rememberGlassPopupAnchor()
     var sortMenuOpen by remember { mutableStateOf(false) }
     val moreAnchor = rememberGlassPopupAnchor()
     var moreMenuOpen by remember { mutableStateOf(false) }
 
-    // 全量元数据：IO 线程扫描一次。
-    // 用 null 表示「还没扫完」——空列表无法区分「加载中」与「真的没有应用」，
-    // 否则首帧会先闪一下「正在读取」再跳成列表，观感上就是「加载半天还闪」。
+    // 全量元数据：IO 线程扫描一次；null 表示尚未扫完
     val loadedApps by produceState<List<AppListEntry>?>(initialValue = null) {
         value = withContext(Dispatchers.IO) { loadAppMetadata(context) }
     }
 
-    val apps = remember(loadedApps, showSystemApps, showFrameworkApps, showOverlayApps, sort, descending) {
+    val apps = remember(
+        loadedApps, showSystemApps, showFrameworkApps, showOverlayApps, sort, descending,
+    ) {
         filterAndSortApps(
             all = loadedApps.orEmpty(),
             showSystem = showSystemApps,
@@ -110,13 +132,56 @@ fun TransferAppPickerScreen(
         )
     }
 
+    val onPick: (AppListEntry) -> Unit = remember(scope, context, onBack) {
+        { app ->
+            scope.launch {
+                val dest = withContext(Dispatchers.IO) {
+                    copyApkToCache(context, app.sourceDir, app.label)
+                }
+                if (dest != null) {
+                    TransferAppPickRelay.submit(
+                        TransferAppPickRelay.PickedApp(
+                            label = app.label,
+                            packageName = app.packageName,
+                            apkPath = dest.absolutePath,
+                            size = dest.length(),
+                        ),
+                    )
+                    onBack()
+                }
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     SettingsPage(
         title = "选择应用",
         onBack = onBack,
         blurEnabled = blurEnabled,
         actions = {
+            // GlassTopAppBar 的 actions 是无间距 Row，直接并排会贴在一起；
+            // 用 Row(spacedBy(8.dp)) 显式留间距（与传输页、官方 GlassPage 同写法）
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlassIconButton(
-                onClick = { sortMenuOpen = true },
+                onClick = {
+                    sortMenuOpen = false
+                    moreMenuOpen = false
+                    searchExpanded = true
+                },
+                modifier = Modifier.glassSearchBarTransition(searchExpanded) { searchBarAlpha.value },
+            ) {
+                Icon(
+                    imageVector = remember { MiuixIcons.Symbol.Search.toImageVector(defaultSize = 28.dp) },
+                    contentDescription = "搜索",
+                    tint = MiuixTheme.colorScheme.onSurface,
+                )
+            }
+            GlassIconButton(
+                onClick = {
+                    // 互斥：打开排序前先关掉「更多」
+                    moreMenuOpen = false
+                    sortMenuOpen = true
+                },
                 modifier = Modifier.glassPopupAnchor(sortAnchor, cornerRadius = 24.dp),
             ) {
                 Icon(
@@ -127,7 +192,11 @@ fun TransferAppPickerScreen(
                 )
             }
             GlassIconButton(
-                onClick = { moreMenuOpen = true },
+                onClick = {
+                    // 互斥：打开「更多」前先关掉排序
+                    sortMenuOpen = false
+                    moreMenuOpen = true
+                },
                 modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
             ) {
                 Icon(
@@ -137,9 +206,17 @@ fun TransferAppPickerScreen(
                     modifier = Modifier.glassPopupAnchorContent(moreAnchor),
                 )
             }
+            }
         },
         popups = { samplingBackdrop ->
-            // 排序菜单：前四条为排序字段，分隔线后是「倒序」开关
+            // ## 必须提交到 TopLayer
+            //
+            // Scaffold 的内容盒在 topBar 下面，GlassIconDropdownMenu 画在内容盒里
+            // 就会被顶栏裁掉、且顶栏按钮（Sort1/More）压到菜单上面。
+            // 与设置页的 DropdownPopup 同样处理：提交到 TopLayer（由 TopLayerHost 渲染在页面之上）。
+            ModalOverlayHost(active = sortMenuOpen || moreMenuOpen)
+            TopLayer {
+            // 排序：四项字段 → 分隔线 → 倒序
             // （DropdownEntry 每组之间由组件自动画分隔线）
             GlassIconDropdownMenu(
                 show = sortMenuOpen,
@@ -181,7 +258,7 @@ fun TransferAppPickerScreen(
                 collapseOnSelection = false,
             )
 
-            // 更多菜单：三个过滤开关
+            // 更多：三类过滤开关
             GlassIconDropdownMenu(
                 show = moreMenuOpen,
                 onDismissRequest = { moreMenuOpen = false },
@@ -225,101 +302,202 @@ fun TransferAppPickerScreen(
                 backdrop = samplingBackdrop,
                 collapseOnSelection = false,
             )
+            }
         },
     ) {
+        // 直接在 SettingsPage 的 LazyListScope 上注册 items：
+        // 若再包一层 LazyColumn，会在外层 LazyColumn 的 item 里测量到无限高度而崩溃。
         val loaded = loadedApps
-        if (loaded == null) {
-            item(key = "loading") {
-                SettingsGroup(title = "应用") {
-                    BasicComponent(
-                        title = "正在读取应用列表…",
-                        summary = "首次进入需要扫描已安装应用，请稍候",
+        if (loaded == null || apps.isEmpty()) {
+            item(key = "apps-placeholder") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(top = 12.dp, bottom = 12.dp),
+                ) {
+                    Text(
+                        text = if (loaded == null) "正在读取应用列表…" else "没有符合条件的应用",
+                        style = MiuixTheme.textStyles.body1,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(16.dp),
                     )
                 }
             }
         } else {
-            item(key = "summary") {
-                SettingsGroup(title = "应用（${apps.size}）") {
-                    BasicComponent(
-                        title = "排序：${sort.label}${if (descending) "（倒序）" else ""}",
-                        summary = buildString {
-                            append("可启动应用 ${loaded.count { !it.isSystem }} 个")
-                            if (showSystemApps) append(" · 含系统应用")
-                            if (showFrameworkApps) append(" · 含框架")
-                            if (showOverlayApps) append(" · 含 Overlay")
-                        },
-                    )
-                }
-            }
-
             items(
                 count = apps.size,
                 key = { index -> apps[index].packageName },
             ) { index ->
                 val app = apps[index]
-                AppRow(
+                AppRowCard(
                     app = app,
-                    onPick = {
-                        scope.launch {
-                            val dest = withContext(Dispatchers.IO) {
-                                copyApkToCache(context, app.sourceDir, app.label)
-                            }
-                            if (dest != null) {
-                                TransferAppPickRelay.submit(
-                                    TransferAppPickRelay.PickedApp(
-                                        label = app.label,
-                                        packageName = app.packageName,
-                                        apkPath = dest.absolutePath,
-                                        size = dest.length(),
-                                    ),
-                                )
-                                onBack()
-                            }
-                        }
-                    },
+                    isFirst = index == 0,
+                    isLast = index == apps.lastIndex,
+                    onClick = { onPick(app) },
                 )
             }
         }
+    }
 
-        item(key = "bottom") { PageBottomSpacer() }
+    AppSearchOverlay(
+        expanded = searchExpanded,
+        onDismiss = { searchExpanded = false },
+        allApps = loadedApps.orEmpty(),
+        onPick = { app ->
+            searchExpanded = false
+            onPick(app)
+        },
+    )
     }
 }
 
-/**
- * 一行应用。
- *
- * 图标在这里**按需解码**（`produceState` + IO），滚出组合即释放，
- * 不再像旧实现那样扫描阶段就把所有图标解码常驻。
- */
+/** 单行应用（连续卡的一行）。 */
 @Composable
-private fun AppRow(app: AppListEntry, onPick: () -> Unit) {
+private fun AppRowCard(
+    app: AppListEntry,
+    isFirst: Boolean,
+    isLast: Boolean,
+    onClick: () -> Unit,
+) {
     val context = LocalContext.current
     val icon by produceState<ImageBitmap?>(initialValue = null, key1 = app.packageName) {
         value = withContext(Dispatchers.IO) { loadAppIcon(context, app.packageName) }
     }
 
-    BasicComponent(
-        title = app.label,
-        summary = buildString {
-            append(Formats.bytes(app.apkSize))
-            append(" | ")
-            append(app.versionName.ifBlank { "未知版本" })
-            append("\n")
-            append(app.packageName)
-        },
-        startAction = {
-            Box(modifier = Modifier.size(40.dp)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .clip(
+                RoundedCornerShape(
+                    topStart = if (isFirst) 16.dp else 0.dp,
+                    topEnd = if (isFirst) 16.dp else 0.dp,
+                    bottomStart = if (isLast) 16.dp else 0.dp,
+                    bottomEnd = if (isLast) 16.dp else 0.dp,
+                ),
+            ),
+        cornerRadius = 0.dp,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.size(44.dp)) {
                 icon?.let { bmp ->
                     Image(
                         bitmap = bmp,
                         contentDescription = app.label,
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(44.dp),
                     )
                 }
             }
+            Spacer(Modifier.size(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = app.label,
+                    style = MiuixTheme.textStyles.body1,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${Formats.bytes(app.apkSize)} | ${app.versionName.ifBlank { "未知版本" }}",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = app.packageName,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** 搜索浮层：应用名 / 包名 / 拼音首字母模糊匹配。 */
+@Composable
+private fun AppSearchOverlay(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    allApps: List<AppListEntry>,
+    onPick: (AppListEntry) -> Unit,
+) {
+    val searchListState = rememberLazyListState()
+    val searchBarPadding = GlassSearchOverlayDefaults.VerticalPadding
+    val searchResultTopPadding = 12.dp
+    val topInsets = WindowInsets.statusBars
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+
+    GlassSearchOverlay(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        scrollMaterialThreshold = searchBarPadding + searchResultTopPadding,
+        label = "搜索应用名或包名",
+        topInsets = topInsets,
+        searchIcon = MiuixIcons.Symbol.Search.toImageVector(),
+        closeIcon = MiuixIcons.Symbol.Close1.toImageVector(),
+        scrollOffset = {
+            when {
+                searchListState.layoutInfo.totalItemsCount == 0 -> 0f
+                searchListState.firstVisibleItemIndex > 0 -> Float.MAX_VALUE
+                else -> searchListState.firstVisibleItemScrollOffset.toFloat()
+            }
         },
-        onClick = onPick,
-    )
+    ) { query ->
+        val matched = remember(query, allApps) { searchApps(allApps, query) }
+        val searchContentTop =
+            topInset + GlassSearchOverlayDefaults.BarHeight +
+                searchBarPadding * 2 + searchResultTopPadding
+        LazyColumn(
+            state = searchListState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 0.dp,
+                top = searchContentTop,
+                end = 0.dp,
+                bottom = 16.dp,
+            ),
+        ) {
+            items(
+                count = matched.size,
+                key = { index -> matched[index].packageName },
+            ) { index ->
+                val app = matched[index]
+                AppRowCard(
+                    app = app,
+                    isFirst = index == 0,
+                    isLast = index == matched.lastIndex,
+                    onClick = { onPick(app) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 应用搜索：应用名 / 包名 / **拼音首字母** 模糊匹配。
+ *
+ * 例：`wx` 命中「微信」，`txsp` 命中「腾讯视频」，`omni` 命中包名含 omni 的应用。
+ */
+internal fun searchApps(all: List<AppListEntry>, query: String): List<AppListEntry> {
+    if (query.isBlank()) return all
+    return all.filter { app ->
+        PinyinIndex.matches(
+            label = app.label,
+            packageName = app.packageName,
+            initials = app.pinyinInitials,
+            query = query,
+        )
+    }
 }
 
 /** 列表项所需的元数据（**不含图标**，图标按需解码）。 */
@@ -335,19 +513,24 @@ internal data class AppListEntry(
     val lastUpdateTime: Long,
     /** 系统应用（`FLAG_SYSTEM`）。 */
     val isSystem: Boolean,
-    /** 系统框架应用：`FLAG_SYSTEM` 且没有启动入口（只有 `ApplicationInfo`，无 launcher activity）。 */
+    /** 系统框架应用：`FLAG_SYSTEM` 且没有启动入口。 */
     val isFramework: Boolean,
-    /** Overlay 应用（`FLAG_OVERLAY` / 资源覆盖包）。 */
+    /** Overlay 应用（`FLAG_OVERLAY`）。 */
     val isOverlay: Boolean,
+    /** 预先算好的拼音首字母串（扫描时算一次，搜索时直接比较）。 */
+    val pinyinInitials: String = "",
 )
 
 /**
  * 扫描已安装应用的**元数据**（不碰图标）。
  *
  * 走 `getInstalledApplications` 而不是 `queryIntentActivities(MAIN/LAUNCHER)`：
- * 后者天然看不到系统框架与 Overlay 包，而这三个过滤开关正需要它们。
- * 但只有带启动入口的应用才是「可发送的应用」——用户真正想发的是能打开的 App，
- * 所以额外查一次 launcher 集合并据此区分「普通应用 / 系统应用 / 框架」。
+ * 后者天然看不到系统框架与 Overlay 包，而三个过滤开关正需要它们。
+ * 但只有带启动入口的应用才是「可发送的应用」，所以额外查一次 launcher 集合来区分。
+ *
+ * **注意**：`getInstalledApplications` 受包可见性限制，manifest 必须有
+ * `QUERY_ALL_PACKAGES`（已声明），否则只会返回自身 —— 上一版应用页只剩
+ * 「应用 (1)」就是这个原因。
  */
 internal fun loadAppMetadata(context: Context): List<AppListEntry> = runCatching {
     val pm = context.packageManager
@@ -370,17 +553,15 @@ internal fun loadAppMetadata(context: Context): List<AppListEntry> = runCatching
 
     installed.mapNotNull { ai ->
         val isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-        val isOverlay = runCatching {
-            (ai.flags and OVERLAY_FLAG) != 0
-        }.getOrDefault(false)
+        val isOverlay = (ai.flags and OVERLAY_FLAG) != 0
         val hasLauncher = ai.packageName in launcherPackages
-        // 框架：系统包且没有启动入口（如 com.android.systemui 之外的资源/服务包）
         val isFramework = isSystem && !hasLauncher
 
         val pkgInfo = runCatching { pm.getPackageInfo(ai.packageName, 0) }.getOrNull()
+        val label = runCatching { pm.getApplicationLabel(ai).toString() }
+            .getOrDefault(ai.packageName)
         AppListEntry(
-            label = runCatching { pm.getApplicationLabel(ai).toString() }
-                .getOrDefault(ai.packageName),
+            label = label,
             packageName = ai.packageName,
             versionName = pkgInfo?.versionName.orEmpty(),
             sourceDir = ai.sourceDir,
@@ -390,6 +571,7 @@ internal fun loadAppMetadata(context: Context): List<AppListEntry> = runCatching
             isSystem = isSystem,
             isFramework = isFramework,
             isOverlay = isOverlay,
+            pinyinInitials = PinyinIndex.initials(label),
         )
     }.distinctBy { it.packageName }
 }.getOrDefault(emptyList())
@@ -405,13 +587,9 @@ internal fun filterAndSortApps(
 ): List<AppListEntry> {
     val filtered = all.filter { app ->
         when {
-            // Overlay 包单独一类，只有开了「显示 Overlay 应用」才出现
             app.isOverlay -> showOverlay
-            // 框架包（系统且无启动入口）
             app.isFramework -> showFramework
-            // 普通系统应用
             app.isSystem -> showSystem
-            // 用户应用：始终显示
             else -> true
         }
     }
@@ -447,5 +625,5 @@ private fun copyApkToCache(context: Context, sourceDir: String, label: String): 
     out
 }.getOrNull()
 
-/** `ApplicationInfo.FLAG_OVERLAY`（API 29+ 才有常量，这里直接用字面量保证低版本也能编译）。 */
+/** `ApplicationInfo.FLAG_OVERLAY`（API 29+ 才有常量，用字面量保证低版本可编译）。 */
 private const val OVERLAY_FLAG = 1 shl 7

@@ -335,3 +335,52 @@ DataStore 异步读完才回真值，于是首帧先渲染默认值再动画到�
   `MiuixScrollBehavior()` 本身是 `@Composable`，不能放进 `remember` 的 lambda）；
   顶栏跟随 `tabState.selectedPage`（点击即刻生效的目标页）而不是 pager 的
   `currentPage`（切页动画期间会在两页间翻转，会让模糊带抖动）
+
+
+## 11. 应用页：恢复应用列表、搜索、菜单层级与连续大卡
+
+### 应用列表只剩 1 个（图 1 的「应用 (1)」）
+
+上一版把扫描从 `queryIntentActivities(MAIN/LAUNCHER)` 换成 `getInstalledApplications`，
+但 manifest 的 `<queries>` 只声明了 MAIN/LAUNCHER 可见性。Android 11+ 的**包可见性**会让
+`getInstalledApplications()` 只返回自身和 queries 里点名的包，于是只剩 Omni 自己。
+
+修法：manifest 增加 `QUERY_ALL_PACKAGES`（顶层 `<uses-permission>`，不是 `<queries>` 里）。
+这是收发/备份 APK 类工具的正当用途；同时保留 MAIN/LAUNCHER 的 queries 供图库选择器使用。
+
+### 应用列表样式（图 6）
+
+连续大卡：首行圆上角、末行圆下角、中间直角，行间无间距无分隔线 —— 与下载页 `TaskCard` 同一套
+`clip(RoundedCornerShape(...))` 做法（`Card(cornerRadius = 0.dp)` 由 `clip` 提供圆角）。
+每行：左图标（44dp，按需解码）+ 右列三行文本：
+
+1. 应用名
+2. `软件大小 | 软件版本`
+3. 软件包名
+
+行直接注册在 `SettingsPage` 的 `LazyListScope` 上（`items(count, key)`），
+不能再包一层 `LazyColumn`（会在外层 LazyColumn 的 item 里测量到无限高度而崩溃）。
+
+### 删除图 5 的汇总卡
+
+原来那张「排序：应用名 / 可启动应用 N 个」的 `SettingsGroup` 汇总卡已删除，
+信息只剩排序/过滤/搜索三项状态本身，不再占一张卡。
+
+### 顶栏按钮与层级（图 1/2/3/4）
+
+- 三个按钮（搜索 / 排序 / 更多）用 `Row(horizontalArrangement = Arrangement.spacedBy(8.dp))`
+  包一层留间距（与传输页同写法；之前直接并列贴在一起）
+- 下拉菜单提交到 `TopLayer`（与设置页 `DropdownPopup` 相同）：
+  之前菜单渲染在 `Scaffold` 的 content 盒里，被顶栏裁切、且顶栏按钮压到菜单上面
+- 两个菜单**互斥**：打开排序前先关「更多」，反之亦然
+- 排序菜单：四项排序字段 → 分隔线 → 倒序（默认不倒序）；`DropdownEntry` 每组自动画分隔线
+
+### 搜索（GlassSearchOverlay）
+
+- `Sort1` 左边加 `Search` 按钮，`GlassSearchOverlay` 全屏浮层，输入即过滤
+- 匹配方式：应用名子串 / 包名子串 / **拼音首字母**（`wx` → 微信、`txsp` → 腾讯视频、`blbl` → 哔哩哔哩）
+- 拼音实现见 `PinyinIndex.kt`：GB2312 6763 字的首字母**查表**（按 GB 码位索引），
+  由 `pypinyin` 生成；不用区间法（GB2312 并非严格按拼音排序，乐/哔 等会误判）。
+  首字母在扫描时算好缓存在 `AppListEntry.pinyinInitials`，搜索时纯字符串比较
+- rc06 的 `GlassSearchOverlay` **没有** `queryState` 参数（参考仓库是更新版本），
+  查询文本从 content lambda 的 `query` 参数拿到

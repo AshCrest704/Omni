@@ -37,6 +37,21 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!--
+      发送 APK 需要读取**全部已安装应用**（含系统应用 / 系统框架 / Overlay）。
+
+      为什么光有 `<queries>` 里的 MAIN/LAUNCHER 不够：
+      Android 11+ 的包可见性会让
+      `PackageManager.getInstalledApplications()` **只返回自身**
+      以及 `<queries>` 里点名的包。上一版应用页只剩
+      「应用 (1)」就是这个原因。
+
+      这是文件传输 / APK 备份工具的正当用途，
+      且不会上传任何应用列表数据。
+    -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+
+    <!--
       包可见性（Android 11+）。
 
       **这是相册选择器适配的前提**：从 Android 11 起，`PackageManager.resolveActivity()`
