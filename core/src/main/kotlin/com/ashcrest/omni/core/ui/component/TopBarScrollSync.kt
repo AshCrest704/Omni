@@ -1,13 +1,17 @@
 package com.ashcrest.omni.core.ui.component
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.glass.GlassMotion
 
 /**
  * 把 Miuix 顶栏的滚动状态对齐到 LazyList 当前的实际位置。
@@ -28,7 +32,9 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
  * - 否则 → 顶栏展开（0）。
  *
  * 只做「失配时的纠正」：如果当前 `heightOffset` 已经和目标一致，则什么都不做，
- * 不会干扰用户滚动过程中的渐进折叠动画。
+ * 不会干扰用户滚动过程中的渐进折叠动画；失配时用 Miuix 顶栏自己的弹簧
+ * （`GlassMotion.barCollapse` / `barExpand`）平滑过渡，不再瞬间赋值，
+ * 用户一旦开始滚动就取消动画、交还 nestedScroll。
  *
  * @param trigger 触发重新对齐的键（如排序/过滤条件、内容版本号）
  */
@@ -48,10 +54,31 @@ fun rememberTopBarScrollSync(
         withFrameNanos { }
         withFrameNanos { }
         val target = if (listState.canScrollBackward) state.heightOffsetLimit else 0f
-        if (abs(state.heightOffset - target) > 1f) {
-            state.heightOffset = target
-            state.contentOffset = if (target != 0f) target else 0f
-            state.overscrollOffset = 0f
+        if (abs(state.heightOffset - target) <= 1f) return@LaunchedEffect
+
+        // 直接赋值会让顶栏在切页 / 过滤后「瞬移」（标题、渐进模糊、按钮浮起一起跳）。
+        // 用 Miuix 的顶栏展开 / 收起弹簧把 heightOffset 平滑过渡到目标
+        // （barCollapse / barExpand 就是 Miuix 为顶栏准备的两种手感），
+        // contentOffset 同步过渡（它决定 isContentScrolled 的浮起判定与 overlappedFraction）。
+        // 用户开始拖动列表时立刻取消动画，把控制权还给 nestedScroll ——
+        // 否则动画会和用户滚动抢同一个 heightOffset。
+        val spec = if (target != 0f) GlassMotion.barCollapse<Float>() else GlassMotion.barExpand<Float>()
+        state.overscrollOffset = 0f
+        val height = Animatable(state.heightOffset)
+        val content = Animatable(state.contentOffset)
+        coroutineScope {
+            val heightJob = launch { height.animateTo(target, spec) { state.heightOffset = value } }
+            val contentJob = launch { content.animateTo(target, spec) { state.contentOffset = value } }
+            // 用户一旦开始拖动列表，立刻停掉同步动画，把 heightOffset 的控制权还给 nestedScroll。
+            // 不等动画结束（也不在动画 block 里抢写）：取消后由 nestedScroll 按手指进度接管。
+            val watcher = launch {
+                snapshotFlow { listState.isScrollInProgress }.first { it }
+                heightJob.cancel()
+                contentJob.cancel()
+            }
+            heightJob.join()
+            contentJob.join()
+            watcher.cancel()
         }
     }
 }

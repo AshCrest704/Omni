@@ -696,3 +696,17 @@ Miuix 顶栏的 `ScrollBehavior.state.heightOffset` **只由 nestedScroll 驱动
 - 两个列表各自保留位置；顶栏仍是同一个 `scrollBehavior`；Pager/Tab 动画不动；不回顶、不重建顶栏；
   不记录每页的半折叠进度（按最小修复约定）。
 - 同步清理不再使用的 import（`withFrameNanos`、`kotlin.math.abs`、`kotlinx.coroutines.flow.first`）。
+
+
+## 25. 顶栏对齐改为弹簧过渡，切页不再「瞬移」
+
+24 的 `rememberTopBarScrollSync` 在失配时直接给 `heightOffset / contentOffset` 赋值 ——
+切页（或过滤）时顶栏的标题、渐进模糊、按钮浮起会一帧跳到位，观感是「瞬移」。
+
+- 改为 `Animatable` + Miuix 顶栏自己的弹簧：收起用 `GlassMotion.barCollapse<Float>()`，
+  展开用 `GlassMotion.barExpand<Float>()`；`heightOffset` 与 `contentOffset` 同步动画
+  （后者决定 `isContentScrolled` 浮起判定与 `overlappedFraction`）。
+- 监听 `listState.isScrollInProgress`：用户一旦开始拖动列表，立刻取消同步动画，
+  把 `heightOffset` 的控制权还给 nestedScroll，不与用户滚动抢状态。
+- 目标与当前差 <= 1f 时直接跳过（保持原有「只做失配纠正」的语义）。
+- 动画中途再次切页 / 触发键变化：LaunchedEffect 重启，从当前中间值继续动画到新目标。
