@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
@@ -30,7 +29,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun TransferHistoryScreen(
     onBack: () -> Unit,
     blurEnabled: Boolean = true,
-    viewModel: TransferViewModel = hiltViewModel(),
+    viewModel: TransferViewModel = sharedTransferViewModel(),
 ) {
     val history by viewModel.history.collectAsStateWithLifecycle(initialValue = emptyList())
 

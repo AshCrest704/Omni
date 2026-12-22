@@ -18,11 +18,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -139,8 +139,15 @@ class TransferViewModel @Inject constructor(
     /** 最近传输历史（阶段 3）。 */
     val history = repository.observeHistory(20)
 
-    private val _events = Channel<TransferEvent>(Channel.BUFFERED)
-    val events = _events.receiveAsFlow()
+    // 用 SharedFlow 而不是 Channel + receiveAsFlow：
+    // 传输主页与二维码页现在共用同一个 ViewModel（Activity 作用域），
+    // Channel 是**单消费者**语义，两个页面同时收集会互相抢事件、谁先收到谁弹 Toast。
+    // SharedFlow 让每个收集者都收到同一份提示。
+    private val _events = MutableSharedFlow<TransferEvent>(
+        replay = 0,
+        extraBufferCapacity = 16,
+    )
+    val events = _events.asSharedFlow()
 
     private var receiveJob: Job? = null
     private var discoveryJob: Job? = null
@@ -212,12 +219,21 @@ class TransferViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            runCatching { repository.ensureIdentity() }
-                .onSuccess { fp ->
+            // 身份生成、枚举网卡拿本机 IP、生成配对码、建同步目录都是磁盘/网络操作，
+            // 全部放到 IO 线程：之前在 init 里直接跑在主线程，进传输页（以及任何
+            // 新建 TransferViewModel 的二级页）都会卡一下。
+            val initialized = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val fp = repository.ensureIdentity()
                     val local = localIpv4()
                     val code = runCatching {
                         repository.pairingCode(local, DEFAULT_PORT, DEVICE_NAME)
                     }.getOrDefault("")
+                    Triple(fp, local, code)
+                }
+            }
+            initialized
+                .onSuccess { (fp, local, code) ->
                     _state.update {
                         it.copy(
                             loading = false,
@@ -685,7 +701,7 @@ class TransferViewModel @Inject constructor(
     fun dismissError() = _state.update { it.copy(error = null) }
 
     private fun emit(text: String) {
-        _events.trySend(TransferEvent.Message(text))
+        _events.tryEmit(TransferEvent.Message(text))
     }
 
     companion object {

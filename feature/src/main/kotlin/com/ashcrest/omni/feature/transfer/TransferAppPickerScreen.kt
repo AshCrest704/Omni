@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
@@ -46,7 +45,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun TransferAppPickerScreen(
     onBack: () -> Unit,
     blurEnabled: Boolean = true,
-    viewModel: TransferViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

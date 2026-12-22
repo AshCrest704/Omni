@@ -351,6 +351,21 @@ private fun OmniRoot(
     edgeBackGesture: Boolean,
 ) {
     val backStack = rememberNavBackStack<Route>(Route.Main)
+
+    // ---- 受保护入栈（修「Duplicate contentKey on the back stack」闪退）----
+    //
+    // miuix-nav 的 NavDisplay 要求整条返回栈的 contentKey 唯一；同一个 data object
+    // 路由连续 add 两次就会抛 IllegalArgumentException：
+    //   Duplicate contentKey on the back stack: TransferAppPicker
+    // 触发路径：快速连点入口（或手指抖动双击）会在同一帧内 add 两次。
+    //
+    // 统一走 push()：栈顶已是同一路由就忽略（连点 = 一次），否则才入栈。
+    // 不用防抖延时，避免「点了没反应」。
+    val push: (Route) -> Unit = { route ->
+        if (backStack.lastOrNull() != route) {
+            backStack.add(route)
+        }
+    }
     val systemCornerRadius = rememberNavSystemCornerRadius()
 
     // ---- 页面优先处理返回 ----
@@ -460,17 +475,17 @@ private fun OmniRoot(
         entry<Route.Main> {
             MainShell(
                 blurEnabled = blurEnabled,
-                onOpenTheme = { backStack.add(Route.ThemeSettings) },
-                onOpenAbout = { backStack.add(Route.About) },
-                onOpenDownloadSettings = { backStack.add(Route.DownloadSettings) },
-                onOpenTransferSettings = { backStack.add(Route.TransferSettings) },
-                onOpenTransferQr = { backStack.add(Route.TransferQr) },
-                onOpenTransferAbout = { backStack.add(Route.TransferAbout) },
-                onOpenTransferHistory = { backStack.add(Route.TransferHistory) },
-                onOpenTransferAppPicker = { backStack.add(Route.TransferAppPicker) },
-                onOpenBackgroundSettings = { backStack.add(Route.BackgroundSettings) },
-                onOpenDownloads = { backStack.add(Route.Downloads) },
-                onOpenConvertRecords = { backStack.add(Route.ConvertRecords) },
+                onOpenTheme = { push(Route.ThemeSettings) },
+                onOpenAbout = { push(Route.About) },
+                onOpenDownloadSettings = { push(Route.DownloadSettings) },
+                onOpenTransferSettings = { push(Route.TransferSettings) },
+                onOpenTransferQr = { push(Route.TransferQr) },
+                onOpenTransferAbout = { push(Route.TransferAbout) },
+                onOpenTransferHistory = { push(Route.TransferHistory) },
+                onOpenTransferAppPicker = { push(Route.TransferAppPicker) },
+                onOpenBackgroundSettings = { push(Route.BackgroundSettings) },
+                onOpenDownloads = { push(Route.Downloads) },
+                onOpenConvertRecords = { push(Route.ConvertRecords) },
             )
         }
 
@@ -478,7 +493,7 @@ private fun OmniRoot(
             DownloadScreen(
                 onBack = { backStack.removeLastOrNull() },
                 blurEnabled = blurEnabled,
-                onOpenDownloadSettings = { backStack.add(Route.DownloadSettings) },
+                onOpenDownloadSettings = { push(Route.DownloadSettings) },
             )
         }
 

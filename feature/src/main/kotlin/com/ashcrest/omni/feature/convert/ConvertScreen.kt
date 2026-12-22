@@ -296,7 +296,8 @@ fun ConvertScreen(
                 .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding(),
+                // 首张卡片与顶栏之间留 12.dp（Miuix 卡片外部间距规范）
+                top = innerPadding.calculateTopPadding() + 12.dp,
                 bottom = contentPadding.calculateBottomPadding(),
                 // 横屏缺口 / 侧边导航栏：Scaffold 的 contentWindowInsets 已包含
                 // displayCutout 并 exclude 掉祖先消费过的部分，start/end 直接用即可。
@@ -306,8 +307,8 @@ fun ConvertScreen(
             ),
         ) {
             // ---- 源文件 ----
+            // 卡片头上的「源文件」小标题已按要求去掉
             item(key = "source") {
-                SmallTitle(text = "源文件")
                 SourceCard(
                     source = state.source,
                     onPick = launchPicker,

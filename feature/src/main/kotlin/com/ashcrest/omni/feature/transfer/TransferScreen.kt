@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -38,7 +37,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.transfer.collectFolderFiles
@@ -102,22 +100,27 @@ import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import com.ashcrest.omni.core.ui.component.rememberTabPagerState
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 
 /**
  * 文件传输页（一级 Tab「传输」）。
  *
  * ## 页面结构
  *
- * 1. **顶部选择卡片** —— 媒体 / 文件 / 应用 / 剪贴板 / 文本 / 文件夹
- * 2. **接收** —— 端口输入 + 开始/停止监听
- * 3. **附近设备** —— mDNS 发现与群发勾选
- * 4. **发送** —— 对端地址 / 端口 / 指纹 + 已选列表 + 发送
- * 5. **目录同步**（传输记录已移到顶栏「传输历史」二级页）
+ * 顶栏下方是 `GlassSegmentedTabRow` 分段 Tab：**接收文件** / **发送文件**，
+ * 内容用 `HorizontalPager` 承载（与下载页同一套 TabPagerState 协调器）。
+ *
+ * - 接收文件：本机地址 / 二维码配对入口 → 监听端口与开始/停止 → 最近接收
+ * - 发送文件：顶部选择卡片（媒体 / 文件 / 应用 / 剪贴板 / 文本 / 文件夹）
+ *   → 附近设备 → 对端地址 / 端口 / 指纹 → 发送 → 进度 → 目录同步
  *
  * 顶栏：
  * - 左侧 QrCode → 二维码配对二级页（本机配对码 / 扫码 / 粘贴）
- * - 右侧 Scan → 相机扫码，配对后若已选文件则直接发送
- * - 右侧 More → GlassTransformPopup：传输设置 / 关于
+ * - 右侧 Send → 传输历史；Scan → 相机扫码；More → 传输设置 / 关于
  */
 @Composable
 fun TransferScreen(
@@ -128,7 +131,7 @@ fun TransferScreen(
     onOpenQrPage: () -> Unit = {},
     onOpenTransferHistory: () -> Unit = {},
     onOpenAppPicker: () -> Unit = {},
-    viewModel: TransferViewModel = hiltViewModel(),
+    viewModel: TransferViewModel = sharedTransferViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -136,9 +139,16 @@ fun TransferScreen(
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val scrollBehavior = MiuixScrollBehavior()
-    val listState = rememberLazyListState()
-    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, listState)
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
+
+    // 顶部分段 Tab：接收文件 / 发送文件（与下载页同一套 TabPagerState + HorizontalPager）
+    val tabs = remember { listOf("接收文件", "发送文件") }
+    val pagerState = rememberPagerState(pageCount = { tabs.size })
+    val tabState = rememberTabPagerState(pagerState)
+    // 每页各一个 LazyListState，切 Tab 各自记住滚动位置
+    val listStates = remember(tabs.size) { List(tabs.size) { LazyListState() } }
+    val currentListState = listStates.getOrNull(pagerState.currentPage) ?: listStates.first()
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, currentListState)
 
     // More 菜单：GlassTransformPopup 的锚点与开关状态
     val moreAnchor = rememberGlassPopupAnchor()
@@ -412,23 +422,113 @@ fun TransferScreen(
                         }
                     }
                 },
+                bottomContent = {
+                    // 顶部分段：接收文件 / 发送文件
+                    // backdrop 必须是非空 Backdrop（与顶栏同一个 LayerBackdrop）；
+                    // surfaceAlpha 在关闭模糊时置 0，避免玻璃层发灰。
+                    GlassSegmentedTabRow(
+                        tabs = tabs,
+                        selectedIndex = tabState.selectedPage,
+                        onSelect = { index -> tabState.animateToPage(index) },
+                        backdrop = backdrop,
+                        surfaceAlpha = if (blurEnabled) 1f else 0f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = GroupGutter)
+                            .padding(bottom = 8.dp),
+                    )
+                },
             )
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(backdrop)
-                    .scrollEndHaptic()
-                    .overScrollVertical(scrollBehavior)
-                    .nestedScroll(scrollBehavior.nestedScrollConnection),
-                contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding(),
-                    bottom = contentPadding.calculateBottomPadding(),
-                ),
-            ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop),
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.Top,
+                overscrollEffect = null,
+                userScrollEnabled = !moreMenuOpen && !showAddSheet && !showTextDialog,
+            ) { page ->
+                LazyColumn(
+                    state = listStates[page],
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .scrollEndHaptic()
+                        .overScrollVertical(scrollBehavior)
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    contentPadding = PaddingValues(
+                        // 首张卡片与顶栏（含分段 Tab）之间留 12.dp：
+                        // Miuix 规范里分组卡片与标题/顶栏的外部间距是 12.dp
+                        // （HomeScreen 同样写法；之前直接贴 innerPadding 会压在标题下沿）
+                        top = innerPadding.calculateTopPadding() + 12.dp,
+                        bottom = contentPadding.calculateBottomPadding(),
+                    ),
+                ) {
+                    when (page) {
+                        // ---------------- 接收文件 ----------------
+                        0 -> {
+                item(key = "localInfo") {
+                    SettingsGroup(title = "本机") {
+                        BasicComponent(
+                            title = "本机地址",
+                            summary = if (state.localAddress.isBlank()) {
+                                "未获取到局域网地址"
+                            } else {
+                                "${state.localAddress}:${state.port}"
+                            },
+                        )
+                        BasicComponent(
+                            title = "二维码配对",
+                            summary = "让对方扫码，或把本机配对码发给对方",
+                            onClick = onOpenQrPage,
+                        )
+                    }
+                }
+
+                item(key = "receive") {
+                    SettingsGroup(title = "接收") {
+                        PortRow(
+                            title = "监听端口",
+                            value = state.port,
+                            onValueChange = viewModel::setPort,
+                        )
+                        BasicComponent(
+                            title = if (state.receiving) "正在监听…" else "等待接收",
+                            summary = if (state.receiving) {
+                                "对端扫描本机二维码或输入地址、端口后即可发送"
+                            } else {
+                                "点击右侧按钮开始监听一次接收会话"
+                            },
+                            endActions = {
+                                TextButton(
+                                    text = if (state.receiving) "停止" else "开始",
+                                    onClick = {
+                                        if (state.receiving) viewModel.stopReceive() else
+                                            withLocalNetwork { viewModel.startReceive() }
+                                    },
+                                )
+                            },
+                        )
+                        state.lastReceived?.let { got ->
+                            BasicComponent(
+                                title = "最近接收：${got.fileName}",
+                                summary = buildString {
+                                    append("${Formats.bytes(got.size)} · 校验通过")
+                                    if (got.uri != null) append(" · 已保存到 Download/Omni/OmniTransfer")
+                                },
+                            )
+                        }
+                    }
+                }
+
+                        }
+
+                        // ---------------- 发送文件 ----------------
+                        else -> {
                 item(key = "sourceCard") {
                     if (state.pickedFiles.isEmpty()) {
                         TransferSourceCard(
@@ -515,64 +615,6 @@ fun TransferScreen(
                                             onClick = { withLocalNetwork { viewModel.startGroupSend() } },
                                             enabled = !state.groupSending && state.pickedFiles.isNotEmpty(),
                                         )
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item(key = "receive") {
-                    SettingsGroup(title = "接收") {
-                        PortRow(
-                            title = "监听端口",
-                            value = state.port,
-                            onValueChange = viewModel::setPort,
-                        )
-                        BasicComponent(
-                            title = if (state.receiving) "正在监听…" else "等待接收",
-                            summary = if (state.receiving) {
-                                "对端扫描本机二维码或输入地址、端口后即可发送"
-                            } else {
-                                "点击右侧按钮开始监听一次接收会话"
-                            },
-                            endActions = {
-                                TextButton(
-                                    text = if (state.receiving) "停止" else "开始",
-                                    onClick = {
-                                        if (state.receiving) viewModel.stopReceive() else
-                                            withLocalNetwork { viewModel.startReceive() }
-                                    },
-                                )
-                            },
-                        )
-                        state.lastReceived?.let { got ->
-                            BasicComponent(
-                                title = "最近接收：${got.fileName}",
-                                summary = buildString {
-                                    append("${Formats.bytes(got.size)} · 校验通过")
-                                    if (got.uri != null) append(" · 已保存到 Download/Omni/OmniTransfer")
-                                },
-                            )
-                        }
-                    }
-                }
-
-                if (state.groupProgress.isNotEmpty()) {
-                    item(key = "groupProgress") {
-                        SettingsGroup(title = "群发进度") {
-                            state.groupProgress.forEach { g ->
-                                BasicComponent(
-                                    title = g.taskId,
-                                    summary = buildString {
-                                        append(
-                                            when (g.status) {
-                                                "done" -> "完成"
-                                                "failed" -> "失败"
-                                                else -> "${(g.fraction * 100).toInt()}%"
-                                            },
-                                        )
-                                        if (g.error.isNotBlank()) append(" · ${g.error}")
                                     },
                                 )
                             }
@@ -675,6 +717,28 @@ fun TransferScreen(
                     }
                 }
 
+                if (state.groupProgress.isNotEmpty()) {
+                    item(key = "groupProgress") {
+                        SettingsGroup(title = "群发进度") {
+                            state.groupProgress.forEach { g ->
+                                BasicComponent(
+                                    title = g.taskId,
+                                    summary = buildString {
+                                        append(
+                                            when (g.status) {
+                                                "done" -> "完成"
+                                                "failed" -> "失败"
+                                                else -> "${(g.fraction * 100).toInt()}%"
+                                            },
+                                        )
+                                        if (g.error.isNotBlank()) append(" · ${g.error}")
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
                 item(key = "sync") {
                     SettingsGroup(title = "目录同步") {
                         BasicComponent(
@@ -718,7 +782,10 @@ fun TransferScreen(
                     }
                 }
 
-                item(key = "bottom") { PageBottomSpacer() }
+                        }
+                    }
+                    item(key = "bottom") { PageBottomSpacer() }
+                }
             }
 
             ModalOverlayHost(active = moreMenuOpen)

@@ -248,3 +248,38 @@ DataStore 异步读完才回真值，于是首帧先渲染默认值再动画到�
 修法：初值改成 `null`，各设置页 `val settings = state?.settings ?: return`
 （还没读到真值就不画设置项）。已应用到设置首页 / 下载设置 / 传输设置 / 主题设置。
 新增设置页必须沿用该约定，不要再给默认值兜底。
+
+
+## 9. 传输页分段 Tab、顶部间距与稳定性修复
+
+### 顶部分段 Tab：接收文件 / 发送文件
+
+- 顶栏 `bottomContent` 放 `GlassSegmentedTabRow`（与下载页同一套 `TabPagerState` + `HorizontalPager`）
+  - 第一个 Tab「接收文件」：本机地址 / 二维码配对入口 → 监听端口与开始/停止 → 最近接收
+  - 第二个 Tab「发送文件」：顶部选择卡片 → 附近设备 → 对端地址/端口/指纹 → 发送 → 进度 → 目录同步
+- 每页各一个 `LazyListState`，切 Tab 各自记住滚动位置
+- 打开 More 菜单 / 文本弹窗 / 添加 BottomSheet 时禁用 pager 横滑，避免误滑走 Tab
+- 关闭模糊时 `surfaceAlpha = 0`，避免玻璃层发灰
+
+### 顶部卡片与顶栏的间距
+
+- `contentPadding.top` 由 `innerPadding.calculateTopPadding()` 改为 `+ 12.dp`
+  （Miuix 分组卡片外部间距规范：卡片与标题/顶栏之间 12.dp；HomeScreen 同写法）
+- 转换格式页同样补 12.dp，并删掉源文件卡片头上的 `SmallTitle("源文件")`
+
+### 闪退：Duplicate contentKey on the back stack
+
+- 现象：快速连点入口（或手指抖动双击）→ `IllegalArgumentException: Duplicate contentKey on the back stack: TransferAppPicker`
+- 原因：miuix-nav 的 `NavDisplay` 要求整条返回栈 contentKey 唯一；同一个 data object 路由连续 add 两次就抛异常
+- 修法：`MainActivity` 加统一受保护入栈 `push(route)`：栈顶已是同一路由就忽略，否则才 add
+  （不用延时防抖，避免「点了没反应」）；所有 `backStack.add(Route.X)` 改为 `push(Route.X)`
+
+### 二维码配对页卡顿
+
+- 原因：二级页各自 `hiltViewModel()` 拿到的是**另一个** `TransferViewModel` 实例，进页面会重建并重跑 init：
+  读设置、再起一路 mDNS 发现、生成配对码、枚举网卡取本机 IP、建同步目录；
+  另外 ZXing 二维码编码（720px 位图）原本在组合期主线程执行
+- 修法：
+  - 新增 `sharedTransferViewModel()`：取 Activity 作用域的同一个 ViewModel（传输主页/二维码/历史共用）
+  - `TransferViewModel.init` 里身份生成 / 本机 IP / 配对码 / 同步目录 全部包进 `withContext(Dispatchers.IO)`
+  - 二维码位图改用 `produceState` + `Dispatchers.Default` 后台生成，不阻塞首帧

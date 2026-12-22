@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,7 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.SettingsGroup
@@ -53,14 +53,21 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun TransferQrScreen(
     onBack: () -> Unit,
     blurEnabled: Boolean = true,
-    viewModel: TransferViewModel = hiltViewModel(),
+    viewModel: TransferViewModel = sharedTransferViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // 本机配对码渲染成二维码图（随配对码变化重新生成）
-    val qrBitmap = remember(state.pairingCode) {
-        if (state.pairingCode.isBlank()) null else encodeQrCode(state.pairingCode)
+    // ZXing 编码是纯 CPU 计算：放后台线程，避免进入页面时掉帧。
+    val qrBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        key1 = state.pairingCode,
+    ) {
+        val code = state.pairingCode
+        value = if (code.isBlank()) null else kotlinx.coroutines.withContext(
+            kotlinx.coroutines.Dispatchers.Default,
+        ) { encodeQrCode(code) }
     }
 
     val scanLauncher = rememberLauncherForActivityResult(contract = ScanContract()) { result ->
@@ -141,7 +148,8 @@ fun TransferQrScreen(
                         )
                     },
                 )
-                if (qrBitmap != null) {
+                val bitmap = qrBitmap
+                if (bitmap != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -149,7 +157,7 @@ fun TransferQrScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
-                            bitmap = qrBitmap,
+                            bitmap = bitmap,
                             contentDescription = "本机配对二维码",
                             modifier = Modifier.size(200.dp),
                         )
