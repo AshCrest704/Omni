@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -151,20 +152,14 @@ fun TransferScreen(
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val tabState = rememberTabPagerState(pagerState)
 
-    // ## 每页一份 ScrollBehavior（不要共用！）
+    // ## 两个 Tab 共用一份滚动状态（顶栏的展开/收起跟随同一个 behavior）
     //
-    // 之前两个 Tab 共用一个 `MiuixScrollBehavior`：它的 `state.collapsedFraction`
-    // 是**一个有状态对象**，被「哪一页正在滚」驱动。把发送页滚上去后 collapsedFraction = 1，
-    // 切到没滚过的接收页时没有任何东西把它重置回 0，
-    // 于是 `GlassTopAppBar` 的 `bandProgress` 一直是 1 —— 渐进式模糊带一直显示
-    // （就是截图里顶栏那层糊掉的样子）。
-    //
-    // 现在每页各自一份 behavior + listState，顶栏跟随当前页；
-    // 切页后新页的 behavior 从 0 开始，模糊带自然收起。
-    // `MiuixScrollBehavior()` 本身是 @Composable，不能放进 remember 的 lambda，
-    // 所以按页数显式调用两次（Tab 数固定为 2）。
-    val receiveScrollBehavior = MiuixScrollBehavior()
-    val sendScrollBehavior = MiuixScrollBehavior()
+    // 之前「每页一份 behavior」会出现：一页滚上去顶栏收成小标题、另一页还在顶部是大标题，
+    // 切换 Tab 后顶栏状态不一致（图 2 / 图 3）；按 Tab 重建顶栏又会让切换动画丢失。
+    // 现在两页共用一个 `MiuixScrollBehavior`：任意一页滚动都会把顶栏收起，
+    // 切到另一页时保持同一状态（保持小标题）。
+    // 列表自身的滚动位置仍各自独立（receiveListState / sendListState），互不影响。
+    val scrollBehavior = MiuixScrollBehavior()
     val receiveListState = rememberLazyListState()
     val sendListState = rememberLazyListState()
 
@@ -172,24 +167,11 @@ fun TransferScreen(
     // 切页动画期间 currentPage 会在两页之间来回翻转，顶栏的模糊带会跟着抖；
     // tabState.selectedPage 是点击即刻生效的目标页，切换时一步到位。
     val topBarPage = tabState.selectedPage.coerceIn(0, tabs.lastIndex)
-    val scrollBehavior = if (topBarPage == 0) receiveScrollBehavior else sendScrollBehavior
-    val currentListState = if (topBarPage == 0) receiveListState else sendListState
-    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, currentListState)
-
-    // ## 切 Tab 后把「新一页的顶栏状态」同步成与它自己的滚动位置一致
-    //
-    // 两个 Tab 的列表滚动程度通常不同，而每个 Tab 的 `MiuixScrollBehavior` 是独立实例：
-    // 切过去时它的 `heightOffset` 还是过去的旧值（或者 0），与当前列表的实际位置对不上 ——
-    // 于是出现「列表已经滚到底、顶栏还是大标题」或反过来（图 2 / 图 3 的不一致）。
-    // 这里等顶栏完成一次测量（`heightOffsetLimit` 写入）后，按 `canScrollBackward` 回填，
-    // 保证切到任何一页，顶栏的展开/收起都与该页的滚动位置一致。
-    LaunchedEffect(topBarPage) {
-        val state = scrollBehavior.state
-        // 新 behavior 的折叠上限还没被顶栏测量写入前是 -Float.MAX_VALUE
-        snapshotFlow { state.heightOffsetLimit }.first { it.isFinite() && it > -1_000_000f }
-        val scrolled = currentListState.canScrollBackward
-        state.heightOffset = if (scrolled) state.heightOffsetLimit else 0f
-        state.contentOffset = if (scrolled) state.heightOffsetLimit else 0f
+    // 「按钮浮起」也跟随共享的滚动状态（与顶栏标题同一份状态，切 Tab 不会突变）
+    val isContentScrolled by remember(scrollBehavior) {
+        derivedStateOf {
+            scrollBehavior.state.contentOffset < -1f || scrollBehavior.state.overscrollOffset < -1f
+        }
     }
 
     // More 菜单：GlassTransformPopup 的锚点与开关状态
@@ -409,16 +391,6 @@ fun TransferScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            // ## 为什么按 Tab 做 key
-            //
-            // Miuix 的 TopAppBarLayout 在 `onSizeChanged` 里给**当前** scrollBehavior 写
-            // `heightOffsetLimit`。切 Tab 时我们换了 scrollBehavior 实例（每页一份），
-            // 但顶栏尺寸没变 → onSizeChanged 不再触发 → 新 behavior 的 heightOffsetLimit
-            // 还停在初始的 -Float.MAX_VALUE → collapsedFraction 恒≈0 → 该 Tab 的顶栏
-            // 永远展开、不随滚动收起（图 2/图 3 不一致的根因：接收页会收起、发送页不会）。
-            // 用 key(topBarPage) 让顶栏在切页时重建，重新触发一次尺寸回调，
-            // 把新 behavior 的折叠上限补上 → 两个 Tab 的顶栏都跟随本页滚动状态。
-            key(topBarPage) {
             GlassTopAppBar(
                 title = "文件传输",
                 progressiveBlur = blurEnabled && allowProgressiveBlur,
@@ -484,7 +456,6 @@ fun TransferScreen(
                     )
                 },
             )
-            }
         },
     ) { innerPadding ->
         Box(
@@ -499,16 +470,15 @@ fun TransferScreen(
                 overscrollEffect = null,
                 userScrollEnabled = !moreMenuOpen && !showAddSheet && !showTextDialog,
             ) { page ->
-                val pageScrollBehavior =
-                    if (page == 0) receiveScrollBehavior else sendScrollBehavior
                 val pageListState = if (page == 0) receiveListState else sendListState
                 LazyColumn(
                     state = pageListState,
                     modifier = Modifier
                         .fillMaxSize()
                         .scrollEndHaptic()
-                        .overScrollVertical(pageScrollBehavior)
-                        .nestedScroll(pageScrollBehavior.nestedScrollConnection),
+                        // 两个 Tab 共用同一份 scrollBehavior（顶栏状态共享）
+                        .overScrollVertical(scrollBehavior)
+                        .nestedScroll(scrollBehavior.nestedScrollConnection),
                     contentPadding = PaddingValues(
                         // 首张卡片与顶栏（含分段 Tab）之间留 12.dp：
                         // Miuix 规范里分组卡片与标题/顶栏的外部间距是 12.dp

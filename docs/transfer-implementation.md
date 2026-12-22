@@ -496,3 +496,19 @@ fun pageTopPadding(innerPadding: PaddingValues): Dp =
 2. 新 behavior 的 `heightOffset` 与列表实际滚动位置无关 → 追加以
    `snapshotFlow { heightOffsetLimit }` 等待测量完成后，按 `canScrollBackward`
    回填 `heightOffset` / `contentOffset`，保证任何 Tab 的顶栏都与其滚动状态一致。
+
+
+## 14. 传输页切 Tab：共享滚动状态，恢复切换动画（200）
+
+上一轮（199）为了修「切 Tab 顶栏状态不一致」用了 `key(topBarPage)` 重建顶栏，
+副作用是 `GlassSegmentedTabRow` 也被重建 → **点 Tab 的指示器切换动画没了**。
+
+按用户要求改回「两个 Tab 共用一个滚动状态」：
+
+- 只保留一个 `MiuixScrollBehavior()`，两个 `LazyColumn` 都挂同一个
+  `overScrollVertical` / `nestedScroll(scrollBehavior.nestedScrollConnection)`；
+  任意一页滚动都会收起顶栏，切到另一页时保持同一状态（保持小标题）。
+- 列表自身滚动位置仍各自独立（`receiveListState` / `sendListState`）。
+- 去掉 `key(topBarPage)` 与切 Tab 的 `heightOffset` 回填逻辑 → 切 Tab 的 Tab 指示器动画恢复。
+- `isContentScrolled` 也改为从共享 `scrollBehavior.state`（contentOffset / overscrollOffset）
+  派生（`derivedStateOf`，不在组合期逐帧读），顶栏的按钮浮起 / 模糊带与标题状态保持一致。
