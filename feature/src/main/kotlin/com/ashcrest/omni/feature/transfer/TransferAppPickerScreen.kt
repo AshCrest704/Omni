@@ -174,33 +174,59 @@ fun TransferAppPickerScreen(
         if (value == null) value = AppListCache.load(context)
     }
 
-    // 排序 / 过滤变化时**都不回顶部**：不调用任何 scrollToItem / animateScrollToItem，
-    // LazyColumn 的 key 锚定会保留当前阅读位置（旧首个可见项仍保持在视口顶部）；
-    // 也没有程序化滚动，顶栏 scrollBehavior 由 nestedScroll 正常驱动，无需手动归零。
+    // 排序 / 过滤切换时**保持当前数字滚动位置不变**（同一个 firstVisibleItemIndex +
+    // firstVisibleItemScrollOffset）：不回顶部，也不跟随某个应用（不按 key 锚定到旧首项）。
+    //
+    // 实现：用 applied* 间接状态驱动列表；应用新顺序前记下当前 index/offset，
+    // 应用后立刻 scrollToItem(index, offset) —— 它会清掉 LazyColumn 的 key 锚点
+    // （否则旧首个可见项会被拉到它在新顺序里的位置，列表就等于「跟着应用跑」），
+    // 然后钉回原来的位置。位置数值不变 → 顶栏 scrollBehavior 与列表仍一致。
     val listState = rememberLazyListState()
-    // 顶栏的滚动状态由页面持有：排序 / 过滤切换后要把它对齐到列表的实际位置
-    // （重排时 LazyColumn 的 key 锚定会改变首个可见项，但不会走 nestedScroll → 顶栏还停在展开态）。
     val scrollBehavior = MiuixScrollBehavior()
+    var appliedSort by remember { mutableStateOf(AppSort.NAME) }
+    var appliedDescending by remember { mutableStateOf(false) }
+    var appliedShowSystem by remember { mutableStateOf(false) }
+    var appliedShowFramework by remember { mutableStateOf(false) }
+    var appliedShowOverlay by remember { mutableStateOf(false) }
+
+    val filterSignature = listOf(
+        sort.name, descending.toString(),
+        showSystemApps.toString(), showFrameworkApps.toString(), showOverlayApps.toString(),
+    )
+    LaunchedEffect(filterSignature) {
+        val index = listState.firstVisibleItemIndex
+        val offset = listState.firstVisibleItemScrollOffset
+        appliedSort = sort
+        appliedDescending = descending
+        appliedShowSystem = showSystemApps
+        appliedShowFramework = showFrameworkApps
+        appliedShowOverlay = showOverlayApps
+        // 保持当前滚动值（index + 像素 offset），不跟随应用、不回顶
+        listState.scrollToItem(index, offset)
+    }
+
     rememberTopBarScrollSync(
         scrollBehavior = scrollBehavior,
         listState = listState,
-        trigger = listOf(sort, descending, showSystemApps, showFrameworkApps, showOverlayApps),
+        trigger = listOf(
+            appliedSort, appliedDescending, appliedShowSystem, appliedShowFramework, appliedShowOverlay,
+        ),
     )
 
     val apps = remember(
-        loadedApps, showSystemApps, showFrameworkApps, showOverlayApps, sort, descending,
+        loadedApps, appliedShowSystem, appliedShowFramework, appliedShowOverlay,
+        appliedSort, appliedDescending,
     ) {
         filterAndSortApps(
             all = loadedApps.orEmpty(),
-            showSystem = showSystemApps,
-            showFramework = showFrameworkApps,
-            showOverlay = showOverlayApps,
-            sort = sort,
-            descending = descending,
+            showSystem = appliedShowSystem,
+            showFramework = appliedShowFramework,
+            showOverlay = appliedShowOverlay,
+            sort = appliedSort,
+            descending = appliedDescending,
         )
     }
 
-    // 顶栏（标题 / 返回·取消 / 全选）：三个多选页共用 rememberSelectionTopBar
     val topBar = rememberSelectionTopBar(
         selection = selection,
         baseTitle = "选择应用",

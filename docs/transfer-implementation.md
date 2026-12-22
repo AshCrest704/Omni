@@ -668,3 +668,16 @@ Miuix 顶栏的 `ScrollBehavior.state.heightOffset` **只由 nestedScroll 驱动
   `trigger = listOf(sort, descending, showSystemApps, showFrameworkApps, showOverlayApps)` —— 排序/过滤重排后对齐。
 - `TransferScreen`：`LaunchedEffect(pickedCount)`（`state.pickedFiles.size`）—— 首次进入（从二级页返回）
   与选中文件后内容变化时对齐当前 Tab 的 `receiveListState/sendListState`；切 Tab 不触发（两页共用一份滚动状态是预期行为）。
+
+
+## 23. 应用选择页排序：保持「当前滚动值」，不跟随应用（207）
+
+需求：更换排序时只在**当前滚动值**进行（同一个 `firstVisibleItemIndex` +
+`firstVisibleItemScrollOffset`），既不回顶，也不按 key 锚定跟着旧首项跑。
+
+- 重新引入 `appliedSort / appliedDescending / appliedShow*` 间接状态，由
+  `LaunchedEffect(filterSignature)` 驱动；effect 里先记下当前 `index/offset`，
+  写入 applied 值后调用 `listState.scrollToItem(index, offset)`：
+  - 清掉 LazyColumn 的 key 锚点（否则旧首个可见项会被拉到它在新顺序里的位置 = 跟随应用）；
+  - 把列表钉回原来的数值位置（不回顶部）。
+- `rememberTopBarScrollSync` 的 trigger 改用 applied 值；位置数值不变 → 顶栏状态仍一致（通常无需纠正）。
