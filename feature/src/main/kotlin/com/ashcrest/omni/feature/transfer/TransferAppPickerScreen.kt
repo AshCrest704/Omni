@@ -66,7 +66,6 @@ import com.ashcrest.omni.feature.settings.SettingsPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.DropdownEntry
@@ -173,69 +172,21 @@ fun TransferAppPickerScreen(
         if (value == null) value = AppListCache.load(context)
     }
 
-    // ## 「先滚回顶部，再应用新排序/筛选」
-    //
-    // 之前排序是立即生效的：用户停在列表中间时点了排序，item 在眼前错位（图 1 那种观感），
-    // 而且看不到结果列表的头部。现在把「菜单里选中的值」与「列表实际使用的值」分开：
-    // 选择变化 → 先动画滚回顶部 → 再切到新排序，配合 animatedListItem 的位移过渡。
-    var appliedSort by remember { mutableStateOf(AppSort.NAME) }
-    var appliedDescending by remember { mutableStateOf(false) }
-    var appliedShowSystem by remember { mutableStateOf(false) }
-    var appliedShowFramework by remember { mutableStateOf(false) }
-    var appliedShowOverlay by remember { mutableStateOf(false) }
-
+    // 排序 / 过滤变化时**都不回顶部**：不调用任何 scrollToItem / animateScrollToItem，
+    // LazyColumn 的 key 锚定会保留当前阅读位置（旧首个可见项仍保持在视口顶部）；
+    // 也没有程序化滚动，顶栏 scrollBehavior 由 nestedScroll 正常驱动，无需手动归零。
     val listState = rememberLazyListState()
-    // 与 SettingsPage 共用同一个 MiuixScrollBehavior：程序化滚动（排序回顶）不经过嵌套滚动，
-    // 需要手动把顶栏状态归零（否则顶栏还停在旧的 collapsed / contentOffset，看起来不响应滚动）。
-    val scrollBehavior = MiuixScrollBehavior()
-    val filterSignature = listOf(
-        sort.name, descending.toString(),
-        showSystemApps.toString(), showFrameworkApps.toString(), showOverlayApps.toString(),
-    )
-    LaunchedEffect(filterSignature) {
-        // 先动画滚回顶部（与切换「显示系统应用」等过滤的行为一致）
-        if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
-            listState.animateScrollToItem(0)
-        }
-        appliedSort = sort
-        appliedDescending = descending
-        appliedShowSystem = showSystemApps
-        appliedShowFramework = showFrameworkApps
-        appliedShowOverlay = showOverlayApps
-
-        // ## 关键：重排之后还要再重置一次滚动位置
-        //
-        // LazyColumn 会用 key 锚定「首个可见项」：排序 / 过滤让顺序变化后，
-        // 它会把旧首个可见项（旧排序里的第 0 个）在新顺序里的位置拉到顶部 ——
-        // 于是排序完列表并没有停在顶部：列表已滚动、顶栏却还是展开的大标题，
-        // 覆盖在内容上且没有渐进式模糊（之前截图里的现象）。
-        // scrollToItem(0) 会把「旧锚点」清掉并把列表钉回第 0 项，
-        // 保证排序与过滤切换后都回到顶部。
-        listState.scrollToItem(0)
-
-        // ## 程序化滚动不过 nestedScroll → Miuix 顶栏状态要手动归零
-        //
-        // 上面的 scrollToItem(0) 直接设置 LazyList 的位置，不会派发嵌套滚动事件，
-        // 所以 MiuixScrollBehavior.state 里的 heightOffset / contentOffset 还停留在
-        // 「排序前滚动到一半」的旧值：顶栏的折叠进度与列表实际位置脱节，
-        // 表现为列表已经回到顶部但标题 / 渐进式模糊不响应。
-        // 这里显式归零（完全展开、无过滚），后续用户拖动时 nestedScroll 会正常接管。
-        scrollBehavior.state.heightOffset = 0f
-        scrollBehavior.state.contentOffset = 0f
-        scrollBehavior.state.overscrollOffset = 0f
-    }
 
     val apps = remember(
-        loadedApps, appliedShowSystem, appliedShowFramework, appliedShowOverlay,
-        appliedSort, appliedDescending,
+        loadedApps, showSystemApps, showFrameworkApps, showOverlayApps, sort, descending,
     ) {
         filterAndSortApps(
             all = loadedApps.orEmpty(),
-            showSystem = appliedShowSystem,
-            showFramework = appliedShowFramework,
-            showOverlay = appliedShowOverlay,
-            sort = appliedSort,
-            descending = appliedDescending,
+            showSystem = showSystemApps,
+            showFramework = showFrameworkApps,
+            showOverlay = showOverlayApps,
+            sort = sort,
+            descending = descending,
         )
     }
 
@@ -285,10 +236,8 @@ fun TransferAppPickerScreen(
             titleAlpha = { topBar.titleAlpha() },
             // 返回 / 取消选择两态图标 + 全选：共享的 SelectionTopBar
             navigationIcon = { topBar.NavigationIcon(onBack) },
-            // 排序 / 筛选后要能滚回顶部 → 列表状态提到页面里持有
+            // 列表状态提到页面里持有（页面内不再程序化回顶，只用于普通滚动）
             listState = listState,
-            // 顶栏滚动状态也由页面持有：程序化回顶后要手动归零（见 LaunchedEffect）
-            scrollBehavior = scrollBehavior,
             actions = {
                 // 多选态 → 全选；普通态 → 搜索 / 排序 / 更多
                 // 按钮统一用 TopBarIconButton + TopBarActionRow（8.dp 间距，与左上角同一元素）

@@ -632,3 +632,14 @@ overscrollOffset` 显式归零（完全展开、无过滚），后续拖动由 n
   `OmniApp.onCreate` 同步读出并写入 ApplicationInfo（在 Activity/窗口创建之前，值确定）；
   用户切换设置时（`LaunchedEffect(predictiveBack)`）才 apply + 写镜像 + recreate。
   `launchedEffect` 用 `rememberSaveable` 的 `appliedPredictiveBack` 防止重建后重复触发/失败死循环。
+
+
+## 21. 应用选择页：排序 / 过滤切换都不再回顶部（205）
+
+按需求取消「排序后回顶部」的旧行为：
+- 删除 `appliedSort/appliedDescending/appliedShow*` 这层间接状态与两个 `LaunchedEffect`；
+  排序与过滤开关直接作用于 `filterAndSortApps(...)` 的 `remember` 键。
+- 不再调用 `animateScrollToItem(0)` / `scrollToItem(0)`，也不再把 `SettingsPage` 的
+  `scrollBehavior` 传出来手动归零（没有程序化滚动，nestedScroll 正常驱动顶栏状态）。
+- 列表切换排序 / 过滤时，LazyColumn 的 key 锚定会保留当前阅读位置（旧首个可见项仍为首个可见项），
+  不会跳回顶部；`animatedListItem()` 的位移过渡照旧。
