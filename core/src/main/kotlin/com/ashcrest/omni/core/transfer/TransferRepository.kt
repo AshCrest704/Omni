@@ -49,19 +49,6 @@ class TransferRepository @Inject constructor(
     /** 本机指纹（没有身份时自动生成）。 */
     suspend fun ensureIdentity(): String = identityStore.ensureIdentity()
 
-    /**
-     * 目录同步的本地根目录（真实文件系统路径）。
-     *
-     * 为什么不用 SAF 目录：原生侧需要按路径流式读取与递归扫描，
-     * `content://` 无法直接交给 Rust。这里用应用专属外部目录，
-     * 卸载即清理，且不需要任何存储权限。
-     */
-    fun syncLocalRoot(): String {
-        val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "OmniSync")
-        dir.mkdirs()
-        return dir.absolutePath
-    }
-
     /** 用户可见的接收目录（仅用于展示）。 */
     fun receiveDirDisplay(): String = "${OmniPaths.DOWNLOAD_DISPLAY_PATH.replace("OmniDownload", "OmniTransfer")}"
 
@@ -233,55 +220,6 @@ class TransferRepository @Inject constructor(
 
     /** 继续被暂停的传输。 */
     fun resume() = OmniNative.transferResume()
-
-    // ---------------------------------------------------------------- 目录同步（阶段 5）
-
-    /** 一条同步变更。 */
-    data class SyncChange(
-        val kind: String,
-        val path: String,
-        val size: Long,
-        val sha256: String,
-    )
-
-    /**
-     * 同步预览：只读，不写任何文件。
-     *
-     * 返回的 `deleted` 条目**不会**被自动执行 —— 由用户决定。
-     */
-    suspend fun syncPreview(
-        host: String,
-        port: Int,
-        serverFingerprint: String,
-        localRoot: String,
-        deviceName: String,
-    ): List<SyncChange> = withContext(Dispatchers.IO) {
-        OmniNative.syncPreview("$host:$port", serverFingerprint, localRoot, deviceName)
-            .lines()
-            .filter { it.isNotBlank() }
-            .mapNotNull { line ->
-                val p = line.split("|", limit = 4)
-                if (p.size != 4) return@mapNotNull null
-                SyncChange(
-                    kind = p[0],
-                    path = p[1],
-                    size = p[2].toLongOrNull() ?: 0L,
-                    sha256 = p[3],
-                )
-            }
-    }
-
-    /** 执行同步：只推送 added/modified，不删除对端文件。 */
-    suspend fun syncApply(
-        host: String,
-        port: Int,
-        serverFingerprint: String,
-        localRoot: String,
-        paths: List<String>,
-        deviceName: String,
-    ) = withContext(Dispatchers.IO) {
-        OmniNative.syncApply("$host:$port", serverFingerprint, localRoot, paths, deviceName)
-    }
 
     // ---------------------------------------------------------------- 群发（阶段 4）
 

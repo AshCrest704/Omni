@@ -752,3 +752,65 @@ Miuix 顶栏的 `ScrollBehavior.state.heightOffset` **只由 nestedScroll 驱动
 - `SelectionComponents` 里 `normalVisible` 的注释同步更新（示例改成转换记录页 ——
   它才是真正「普通态不放按钮」的调用方）。
 
+
+## 27. 传输页精简（二维码配对行 / 接收入口 / 目录同步）、PhoneIcon、顶栏折叠保持与已完成页菜单（213）
+
+### 27.1 下载页「已完成」Tab 的 More 菜单只保留「下载设置」
+
+上轮把 More 在所有 Tab 都无条件显示后，「已完成」里也会出现「全部开始 / 全部暂停」。
+按需求：在「已完成」筛选页只显示「下载设置」，不显示上面两个批量项。
+
+- `DownloadScreen` 的 `GlassTransformPopup` 内容里：`state.filter != Filter.DONE` 时才
+  组合「全部开始」「全部暂停」两个 `GlassPopupItem`，然后始终组合「下载设置」。
+- **只隐藏菜单项，不隐藏 More 按钮**：More 的锚点必须一直挂在组合里，
+  否则又会回到「锚点 detach → 菜单只剩最后一项」的老问题（上一轮已定位过）。
+- 「全部 / 进行中」页三个菜单项保持原样。
+
+### 27.2 附近设备的手机图标改用 PhoneIcon
+
+用户此前要求手机设备使用 `PhoneIcon`，但 `deviceIcon()` 里 `PHONE` / `UNKNOWN`
+映射到了 `MiuixIcons.Symbol.Phone`（听筒图标）。改为 `MiuixIcons.Symbol.PhoneIcon`
+（引入 `top.yukonga.miuix.kmp.icon.symbol.PhoneIcon`，去掉 `Phone` 的 import）。
+`FLIP_PHONE → FlipPhone`、`IPHONE → Iphone`、`TABLET → PadMyDevice`、
+`COMPUTER → Computer` 不变。
+
+### 27.3 接收页：删除重复的「二维码配对」行和「接收」卡片
+
+- 删除「本机」组里的 `BasicComponent("二维码配对")` —— 顶栏左上角的 QrCode 按钮
+  已经是同一功能的入口（`navigationIcon` → `onOpenQrPage`），重复。
+- 删除 `item(key = "receive")` 整个「接收」分组（等待接收 / 开始·停止 / 最近接收）。
+  接收页只剩「本机地址」一行。
+- ViewModel 中的 `startReceive()/stopReceive()` 及 `receiving/lastReceived` 状态保留
+  （不再有界面入口；如需自动接收是后续单独的设计）。
+
+### 27.4 「目录同步」整个功能下线
+
+评估结论：目录同步（阶段 5）是文档里的一个附加实验功能 —— 本地同步目录固定在
+`Android/data/.../OmniSync`，只能把新增/修改单向推给对方、不能删除、也没有目录选择器，
+普通用户基本用不到；按用户要求彻底删除 App 侧入口与调用链：
+
+- `TransferScreen`：删掉 `item(key = "sync")`（本地同步目录 / 预览差异 / 应用同步）
+  以及只给它用的 `changeLabel()`；
+- `TransferViewModel`：删掉 `syncRoot / syncChanges / syncPreviewing / syncApplying`
+  状态、`refreshSyncRoot() / previewSync() / applySync()`，以及 init 里的 `refreshSyncRoot()` 调用；
+- `TransferRepository`：删掉 `syncLocalRoot() / SyncChange / syncPreview() / syncApply()`；
+- `OmniNative`：删掉 `syncPreview() / syncApply()` 包装和 `nativeSyncPreview /
+  nativeSyncApply` 两个 external 声明。
+- Rust 侧 `shared-rust/transfer` 的 `sync` 模块仍被接收路径（`relative_path` 安全校验、
+  ManifestRequest）共用，未动协议层；只是 App 不再暴露同步功能。
+
+### 27.5 接收页顶栏折叠状态在切 Tab 后保持（图1 → 图2 回归）
+
+现象：在接收文件页手动向下拖动把顶栏收成小标题（图 1 样式），切到「发送文件」再切回
+「接收文件」时顶栏又变回大标题展开态（图 2 样式）。
+
+原因：`rememberTopBarScrollSync` 在 `listState` 变化（切页）后会重算
+`target = if (listState.canScrollBackward) heightOffsetLimit else 0f`。
+接收页内容很短，拖拽只是 overscroll 收起了顶栏、列表本身 `canScrollBackward == false`，
+于是切回来时被强制展开成 0。
+
+修法：给 `rememberTopBarScrollSync` 增加 `expandWhenAtTop: Boolean = true`：
+当列表不能向上滚动时，`true`（原行为，应用选择页仍用）→ 展开为 0；
+`false`（传输页）→ 保持当前 `heightOffset` 不动。传输页调用处传入 `expandWhenAtTop = false`。
+仍保留「`canScrollBackward == true` → 收起」分支，所以「切到滚动过的发送页时顶栏必须收起」
+（#24/#25 的修复）不受影响。

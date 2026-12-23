@@ -37,12 +37,16 @@ import top.yukonga.miuix.kmp.glass.GlassMotion
  * 用户一旦开始滚动就取消动画、交还 nestedScroll。
  *
  * @param trigger 触发重新对齐的键（如排序/过滤条件、内容版本号）
+ * @param expandWhenAtTop 列表已回顶时是否要强制展开顶栏。
+ *   TransferScreen 传 false：用户在短列表上手动拖动把顶栏收起后，切到别的 Tab 再回来
+ *   应保持收起样式，不应被这里的自动展开改回去。
  */
 @Composable
 fun rememberTopBarScrollSync(
     scrollBehavior: ScrollBehavior,
     listState: LazyListState,
     trigger: Any? = Unit,
+    expandWhenAtTop: Boolean = true,
 ) {
     LaunchedEffect(scrollBehavior, listState, trigger) {
         val state = scrollBehavior.state
@@ -53,7 +57,12 @@ fun rememberTopBarScrollSync(
         // 等这一轮的布局落定（重排 / key 锚定 / 恢复滚动位置都发生在接下来的帧里）
         withFrameNanos { }
         withFrameNanos { }
-        val target = if (listState.canScrollBackward) state.heightOffsetLimit else 0f
+        val target = when {
+            listState.canScrollBackward -> state.heightOffsetLimit
+            expandWhenAtTop -> 0f
+            // 列表不可回滚时保持当前折叠程度（不强行把用户收起的顶栏展开）
+            else -> state.heightOffset
+        }
         if (abs(state.heightOffset - target) <= 1f) return@LaunchedEffect
 
         // 直接赋值会让顶栏在切页 / 过滤后「瞬移」（标题、渐进模糊、按钮浮起一起跳）。

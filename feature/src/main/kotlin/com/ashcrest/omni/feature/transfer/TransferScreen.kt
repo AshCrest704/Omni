@@ -88,7 +88,7 @@ import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.More
-import top.yukonga.miuix.kmp.icon.symbol.Phone
+import top.yukonga.miuix.kmp.icon.symbol.PhoneIcon
 import top.yukonga.miuix.kmp.icon.symbol.FlipPhone
 import top.yukonga.miuix.kmp.icon.symbol.Iphone
 import top.yukonga.miuix.kmp.icon.symbol.Computer
@@ -190,6 +190,8 @@ fun TransferScreen(
         scrollBehavior = scrollBehavior,
         listState = activeListState,
         trigger = pickedCount,
+        // 切页回来时保持用户手动滚出来的顶栏折叠样式（不要把收起的顶栏强行展开）。
+        expandWhenAtTop = false,
     )
 
     // More 菜单：GlassTransformPopup 的锚点与开关状态
@@ -528,42 +530,6 @@ fun TransferScreen(
                                 "${state.localAddress}:${TransferViewModel.DEFAULT_PORT}"
                             },
                         )
-                        BasicComponent(
-                            title = "二维码配对",
-                            summary = "让对方扫码，或把本机配对码发给对方",
-                            onClick = onOpenQrPage,
-                        )
-                    }
-                }
-
-                item(key = "receive") {
-                    SettingsGroup(title = "接收") {
-                        BasicComponent(
-                            title = if (state.receiving) "正在监听…" else "等待接收",
-                            summary = if (state.receiving) {
-                                "对端扫描本机二维码或输入地址、端口后即可发送"
-                            } else {
-                                "点击右侧按钮开始监听一次接收会话"
-                            },
-                            endActions = {
-                                TextButton(
-                                    text = if (state.receiving) "停止" else "开始",
-                                    onClick = {
-                                        if (state.receiving) viewModel.stopReceive() else
-                                            withLocalNetwork { viewModel.startReceive() }
-                                    },
-                                )
-                            },
-                        )
-                        state.lastReceived?.let { got ->
-                            BasicComponent(
-                                title = "最近接收：${got.fileName}",
-                                summary = buildString {
-                                    append("${Formats.bytes(got.size)} · 校验通过")
-                                    if (got.uri != null) append(" · 已保存到 Download/Omni/OmniTransfer")
-                                },
-                            )
-                        }
                     }
                 }
 
@@ -777,49 +743,6 @@ fun TransferScreen(
                                     },
                                 )
                             }
-                        }
-                    }
-                }
-
-                item(key = "sync") {
-                    SettingsGroup(title = "目录同步") {
-                        BasicComponent(
-                            title = "本地同步目录",
-                            summary = state.syncRoot.ifBlank { "初始化中…" },
-                        )
-                        BasicComponent(
-                            title = if (state.syncPreviewing) "预览中…" else "预览差异",
-                            summary = "只读：拉对端清单后比较，不会写入任何文件",
-                            endActions = {
-                                TextButton(
-                                    text = if (state.syncPreviewing) "请稍候" else "预览",
-                                    onClick = { withLocalNetwork { viewModel.previewSync() } },
-                                    enabled = !state.syncPreviewing && !state.syncApplying,
-                                )
-                            },
-                        )
-                        state.syncChanges.take(10).forEach { c ->
-                            BasicComponent(
-                                title = "${changeLabel(c.kind)} · ${c.path}",
-                                summary = if (c.kind == "deleted") {
-                                    "对端多出的文件；默认不删除"
-                                } else {
-                                    Formats.bytes(c.size)
-                                },
-                            )
-                        }
-                        if (state.syncChanges.isNotEmpty()) {
-                            BasicComponent(
-                                title = "应用同步",
-                                summary = "只上传新增/修改的文件，不删除对端文件",
-                                endActions = {
-                                    TextButton(
-                                        text = if (state.syncApplying) "同步中" else "执行",
-                                        onClick = { withLocalNetwork { viewModel.applySync() } },
-                                        enabled = !state.syncApplying,
-                                    )
-                                },
-                            )
                         }
                     }
                 }
@@ -1144,22 +1067,13 @@ private fun writeTextToCache(context: Context, name: String, text: String): java
     out
 }.getOrNull()
 
-/** 同步变更类型的中文标签。 */
-private fun changeLabel(kind: String): String = when (kind) {
-    "added" -> "新增"
-    "modified" -> "修改"
-    "deleted" -> "对端多余"
-    else -> kind
-}
-
-
 /** 设备类型 → 图标。 */
 private fun deviceIcon(kind: com.ashcrest.omni.core.transfer.PeerDeviceKind): VariableSymbol =
     when (kind) {
-        com.ashcrest.omni.core.transfer.PeerDeviceKind.PHONE -> MiuixIcons.Symbol.Phone
+        com.ashcrest.omni.core.transfer.PeerDeviceKind.PHONE -> MiuixIcons.Symbol.PhoneIcon
         com.ashcrest.omni.core.transfer.PeerDeviceKind.FLIP_PHONE -> MiuixIcons.Symbol.FlipPhone
         com.ashcrest.omni.core.transfer.PeerDeviceKind.IPHONE -> MiuixIcons.Symbol.Iphone
         com.ashcrest.omni.core.transfer.PeerDeviceKind.TABLET -> MiuixIcons.Symbol.PadMyDevice
         com.ashcrest.omni.core.transfer.PeerDeviceKind.COMPUTER -> MiuixIcons.Symbol.Computer
-        com.ashcrest.omni.core.transfer.PeerDeviceKind.UNKNOWN -> MiuixIcons.Symbol.Phone
+        com.ashcrest.omni.core.transfer.PeerDeviceKind.UNKNOWN -> MiuixIcons.Symbol.PhoneIcon
     }

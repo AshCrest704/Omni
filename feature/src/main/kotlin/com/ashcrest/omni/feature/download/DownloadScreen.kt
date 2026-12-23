@@ -523,36 +523,43 @@ private fun DownloadScreenContent(
                     horizontalAlignment = Alignment.End,
                     gap = 8.dp,
                 ) {
-                    GlassPopupItem(
-                        text = "全部开始",
-                        onClick = {
-                            moreMenuOpen = false
-                            viewModel.resumeAll { count ->
-                                scope.launch {
-                                    if (count > 0) {
-                                        Toast.makeText(context, "已开始 $count 个任务", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Toast.makeText(context, "没有可开始的任务", Toast.LENGTH_SHORT).show()
+                    // 「已完成」页只剩已结束的任务（PAUSED / FAILED / CANCELLED 也归在
+                    // tasksFor(DONE) 里，但对用户来说这里不是批量操作的页面）——
+                    // 按需求只保留「下载设置」，不显示上面两个批量项。
+                    // 注意：隐藏的是**菜单项**，不是 More 按钮本身（锚点必须一直在，
+                    // 否则会重演「锚点 detach → 菜单只剩最后一项」的老问题）。
+                    if (state.filter != DownloadViewModel.Filter.DONE) {
+                        GlassPopupItem(
+                            text = "全部开始",
+                            onClick = {
+                                moreMenuOpen = false
+                                viewModel.resumeAll { count ->
+                                    scope.launch {
+                                        if (count > 0) {
+                                            Toast.makeText(context, "已开始 $count 个任务", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "没有可开始的任务", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
-                            }
-                        },
-                    )
-                    GlassPopupItem(
-                        text = "全部暂停",
-                        onClick = {
-                            moreMenuOpen = false
-                            viewModel.pauseAll { count ->
-                                scope.launch {
-                                    if (count > 0) {
-                                        Toast.makeText(context, "已暂停 $count 个任务", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Toast.makeText(context, "没有正在下载的任务", Toast.LENGTH_SHORT).show()
+                            },
+                        )
+                        GlassPopupItem(
+                            text = "全部暂停",
+                            onClick = {
+                                moreMenuOpen = false
+                                viewModel.pauseAll { count ->
+                                    scope.launch {
+                                        if (count > 0) {
+                                            Toast.makeText(context, "已暂停 $count 个任务", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "没有正在下载的任务", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                     // 页面跳转：关闭菜单后打开「下载设置」二级页（与设置首页同一入口）
                     GlassPopupItem(
                         text = "下载设置",
