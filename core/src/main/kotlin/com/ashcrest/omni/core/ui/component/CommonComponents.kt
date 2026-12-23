@@ -145,8 +145,10 @@ fun CompactTag(
  * 用 `onSurface` 20% 的灰色着色即可得到参考图那种「灰方块 + 镂空箭头」的效果
  * （箭头处露出页面背景色）。明暗主题会随 `onSurface` 自动反相。
  *
- * - 图标 `defaultSize = 56.dp`（字形实际可见高度约 40dp，对应参考图的比例）；
- * - 图标下方 18dp 主文案（`title4`，`onSurfaceVariantSummary`）；
+ * - 图标 `defaultSize = 72.dp`：字形里圆角方块占 932/1330 em → 可见方块约 50dp，
+ *   对应参考图量到的 166px @ 3.33px/dp ≈ 49.8dp；
+ * - 图标下方 9dp 主文案（`title4`，`onSurfaceVariantSummary`）：图标盒子底部自带的
+ *   内边距约 10.8dp + 9dp + 文字行首 ≈ 22dp，对齐参考图的 75px ≈ 22.5dp；
  * - 可选的第二行说明（`footnote1`），更小更淡。
  */
 @Composable
@@ -167,7 +169,7 @@ fun EmptyPlaceholder(
             tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.20f),
             modifier = Modifier.size(EmptyIconSize),
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(9.dp))
         Text(
             text = title,
             style = MiuixTheme.textStyles.title4,
@@ -187,4 +189,4 @@ fun EmptyPlaceholder(
 }
 
 /** 空状态 Miuix 图标（VariableSymbol）的绘制尺寸。 */
-private val EmptyIconSize: Dp = 56.dp
+private val EmptyIconSize: Dp = 72.dp

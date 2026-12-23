@@ -713,7 +713,7 @@ private fun EmptyState(
         DownloadViewModel.Filter.DONE -> "还没有已完成的任务" to "下载完成的文件会保存在这里，点按即可打开"
     }
     EmptyPlaceholder(
-        icon = MiuixIcons.Symbol.FileDownloads.toImageVector(defaultSize = 56.dp),
+        icon = MiuixIcons.Symbol.FileDownloads.toImageVector(defaultSize = 72.dp),
         title = title,
         subtitle = subtitle,
         modifier = modifier.fillMaxWidth(),

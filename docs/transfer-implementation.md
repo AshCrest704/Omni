@@ -1120,3 +1120,27 @@ AnimatedContent 的普通动作槽。
   转换记录页 `MiuixIcons.Symbol.Item.toImageVector(defaultSize = 56.dp)`。
 - 删掉自绘方块的三个尺寸常量（`EmptyIconBoxSize/EmptyIconCorner/EmptyIconGlyphSize`），
   只留 `EmptyIconSize = 56.dp`。
+
+
+## 37. 空状态图标放大到与参考图一致、收紧图标与文案间距（223）
+
+用户反馈：222 的空状态图标看起来比参考图小，图标与下方文案间距也偏远。
+把参考图（迅雷「下载管理」空状态，1373px 宽截图）和我们的实现按同一像素密度换算对比：
+
+| 项 | 参考图 | 222 实现 | 223 调整 |
+|---|---|---|---|
+| 图标可见方块 | 166px ≈ 49.8dp | 56dp 盒子 → 字形 56×932/1330 = **39.2dp** | 盒子 **72dp** → 字形 72×932/1330 = **50.4dp** |
+| 图标底 → 文案顶 | 75px ≈ 22.5dp | (56−39.2)/2 + 18 + 行首 ≈ 29dp | (72−50.4)/2 + **9dp** + 行首 ≈ 23dp |
+| 文案 | title4 18sp | title4 18sp | 不变 |
+
+说明：`MiuixIcons.Symbol.FileDownloads` / `Item` 的 VariableSymbol em 高 1330、
+字形方块 932 单位，`toImageVector(defaultSize)` 的 defaultHeight 就是 em 高，
+所以可见方块 = defaultSize × 932/1330。要让方块到 50dp，defaultSize 需要 ~72dp
+（之前 56dp 只有 39dp，确实偏小）。
+
+修改：
+
+- `CommonComponents.kt`：`EmptyIconSize` 56dp → **72dp**；图标下方 `Spacer` 18dp → **9dp**。
+- `DownloadScreen.kt` / `ConvertRecordsScreen.kt`：`toImageVector(defaultSize = 56.dp)`
+  → `72.dp`（`Modifier.size(EmptyIconSize)` 与之同值，ContentScale.Fit 下 1:1 绘制）。
+- 图标与文案间距现在 ≈ 22~23dp，与参考图的 22.5dp 一致。
