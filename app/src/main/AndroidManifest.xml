@@ -5,7 +5,6 @@
     <!-- 网络 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!--
       Android 17（API 37）起，局域网访问是**运行时危险权限**：
       mDNS 发现与设备间直连都需要它，否则系统会弹出自己的「选择设备」拦截框，
@@ -14,16 +13,6 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- 二维码扫描（配对）需要相机；只在用户点「扫描」时申请 -->
     <uses-permission android:name="android.permission.CAMERA" />
-
-    <!--
-      仅 arm64-v8a。
-
-      本项目没有 native 依赖（无 ffmpeg、无 yt-dlp），
-      abiFilters 只作声明，防止将来引入 native 库时漏配。
-    -->
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
     <!--
       通知权限（Android 13+ 运行时权限）。

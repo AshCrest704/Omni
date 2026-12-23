@@ -17,29 +17,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.transfer.collectFolderFiles
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
@@ -70,7 +64,6 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -121,9 +114,9 @@ import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
  * 顶栏下方是 `GlassSegmentedTabRow` 分段 Tab：**接收文件** / **发送文件**，
  * 内容用 `HorizontalPager` 承载（与下载页同一套 TabPagerState 协调器）。
  *
- * - 接收文件：本机地址 / 二维码配对入口 → 监听端口与开始/停止 → 最近接收
+ * - 接收文件：本机地址（二维码配对走顶栏左上角入口）
  * - 发送文件：顶部选择卡片（媒体 / 文件 / 应用 / 剪贴板 / 文本 / 文件夹）
- *   → 附近设备 → 对端地址 / 端口 / 指纹 → 发送 → 进度 → 目录同步
+ *   → 附近设备（点一下自动填入对端信息）→ 发送 → 进度
  *
  * 顶栏：
  * - 左侧 QrCode → 二维码配对二级页（本机配对码 / 扫码 / 粘贴）
@@ -167,12 +160,6 @@ fun TransferScreen(
     // 切页动画期间 currentPage 会在两页之间来回翻转，顶栏的模糊带会跟着抖；
     // tabState.selectedPage 是点击即刻生效的目标页，切换时一步到位。
     val topBarPage = tabState.selectedPage.coerceIn(0, tabs.lastIndex)
-    // 「按钮浮起」也跟随共享的滚动状态（与顶栏标题同一份状态，切 Tab 不会突变）
-    val isContentScrolled by remember(scrollBehavior) {
-        derivedStateOf {
-            scrollBehavior.state.contentOffset < -1f || scrollBehavior.state.overscrollOffset < -1f
-        }
-    }
 
     // ## 顶栏对齐：切页 + 列表内容变化（已选文件数量）时，以当前页的列表为准
     //
@@ -185,6 +172,11 @@ fun TransferScreen(
     // 当前选中页的列表；listState 变化（切页）或 pickedCount 变化时重新对齐。
     // 不回顶、不重建顶栏；两页共用一个顶栏的折叠状态（不记录每页的半折叠进度）。
     val activeListState = if (topBarPage == 0) receiveListState else sendListState
+    // 「内容是否压在顶栏下方」：与 Miuix `GlassPage` 示例的 `contentUnderTopBar`
+    // 完全一致（`listState.canScrollBackward || overscrollOffset < -1f`）。
+    // 顶栏按钮浮起与下面分段 Tab 的玻璃材质/阴影都吃这一个状态：
+    // 未滚动时 surfaceAlpha = 0 → Tab 条不显示玻璃层和阴影（对齐官方 glass 组件页）。
+    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, activeListState)
     val pickedCount = state.pickedFiles.size
     rememberTopBarScrollSync(
         scrollBehavior = scrollBehavior,
@@ -472,13 +464,18 @@ fun TransferScreen(
                 bottomContent = {
                     // 顶部分段：接收文件 / 发送文件
                     // backdrop 必须是非空 Backdrop（与顶栏同一个 LayerBackdrop）；
-                    // surfaceAlpha 在关闭模糊时置 0，避免玻璃层发灰。
+                    //
+                    // 材质/阴影只在「内容压到顶栏下方」时出现，对齐 Miuix glass 组件页
+                    // 把 TabRow 放进 TopAppBar.bottomContent 的写法：
+                    //   surfaceAlpha = if (contentUnderTopBar) 1f else 0f
+                    // 未滚动时是一颗纯文字分段条，不画玻璃底、不投阴影；
+                    // 关闭模糊时同样置 0，避免玻璃层发灰。
                     GlassSegmentedTabRow(
                         tabs = tabs,
                         selectedIndex = tabState.selectedPage,
                         onSelect = { index -> tabState.animateToPage(index) },
                         backdrop = backdrop,
-                        surfaceAlpha = if (blurEnabled) 1f else 0f,
+                        surfaceAlpha = if (blurEnabled && isContentScrolled) 1f else 0f,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = GroupGutter)
@@ -626,41 +623,6 @@ fun TransferScreen(
                                     },
                                 )
                             }
-                        }
-                    }
-                }
-
-                item(key = "send") {
-                    SettingsGroup(title = "发送") {
-                        PortRow(
-                            title = "对端地址",
-                            value = state.peerHost,
-                            placeholder = "例如 192.168.1.20",
-                            numeric = false,
-                            onValueChange = viewModel::setPeerHost,
-                        )
-                        PortRow(
-                            title = "对端端口",
-                            value = state.peerPort,
-                            onValueChange = viewModel::setPeerPort,
-                        )
-                        if (state.verifyFingerprint) {
-                            PortRow(
-                                title = "对端指纹",
-                                value = state.peerFingerprint,
-                                placeholder = "64 位十六进制指纹（扫码/发现会自动填入）",
-                                numeric = false,
-                                onValueChange = viewModel::setPeerFingerprint,
-                            )
-                        }
-                        state.pickedFiles.forEach { f ->
-                            BasicComponent(
-                                title = f.name,
-                                summary = Formats.bytes(f.size),
-                                endActions = {
-                                    TextButton(text = "移除", onClick = { viewModel.removePickedFile(f.path) })
-                                },
-                            )
                         }
                     }
                 }
@@ -981,49 +943,6 @@ private fun PickOptionButton(
             Text(
                 text = label,
                 style = MiuixTheme.textStyles.footnote2,
-            )
-        }
-    }
-}
-
-// ---------------------------------------------------------------- 输入行与工具
-
-/** 输入行（端口 / 地址 / 指纹）。 */
-@Composable
-private fun PortRow(
-    title: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String = "",
-    numeric: Boolean = true,
-) {
-    val textState = rememberTextFieldState()
-    LaunchedEffect(value) {
-        if (textState.text.toString() != value) textState.setTextAndPlaceCursorAtEnd(value)
-    }
-    LaunchedEffect(textState) {
-        snapshotFlow { textState.text.toString() }.collect(onValueChange)
-    }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 8.dp),
-        cornerRadius = CardDefaults.CornerRadius,
-    ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(text = title, style = MiuixTheme.textStyles.main)
-            Spacer(Modifier.height(6.dp))
-            TextField(
-                state = textState,
-                modifier = Modifier.fillMaxWidth(),
-                label = placeholder.ifBlank { title },
-                useLabelAsPlaceholder = true,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text,
-                    imeAction = ImeAction.Done,
-                ),
             )
         }
     }

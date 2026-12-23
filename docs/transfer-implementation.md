@@ -814,3 +814,65 @@ Miuix 顶栏的 `ScrollBehavior.state.heightOffset` **只由 nestedScroll 驱动
 `false`（传输页）→ 保持当前 `heightOffset` 不动。传输页调用处传入 `expandWhenAtTop = false`。
 仍保留「`canScrollBackward == true` → 收起」分支，所以「切到滚动过的发送页时顶栏必须收起」
 （#24/#25 的修复）不受影响。
+
+
+## 28. 顶栏 TabRow 材质/阴影对齐 Miuix GlassPage、发送区删手动输入、清理不必要权限（214）
+
+### 28.1 未滚动时 TabRow 不显示玻璃底和阴影
+
+参照 `D:\Android\Clone\Reference Project\miuix\example\shared\...\GlassPage.kt`
+里「把 TabRow 放进 `GlassTopAppBar.bottomContent`」的写法：
+
+```kotlin
+val contentUnderTopBar = remember(listState, scrollBehavior) {
+    computedStateOf { listState.canScrollBackward || scrollBehavior.state.overscrollOffset < -1f }
+}
+GlassTopAppBar(isContentScrolled = contentUnderTopBar.value, bottomContent = {
+    GlassSegmentedTabRow(..., surfaceAlpha = if (contentUnderTopBar) 1f else 0f)
+})
+```
+
+- 传输页原来用 `scrollBehavior.state.contentOffset` 自己算 `isContentScrolled`，
+  且 `GlassSegmentedTabRow` 的 `surfaceAlpha` 固定为 `if (blurEnabled) 1f else 0f` ——
+  于是**没滚动时** Tab 条也画着玻璃底 + 阴影。
+- 改为 `rememberIsContentScrolled(scrollBehavior, activeListState)`（内部定义与官方
+  `contentUnderTopBar` 完全一致：`listState.canScrollBackward || overscrollOffset < -1f`），
+  并把 `surfaceAlpha = if (blurEnabled && isContentScrolled) 1f else 0f`。
+- 下载页同样处理：它本来已用 `rememberIsContentScrolled(scrollBehavior, currentFilterListState)`
+  驱动顶栏按钮，但 TabRow 的 `surfaceAlpha` 还是固定 1f；改为跟随 `isContentScrolled`。
+- 效果：内容在顶部（未滚动）时 TabRow 只是纯文字分段条，**不画玻璃材质、不投阴影**；
+  内容压到顶栏下方后才升起玻璃材质和阴影。`surfaceAlpha` 归 0 时 GlassTabRow 的
+  `glassShadow` 透明度 ramp 同步归 0，阴影自然消失。
+
+### 28.2 传输页发送区不再手动填写对端信息
+
+对端信息只有两个来源：点「附近设备」的某个设备（`applyPeer`）、扫码/粘贴配对码
+（`applyPairingCode`）—— 两者都会自动填好地址/端口/指纹。手填输入框既重复又容易
+让用户误以为必须手填，按「没什么用就彻底删掉」处理：
+
+- `TransferScreen` 删除 `item(key = "send")`（对端地址 / 对端端口 / 对端指纹三个 `PortRow`），
+  以及整个 `PortRow` 私有 composable 和只给它用的 import；
+- `TransferViewModel` 删除 `setPeerHost / setPeerPort / setPeerFingerprint`；
+- `peerHost / peerPort / peerFingerprint` 状态本身保留（发现与配对会自动写入，发送仍用它们）；
+- 「发送文件」按钮保留（选好文件、点过附近设备/扫过码后由它触发发送）。
+
+### 28.3 清理不必要权限
+
+按「代码里没有对应 API 就不该声明」逐条核对后删除：
+
+| 权限 | 结论 |
+|---|---|
+| `ACCESS_WIFI_STATE` | 全仓库没有 `WifiManager/WifiInfo` 调用，删除 |
+| `READ_MEDIA_IMAGES / VIDEO / AUDIO` | 选图走 SAF、系统 Photo Picker 和厂商图库 `ACTION_PICK`，都以 URI 授权访问，不需要读媒体库权限；代码无 `READ_MEDIA` 使用，删除 |
+| `WAKE_LOCK` | 全仓库没有 `WakeLock.acquire`，删除 |
+
+保留（都有真实调用方）：
+
+- `INTERNET`：下载 / 传输
+- `ACCESS_NETWORK_STATE`：`NetworkProfile` 用 `ConnectivityManager.getNetworkCapabilities`
+- `ACCESS_LOCAL_NETWORK`：Android 17+ 局域网传输
+- `CAMERA`：扫码配对
+- `POST_NOTIFICATIONS`：下载/传输前台服务通知
+- `QUERY_ALL_PACKAGES`：应用发送的已安装应用列表
+- `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC`：下载/传输前台服务
+- `RECEIVE_BOOT_COMPLETED`：`BootResumeReceiver` 开机恢复未完成下载

@@ -350,6 +350,10 @@ private fun DownloadScreenContent(
                     // 因此这里始终传同一个 LayerBackdrop；关闭模糊时不传 null，
                     // 而是用 surfaceAlpha = 0f 关掉材质管线（选中态/静止轨道/点击都保留）。
                     //
+                    // 材质与阴影跟 Miuix glass 组件页的 TabRow-in-TopAppBar 写法一致：
+                    // 只有内容滚到顶栏下方（`isContentScrolled`）时才把 surfaceAlpha 抬到 1，
+                    // 未滚动时是纯文字分段条，不显示玻璃底和阴影。
+                    //
                     // 选中态用 `filterTabState.selectedPage`（立即更新）而不是
                     // `state.filter`（经 ViewModel 绕一圈，慢一帧）——这正是与底栏对齐的关键。
                     GlassSegmentedTabRow(
@@ -357,7 +361,7 @@ private fun DownloadScreenContent(
                         selectedIndex = filterTabState.selectedPage,
                         onSelect = { index -> filterTabState.animateToPage(index) },
                         backdrop = backdrop,
-                        surfaceAlpha = if (blurEnabled) 1f else 0f,
+                        surfaceAlpha = if (blurEnabled && isContentScrolled) 1f else 0f,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = GroupGutter)

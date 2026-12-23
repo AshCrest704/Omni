@@ -253,14 +253,6 @@ class TransferViewModel @Inject constructor(
         }
     }
 
-    fun setPeerHost(value: String) = _state.update { it.copy(peerHost = value.trim()) }
-
-    fun setPeerPort(value: String) =
-        _state.update { it.copy(peerPort = value.filter(Char::isDigit).take(5)) }
-
-    fun setPeerFingerprint(value: String) =
-        _state.update { it.copy(peerFingerprint = value.trim().lowercase()) }
-
     /** 追加一个待发送文件（多文件支持）。 */
     fun onFilePicked(
         name: String,
