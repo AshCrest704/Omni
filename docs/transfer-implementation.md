@@ -1076,3 +1076,28 @@ AnimatedContent 的普通动作槽。
     未选的选上（隐藏的已选项保留）。点完都关闭菜单。
 - 排序 / 搜索 / 更多这些普通动作始终在原位；219 的「多选态搜索结果显示勾选框、
   点击只切换勾选不关闭搜索」保持不变。
+
+
+## 35. 下载页 / 转换记录页空状态：统一图标占位 + 文案优化（221）
+
+参照用户提供的系统「无内容」占位图（浅灰圆角方块 + 白色箭头图标 + 一行主文案）。
+
+新增共享组件 `core/.../CommonComponents.kt` 的 `EmptyPlaceholder`：
+
+- 64dp 圆角方块（圆角 18dp），底色 `onSurface` 20% 叠加（明暗主题自动反相）；
+- 方块中央 32dp 图标，tint 用 `surface`（深色主题下即为深色，与参考图一致）；
+- 方块下 16dp：主文案（`title4`，`onSurfaceVariantSummary`，居中）；
+- 可选副文案（`footnote1`，同色更小），与主文案间距 6dp。
+
+两处空状态改为复用该组件：
+
+- 下载页 `EmptyState`（`DownloadScreen.kt`）：图标用 **`MiuixIcons.Symbol.FileDownloads`**。
+  文案按筛选页区分：
+  - 全部：「暂无下载任务」/「在首页粘贴作品链接，即可开始下载」
+  - 进行中：「没有正在进行的下载」/「正在下载的任务会显示实时进度」
+  - 已完成：「还没有已完成的任务」/「下载完成的文件会保存在这里，点按即可打开」
+- 转换记录页 `EmptyRecords`（`ConvertRecordsScreen.kt`）：图标用 **`MiuixIcons.Symbol.Item`**。
+  文案：「暂无转换记录」/「在「转换格式」页选择文件并开始转换，完成的记录会出现在这里」。
+
+两页用同一个组件，避免以后图标/字号/间距再次分叉；`fillParentMaxHeight` 的居中由
+调用方仍保持（`EmptyPlaceholder` 内部 `verticalArrangement = Center`）。

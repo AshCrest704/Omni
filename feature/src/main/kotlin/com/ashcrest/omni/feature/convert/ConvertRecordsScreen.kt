@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,7 +40,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -67,6 +65,7 @@ import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
 import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
 import com.ashcrest.omni.core.ui.component.GlassToolbarAction
 import com.ashcrest.omni.core.ui.component.GlassToolbarRow
+import com.ashcrest.omni.core.ui.component.EmptyPlaceholder
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
@@ -103,6 +102,7 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.Item
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Start
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
@@ -383,30 +383,17 @@ private fun ConvertRecordsContent(
 /**
  * 空状态。
  *
- * 与下载页的 `EmptyState` 同一套视觉语言：居中图标 + 主文案 + 副文案，
- * 但这里不放图标（转换记录没有对应的语义图标可用，避免画错）。
+ * 与下载页 `EmptyState` 共用 [EmptyPlaceholder]（64dp 圆角方块 + Item 图标 +
+ * 标题 + 说明），两页的视觉语言保持一致。
  */
 @Composable
 private fun EmptyRecords(modifier: Modifier = Modifier) {
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = "还没有转换记录",
-                style = MiuixTheme.textStyles.subtitle,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = "在「转换格式」页选择文件并开始转换后，记录会出现在这里",
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
+    EmptyPlaceholder(
+        icon = MiuixIcons.Symbol.Item.toImageVector(defaultSize = 32.dp),
+        title = "暂无转换记录",
+        subtitle = "在「转换格式」页选择文件并开始转换，完成的记录会出现在这里",
+        modifier = modifier,
+    )
 }
 
 /**

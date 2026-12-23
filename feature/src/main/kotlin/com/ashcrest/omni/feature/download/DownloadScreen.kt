@@ -45,7 +45,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -70,6 +69,7 @@ import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
 import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
 import com.ashcrest.omni.core.ui.component.GlassToolbarAction
 import com.ashcrest.omni.core.ui.component.GlassToolbarRow
+import com.ashcrest.omni.core.ui.component.EmptyPlaceholder
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
@@ -118,6 +118,7 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.FileDownloads
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.More
@@ -694,40 +695,29 @@ private fun SummaryRow(activeCount: Int, totalSpeed: Long) {
 /**
  * 空状态。
  *
- * 高度由调用方用 `fillParentMaxHeight` 撑开，内部居中；
+ * 视觉由共享的 [EmptyPlaceholder] 提供：64dp 圆角方块 + FileDownloads 图标 +
+ * 标题 + 说明。高度由调用方用 `fillParentMaxHeight` 撑开，内部居中；
  * 因为它是 `LazyColumn` 的 item，列表仍可上下拖动产生越界回弹。
+ *
+ * 三个筛选页文案分开写：全部页引导去首页粘贴链接；「进行中」说明会显示实时进度；
+ * 「已完成」说明文件保存在哪里、点按可以直接打开。
  */
 @Composable
 private fun EmptyState(
     filter: DownloadViewModel.Filter,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = when (filter) {
-                    DownloadViewModel.Filter.ALL -> "还没有下载任务"
-                    DownloadViewModel.Filter.ACTIVE -> "没有进行中的任务"
-                    DownloadViewModel.Filter.DONE -> "还没有已完成的任务"
-                },
-                style = MiuixTheme.textStyles.headline2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "在首页粘贴作品链接即可开始下载",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-            )
-        }
+    val (title, subtitle) = when (filter) {
+        DownloadViewModel.Filter.ALL -> "暂无下载任务" to "在首页粘贴作品链接，即可开始下载"
+        DownloadViewModel.Filter.ACTIVE -> "没有正在进行的下载" to "正在下载的任务会显示实时进度"
+        DownloadViewModel.Filter.DONE -> "还没有已完成的任务" to "下载完成的文件会保存在这里，点按即可打开"
     }
+    EmptyPlaceholder(
+        icon = MiuixIcons.Symbol.FileDownloads.toImageVector(defaultSize = 32.dp),
+        title = title,
+        subtitle = subtitle,
+        modifier = modifier.fillMaxWidth(),
+    )
 }
 
 /**

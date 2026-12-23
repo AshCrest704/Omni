@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,13 +17,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -131,3 +136,69 @@ fun CompactTag(
         )
     }
 }
+
+/**
+ * 列表空状态（下载页 / 转换记录页共用）。
+ *
+ * 视觉参照系统「无内容」占位：
+ * - 一个 64dp 的圆角方块（`onSurface` 20% 叠加，明暗主题自动反相），
+ *   中间是 `surface` 色的主题图标；
+ * - 方块下方一行主文案（`title4`，`onSurfaceVariantSummary`）；
+ * - 可选的第二行说明（`footnote1`），更小更淡。
+ *
+ * 尺寸取 64dp 是基于参考图的比例（图标块约为屏宽的 12%，约等于 3 倍文字高度）；
+ * 圆角 18dp 与参考图一致。
+ */
+@Composable
+fun EmptyPlaceholder(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(EmptyIconBoxSize)
+                .clip(RoundedCornerShape(EmptyIconCorner))
+                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.20f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            MiuixIcon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MiuixTheme.colorScheme.surface,
+                modifier = Modifier.size(EmptyIconGlyphSize),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.title4,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = subtitle,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** 空状态图标方块边长。 */
+private val EmptyIconBoxSize: Dp = 64.dp
+
+/** 空状态图标方块圆角。 */
+private val EmptyIconCorner: Dp = 18.dp
+
+/** 空状态图标本身的大小（方块内居中）。 */
+private val EmptyIconGlyphSize: Dp = 32.dp
