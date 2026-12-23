@@ -315,10 +315,23 @@ private fun DownloadScreenContent(
                 isContentScrolled = isContentScrolled,
                 navigationIcon = { topBar.NavigationIcon(onBack) },
                 actions = {
-                    // 多选态 → 全选；普通态 → More（「已完成」页普通态隐藏）；
-                    // 状态切换的动画与内容由 rememberSelectionTopBar 统一处理。
-                    val hideInDoneTab = state.filter == DownloadViewModel.Filter.DONE && !selectionMode
-                    topBar.Actions(normalVisible = !hideInDoneTab) {
+                    // 多选态 → 全选；普通态 → More。状态切换的动画与内容由
+                    // rememberSelectionTopBar 统一处理。
+                    //
+                    // ## 为什么「已完成」页也保留 More（不再按 filter 隐藏）
+                    //
+                    // 旧实现按 `state.filter == DONE` 把普通态的 More 藏起来。问题是：
+                    // `state.filter` 走 ViewModel 的 combine，比 `filterTabState.selectedPage`
+                    // 慢一帧；切到「已完成」时按钮还在，用户点开菜单的瞬间
+                    // `normalVisible` 才翻转 → `TopBarStateContent` 把整个 More 子树
+                    // 移出组合 → `glassPopupAnchor` 节点 detach、`containerBounds`
+                    // 变 `Rect.Zero` → 已经打开的 `GlassTransformPopup` 定位/测量崩掉，
+                    // 菜单只剩最后一个「下载设置」（用户反馈的现象）。
+                    //
+                    // 而且「已完成」里本来就混着 PAUSED / FAILED / CANCELLED，
+                    // 「全部开始」对它有意义；「下载设置」更是所有页都要能进。
+                    // 因此这里不再做任何隐藏，三个菜单项在所有筛选页始终可用。
+                    topBar.Actions {
                         TopBarActionRow {
                             TopBarIconButton(
                                 icon = remember {
@@ -1000,4 +1013,3 @@ private val RowCornerRadius = 16.dp
  * 这样状态切换时它才知道该播哪个方向的过渡。用两个布尔（`selectionMode` /
  * `hasPrimary`）会组合出 4 种状态，语义也更含糊。
  */
-

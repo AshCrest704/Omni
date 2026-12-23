@@ -64,8 +64,6 @@ class TransferViewModel @Inject constructor(
         val sending: Boolean = false,
         /** 最近一次成功接收的文件。 */
         val lastReceived: ReceivedFile? = null,
-        /** 监听端口。 */
-        val port: String = DEFAULT_PORT.toString(),
         /** 目标地址（对端 IP）。 */
         val peerHost: String = "",
         /** 对端端口。 */
@@ -265,8 +263,6 @@ class TransferViewModel @Inject constructor(
         }
     }
 
-    fun setPort(value: String) = _state.update { it.copy(port = value.filter(Char::isDigit).take(5)) }
-
     fun setPeerHost(value: String) = _state.update { it.copy(peerHost = value.trim()) }
 
     fun setPeerPort(value: String) =
@@ -301,11 +297,9 @@ class TransferViewModel @Inject constructor(
     /** 开始监听接收（一个会话）。 */
     fun startReceive() {
         if (receiveJob?.isActive == true) return
-        val port = _state.value.port.toIntOrNull()
-        if (port == null || port !in 1..65535) {
-            emit("端口不合法")
-            return
-        }
+        // 监听端口固定为 DEFAULT_PORT：配对码 / 二维码 / 广播都用这个常量生成，
+        // 允许用户改端口只会让这三者与真实监听端口不一致（对端扫码后连不上）。
+        val port = DEFAULT_PORT
         // 真正接收由前台服务托管（进程退到后台也不会被系统随手回收）
         viewModelScope.launch {
             runCatching { repository.ensureIdentity() }.onSuccess { fp -> startAdvertising(port, fp) }

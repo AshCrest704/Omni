@@ -710,3 +710,45 @@ Miuix 顶栏的 `ScrollBehavior.state.heightOffset` **只由 nestedScroll 驱动
   把 `heightOffset` 的控制权还给 nestedScroll，不与用户滚动抢状态。
 - 目标与当前差 <= 1f 时直接跳过（保持原有「只做失配纠正」的语义）。
 - 动画中途再次切页 / 触发键变化：LaunchedEffect 重启，从当前中间值继续动画到新目标。
+
+
+## 26. 移除接收页「监听端口」，修复下载页「已完成」Tab 的 More 菜单（212）
+
+### 26.1 传输页「接收」卡片不再暴露监听端口
+
+「监听端口」输入框看起来能自定义接收端口，实际改不动真正的链路：
+
+- 配对码 / 二维码固定用 `DEFAULT_PORT`（47811）生成 —— `repository.pairingCode(local, DEFAULT_PORT, DEVICE_NAME)`；
+- 对端默认端口也是 `DEFAULT_PORT`，发现广播同样按该端口注册；
+- 只有 `startReceive()` 读 `state.port`。
+
+于是用户改成别的端口后，二维码里的地址仍是 `IP:47811`，对端扫码后连不上；
+这个输入框不提供能力，只提供「配置与真实监听端口不一致」的坑。
+
+- 删除接收卡片里的 `PortRow(title = "监听端口")`；
+- `UiState.port` 与 `setPort()` 一并删除（无其它引用）；
+- `startReceive()` 直接用常量 `DEFAULT_PORT`（去掉端口合法性校验分支）；
+- 「本机地址」与二维码页的提示文案都改成 `${'$'}{localAddress}:${'$'}{TransferViewModel.DEFAULT_PORT}`；
+- `PortRow` 私有 composable 保留 —— 发送页的「对端地址 / 对端端口 / 对端指纹」仍在用。
+
+### 26.2 下载页「已完成」Tab 的 More 菜单只剩「下载设置」
+
+旧逻辑按 `state.filter == Filter.DONE` 在「已完成」页普通态**隐藏** More（历史注释：
+「已完成页没有可开始/暂停的任务，菜单点开全是空操作」）。这条判断本身不成立：
+`tasksFor(DONE)` 是 `filter { !it.isActive }`，里面混着 PAUSED / FAILED / CANCELLED，
+「全部开始」对它有意义；「下载设置」更是所有筛选页都该能进。
+
+更关键的是它会和浮层锚点打架：
+
+- `state.filter` 走 ViewModel 的 `combine` + `stateIn`，比 `filterTabState.selectedPage`
+  慢一帧；切到「已完成」时按钮仍在，用户点开菜单的那一帧 `normalVisible` 才翻成 `false`；
+- `TopBarStateContent` 的 `AnimatedContent` 把整个 More 子树移出组合 →
+  `glassPopupAnchor` 的节点 detach，锚点 `containerBounds` 退化成 `Rect.Zero` →
+  已打开的 `GlassTransformPopup` 测量/定位崩掉，只剩最后一个 item 能正常摆放
+  （用户看到的就是「只显示下载设置」）。
+
+- `DownloadScreen` 去掉 `hideInDoneTab`，改为 `topBar.Actions { ... }`（`normalVisible` 用默认 `true`）；
+- 三个菜单项（全部开始 / 全部暂停 / 下载设置）在所有筛选页始终渲染；
+- `SelectionComponents` 里 `normalVisible` 的注释同步更新（示例改成转换记录页 ——
+  它才是真正「普通态不放按钮」的调用方）。
+

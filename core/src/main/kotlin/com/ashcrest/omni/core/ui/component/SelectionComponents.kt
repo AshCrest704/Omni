@@ -43,7 +43,7 @@ import top.yukonga.miuix.kmp.glass.GlassMotion
  *     title = topBar.title,
  *     titleAlpha = { baseTitleAlpha() * topBar.titleAlpha() },
  *     navigationIcon = { topBar.NavigationIcon(onBack) },
- *     actions = { topBar.Actions(normalVisible = !hideInDoneTab) { NormalActions() } },
+ *     actions = { topBar.Actions { NormalActions() } },
  * )
  * ```
  *
@@ -92,7 +92,7 @@ class SelectionTopBar internal constructor(
 
     /**
      * 顶栏右侧：多选态显示全选 / 取消全选；普通态显示 [normalActions]
-     * （[normalVisible] 为 false 时普通态什么都不显示，例如下载页「已完成」页）。
+     * （[normalVisible] 为 false 时普通态什么都不显示，例如转换记录页）。
      */
     @Composable
     fun Actions(

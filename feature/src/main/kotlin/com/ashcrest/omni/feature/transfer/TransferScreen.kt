@@ -525,7 +525,7 @@ fun TransferScreen(
                             summary = if (state.localAddress.isBlank()) {
                                 "未获取到局域网地址"
                             } else {
-                                "${state.localAddress}:${state.port}"
+                                "${state.localAddress}:${TransferViewModel.DEFAULT_PORT}"
                             },
                         )
                         BasicComponent(
@@ -538,11 +538,6 @@ fun TransferScreen(
 
                 item(key = "receive") {
                     SettingsGroup(title = "接收") {
-                        PortRow(
-                            title = "监听端口",
-                            value = state.port,
-                            onValueChange = viewModel::setPort,
-                        )
                         BasicComponent(
                             title = if (state.receiving) "正在监听…" else "等待接收",
                             summary = if (state.receiving) {

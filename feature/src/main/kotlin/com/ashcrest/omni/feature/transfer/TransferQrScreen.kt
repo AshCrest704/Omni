@@ -131,7 +131,7 @@ fun TransferQrScreen(
                     summary = if (state.localAddress.isBlank()) {
                         "未获取到局域网地址"
                     } else {
-                        "对方扫描/粘贴即可；也可手动输入 ${state.localAddress}:${state.port}"
+                        "对方扫描/粘贴即可；也可手动输入 ${state.localAddress}:${TransferViewModel.DEFAULT_PORT}"
                     },
                     endActions = {
                         TextButton(
