@@ -365,7 +365,9 @@ private fun DownloadScreenContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = GroupGutter)
-                            .padding(bottom = 8.dp),
+                            // 对齐 Miuix GlassPage 的 bottomContent TabRow：
+                            // padding(horizontal = 12.dp).padding(top = 6.dp, bottom = 12.dp)
+                            .padding(top = 6.dp, bottom = 12.dp),
                     )
                 },
             )

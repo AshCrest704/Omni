@@ -910,3 +910,58 @@ GlassTopAppBar(isContentScrolled = contentUnderTopBar.value, bottomContent = {
 - 顶栏 `bottomContent` 的 TabRow 下边距仍为 8.dp，未改成 12.dp（用户反馈是偏远，不宜再加）。
 - 设置页、关于页等同样走 `pageTopPadding`，首项均为 `SettingsGroup`（`SmallTitle` 自带 8.dp），
   间距同步收紧 12.dp，与 Miuix `GlassPage` 的节奏一致。
+
+
+## 30. 按 Miuix example 原始数值对齐卡片与标题 / Tab 的间距（216）
+
+上一版（215）只是去掉了 `pageTopPadding` 里多出来的 12.dp，但各页的 TabRow 底部
+仍沿用我们自己的 8.dp，首项卡片的顶部也有 0 / 12 不一致的情况，和 example 源码不一致。
+这次直接照 example 的两个文件落数值：
+
+### 参考来源
+
+1. `example/shared/.../GlassPage.kt`（TabRow 在 TopAppBar 的 `bottomContent`）：
+   ```kotlin
+   GlassPageTabRows(
+       modifier = Modifier
+           .padding(horizontal = horizontalPadding)          // 12.dp
+           .padding(top = 6.dp, bottom = 12.dp),
+   )
+   ```
+   `LazyColumn(contentPadding = pageContentPadding(innerPadding))`（top 只有 innerPadding），
+   首项是 `SmallTitle`（默认 `InsideMargin = PaddingValues(28.dp, 8.dp)`），随后
+   `Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))`
+   —— 卡片没有 top padding，标题到卡片就是 `SmallTitle` 自带的 8.dp。
+2. `example/shared/.../SettingsPage.kt`：没有 SmallTitle 的首个卡片组
+   `groupedCardItems(outerTopPadding = 12.dp, outerBottomPadding = 12.dp)`；
+   后续带 `SmallTitle` 的组 `outerTopPadding = 0.dp`（标题自带上下 8.dp）。
+3. `SmallTitle.kt`：`SmallTitleDefaults.InsideMargin = PaddingValues(28.dp, 8.dp)`。
+
+### 应用
+
+- `DownloadScreen`、`TransferScreen` 的顶栏 `GlassSegmentedTabRow` modifier：
+  `.padding(horizontal = GroupGutter /* 12.dp */).padding(top = 6.dp, bottom = 12.dp)`
+  （之前是 horizontal 12 + bottom 8，没有 top 6）。
+- `pageTopPadding(innerPadding)` 维持 215 的 `innerPadding.calculateTopPadding()`（不加值）。
+- 首项带 `SmallTitle` 的分组（接收页「本机」、设置页等）：标题由 `SmallTitle` 自带
+  上 8 / 下 8；标题到卡片 = 8.dp。Tab → 「本机」= `12（Tab 底）+ 8（SmallTitle 顶）= 20.dp`
+  （与 GlassPage 完全一致）。
+- 首项是无标题卡片组：由卡片自己 `padding(top = GroupGutter /* 12.dp */)` 承担
+  （同 SettingsPage 的 `outerTopPadding = 12.dp`）：
+  - 下载页首个 `TaskCard`（215 已有）：Tab → 卡片 = 12 + 12 = **24.dp**；
+  - 转换记录页首个 `ConvertRecordCard`（215 已有）：顶栏底 4 + 12 = **16.dp**；
+  - 发送页 `TransferSourceCard` 与「已选」态的 `PickedSourceCard`：本次补上
+    `.padding(top = GroupGutter)`，Tab → 卡片 = 12 + 12 = **24.dp**；
+  - 首页 `InputCard`、转换页 `SourceCard`：215 已补 top 12（16.dp）。
+- 卡片自身：`horizontal = 12.dp`、`bottom = 12.dp`、无 top padding（`SettingsGroup`
+  与各页的 `Card` 已符合）。
+
+最终与 example 完全一致的节奏：
+
+| 位置 | 公式 | 值 |
+|---|---|---|
+| SmallTitle → Card | SmallTitle 自带下边距 | 8.dp |
+| TabRow（在 TopAppBar.bottomContent）→ 首个 SmallTitle | Tab bottom 12 + SmallTitle top 8 | 20.dp |
+| TabRow → 首个无标题卡片组 | Tab bottom 12 + 首组 outerTopPadding 12 | 24.dp |
+| 顶栏大标题 → 首个无标题卡片组（转换记录） | 顶栏底部 4 + 首组 outerTopPadding 12 | 16.dp |
+| 上一张卡 → 下一个 SmallTitle | Card bottom 12 + SmallTitle top 8 | 20.dp |

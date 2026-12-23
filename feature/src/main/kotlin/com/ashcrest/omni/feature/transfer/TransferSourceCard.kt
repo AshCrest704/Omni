@@ -152,6 +152,8 @@ internal fun PickedSourceCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GroupGutter)
+            // 同上：发送页的首项卡片外顶部间距 outerTopPadding = 12.dp。
+            .padding(top = GroupGutter)
             .padding(bottom = GroupGutter),
         cornerRadius = CardDefaults.CornerRadius,
     ) {

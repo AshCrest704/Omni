@@ -479,7 +479,9 @@ fun TransferScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = GroupGutter)
-                            .padding(bottom = 8.dp),
+                            // 对齐 Miuix GlassPage 的 bottomContent TabRow：
+                            // padding(horizontal = 12.dp).padding(top = 6.dp, bottom = 12.dp)
+                            .padding(top = 6.dp, bottom = 12.dp),
                     )
                 },
             )
@@ -848,6 +850,9 @@ private fun TransferSourceCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GroupGutter)
+            // 对齐 Miuix example：首个无 SmallTitle 的卡片组由自己承担
+            // outerTopPadding = 12.dp（SettingsPage 的 groupedCardItems 写法）。
+            .padding(top = GroupGutter)
             .padding(bottom = GroupGutter),
         cornerRadius = CardDefaults.CornerRadius,
     ) {
