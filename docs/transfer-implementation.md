@@ -1101,3 +1101,22 @@ AnimatedContent 的普通动作槽。
 
 两页用同一个组件，避免以后图标/字号/间距再次分叉；`fillParentMaxHeight` 的居中由
 调用方仍保持（`EmptyPlaceholder` 内部 `verticalArrangement = Center`）。
+
+
+## 36. 空状态改为直接使用 Miuix 图标本身（不再自绘底块）（222）
+
+221 用「自绘灰色圆角方块 + 里面放 32dp 图标」来模仿参考图，但 `FileDownloads`
+本身就是一个**完整的圆角方块字形**（外轮廓方块 + 内部镂空箭头），于是变成
+「灰方块里套灰方块 + 箭头」，和参考图（灰方块 + 镂空箭头）差很远。
+
+修正：删除自绘的方块容器，直接把 Miuix 图标按灰色着色：
+
+- `EmptyPlaceholder` 只保留一个 `MiuixIcon(imageVector = icon, tint = onSurface 20%,
+  modifier = Modifier.size(56.dp))`，图标下面 18dp 主文案（`title4`）+ 6dp 副文案
+  （`footnote1`）。
+- `FileDownloads` / `Item` 的镂空部分会露出页面背景色 → 效果就是参考图的
+  「浅灰方块 + 白色箭头」。明暗主题随 `onSurface` 自动反相。
+- 下载页空状态 `MiuixIcons.Symbol.FileDownloads.toImageVector(defaultSize = 56.dp)`；
+  转换记录页 `MiuixIcons.Symbol.Item.toImageVector(defaultSize = 56.dp)`。
+- 删掉自绘方块的三个尺寸常量（`EmptyIconBoxSize/EmptyIconCorner/EmptyIconGlyphSize`），
+  只留 `EmptyIconSize = 56.dp`。

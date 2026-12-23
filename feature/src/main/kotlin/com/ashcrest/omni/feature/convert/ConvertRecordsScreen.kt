@@ -389,7 +389,7 @@ private fun ConvertRecordsContent(
 @Composable
 private fun EmptyRecords(modifier: Modifier = Modifier) {
     EmptyPlaceholder(
-        icon = MiuixIcons.Symbol.Item.toImageVector(defaultSize = 32.dp),
+        icon = MiuixIcons.Symbol.Item.toImageVector(defaultSize = 56.dp),
         title = "暂无转换记录",
         subtitle = "在「转换格式」页选择文件并开始转换，完成的记录会出现在这里",
         modifier = modifier,
