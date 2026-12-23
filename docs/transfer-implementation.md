@@ -984,3 +984,33 @@ GlassTopAppBar(isContentScrolled = contentUnderTopBar.value, bottomContent = {
 同时把下载页分享路径 `shareTask` 里旧的「该资源不存在」也统一成「当前资源不存在」。
 所有调用方（下载列表卡片点击/封面点击、转换记录产物点击、转换源文件点击）都走
 `openWithSystem`，因此一并生效。
+
+
+## 32. 全局补齐「首个无标题卡片组」的 12.dp 顶部间距（218）
+
+用户截图：「选择应用」页的大标题与下面第一张应用卡片贴得太近，要求全局优化。
+
+原因：215 把 `pageTopPadding` 收紧为只返回 `innerPadding`（对齐 Miuix example）后，
+顶栏下方只剩 `TopAppBarDefaults.LargeTitleBottomPadding`（4.dp），而 Miuix example
+里没有 `SmallTitle` 的**首个分组**需要自己带 `outerTopPadding = 12.dp`
+（`SettingsPage` 的 `groupedCardItems(outerTopPadding = 12.dp)`）。
+之前只给首页 / 转换页 / 下载页 / 转换记录页 / 发送页补了，几页漏了：
+
+- `TransferAppPickerScreen`：`AppRowCard` 的第一行没有 top padding，且整组没有
+  bottom padding → 补 `.padding(top = if (isFirst) GroupGutter else 0.dp)` 与
+  `.padding(bottom = if (isLast) GroupGutter else 0.dp)`（与下载页 / 转换记录页一致）；
+  加载占位 Card 补 `.padding(top = GroupGutter)`。
+- `TransferAboutScreen`：首个说明 Card 补 `.padding(top = GroupGutter)`。
+
+全量核对过的清单（顶栏 → 首项）：
+- SettingsGroup 开头（SettingsScreen / SettingsSubScreens / ThemeSettings 的组 /
+  TransferHistory / TransferQr / TransferScreen 接收）：`SmallTitle` 自带 8.dp → 4+8=12；
+  Tab 页则为 12(Tab bottom)+8=20，与 GlassPage 一致；
+- 直接以 Card 开头（Home InputCard、Convert SourceCard、ConvertRecords 首个、Download 首个、
+  Transfer 发送来源卡、TransferAbout、TransferAppPicker）：卡片自己 top = 12.dp → 4+12=16；
+  Tab 页（Download / Transfer 发送）则为 12(Tab bottom)+12=24；
+- ThemeSettings 首项是带 `padding(top = 8.dp)` 的模式预览 Row（8+4=12），无需改；
+- AboutScreen 是自定义 logo 头部 + `LogoListGap`，不适用本条。
+
+因此「卡片与标题」「卡片与 Tab」现在在所有列表页都是同一套 example 数值，不再有某页
+漏加导致的过近 / 偏远。

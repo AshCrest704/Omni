@@ -46,6 +46,7 @@ import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.TopBarActionRow
 import com.ashcrest.omni.core.ui.component.rememberSelectionTopBar
 import com.ashcrest.omni.core.ui.component.SelectionCheckboxTransition
+import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.SelectionFloatingToolbar
 import com.ashcrest.omni.core.ui.component.SelectionSystemHost
 import android.content.pm.PackageInfo
@@ -440,6 +441,9 @@ fun TransferAppPickerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
+                            // 无 SmallTitle 的首个卡片组：outerTopPadding = 12.dp
+                            // （与 Miuix example SettingsPage 的 groupedCardItems 一致）。
+                            .padding(top = GroupGutter)
                             .padding(bottom = 12.dp),
                     ) {
                         Text(
@@ -523,6 +527,9 @@ private fun AppRowCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
+            // 对齐 Miuix example：首行上留白 / 尾行下留白，组间 0，拼成一张大卡。
+            .padding(top = if (isFirst) GroupGutter else 0.dp)
+            .padding(bottom = if (isLast) GroupGutter else 0.dp)
             .clip(
                 RoundedCornerShape(
                     topStart = if (isFirst) 16.dp else 0.dp,

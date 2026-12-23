@@ -37,6 +37,9 @@ fun TransferAboutScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = GroupGutter)
+                    // 无 SmallTitle 的首个卡片组：outerTopPadding = 12.dp
+                    // （与 Miuix example SettingsPage 的 groupedCardItems 一致）。
+                    .padding(top = GroupGutter)
                     .padding(bottom = GroupGutter),
                 cornerRadius = CardDefaults.CornerRadius,
             ) {
