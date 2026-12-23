@@ -94,14 +94,16 @@ class SelectionTopBar internal constructor(
      * 顶栏右侧：多选态显示全选 / 取消全选；普通态显示 [normalActions]
      * （[normalVisible] 为 false 时普通态什么都不显示，例如转换记录页）。
      *
-     * @param keepNormalActionsInSelection 多选态是否仍显示 [normalActions]
-     *   （例如「选择应用」页需要保留搜索 / 排序 / 更多过滤）。
-     *   为 true 时多选态渲染为 `全选 + normalActions` 同一行。
+     * 注意：这个函数内部用 [TopBarStateContent] 做交叉淡入淡出，**同一次多选切换会
+     * 同时组合新旧两棵子树**。带 `glassPopupAnchor` 的普通动作按钮如果放进这里，
+     * 新旧两个实例共用同一个 anchor：旧实例销毁时会把 anchor 的 surface / 坐标清空，
+     * 存活实例不会重跑 SideEffect → 菜单「收回」动画没有悬浮控件、按钮还会重复播动画。
+     * 需要「多选态仍保留普通动作」的页面（如选择应用页）应直接把普通动作写在
+     * `GlassTopAppBar.actions` 槽里，不要走本函数的多选切换。
      */
     @Composable
     fun Actions(
         normalVisible: Boolean = true,
-        keepNormalActionsInSelection: Boolean = false,
         normalActions: @Composable () -> Unit,
     ) {
         val selectionMode = selection.selectionMode
@@ -120,30 +122,16 @@ class SelectionTopBar internal constructor(
             label = "${label}Actions",
         ) { stateKey ->
             when (stateKey) {
-                1 -> {
-                    val selectAll: @Composable () -> Unit = {
-                        GlassTopBarSelectAllAction(
-                            allSelected = allSelected,
-                            onToggleSelectAll = {
-                                if (allSelected) {
-                                    selectedKeys.clear()
-                                } else {
-                                    selectableKeys.forEach { selectedKeys[it] = true }
-                                }
-                            },
-                        )
-                    }
-                    if (keepNormalActionsInSelection) {
-                        // 多选态仍保留普通动作（如应用选择页的搜索 / 排序 / 过滤）：
-                        // 全选在最右，normalActions 放在它左边；按钮组间距沿用 TopBarActionRow。
-                        TopBarActionRow {
-                            selectAll()
-                            normalActions()
+                1 -> GlassTopBarSelectAllAction(
+                    allSelected = allSelected,
+                    onToggleSelectAll = {
+                        if (allSelected) {
+                            selectedKeys.clear()
+                        } else {
+                            selectableKeys.forEach { selectedKeys[it] = true }
                         }
-                    } else {
-                        selectAll()
-                    }
-                }
+                    },
+                )
 
                 0 -> normalActions()
                 else -> Unit

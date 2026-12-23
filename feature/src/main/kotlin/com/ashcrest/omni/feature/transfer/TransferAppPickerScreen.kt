@@ -57,9 +57,7 @@ import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
 import com.ashcrest.omni.core.ui.component.GlassToolbarAction
 import com.ashcrest.omni.core.ui.component.GlassToolbarRow
 import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
-import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
 import com.ashcrest.omni.core.ui.component.ModalOverlayHost
-import com.ashcrest.omni.core.ui.component.TopBarStateContent
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.rememberSelectionTopBarTitle
 import com.ashcrest.omni.core.ui.component.rememberSelectionUiState
@@ -272,10 +270,13 @@ fun TransferAppPickerScreen(
             // 顶栏滚动状态由页面持有；排序不触发强制展开 / 收起
             scrollBehavior = scrollBehavior,
             actions = {
-                // 多选态 → 全选 + 搜索 / 排序 / 更多（都保留）；普通态 → 搜索 / 排序 / 更多
-                // 按钮统一用 TopBarIconButton + TopBarActionRow（8.dp 间距，与左上角同一元素）
-                topBar.Actions(keepNormalActionsInSelection = true) {
-                    TopBarActionRow {
+                // 搜索 / 排序 / 更多始终直接写在 GlassTopAppBar.actions 槽里：
+                // 不能包进 topBar.Actions 的 AnimatedContent（否则长按切换多选时，
+                // 没变化的按钮也会重播一遍进出场动画，且新旧 More/Sort 实例会共用
+                // 同一个 GlassPopupAnchor，旧实例销毁会清空 anchor.surface / 坐标，
+                // 导致菜单「收回」动画没有悬浮控件）。
+                // 全选已移到右侧 More 菜单（仅多选态显示「全部选择 / 全部反选」）。
+                TopBarActionRow {
                         TopBarIconButton(
                             icon = remember {
                                 MiuixIcons.Symbol.Search.toImageVector(defaultSize = 28.dp)
@@ -314,7 +315,6 @@ fun TransferAppPickerScreen(
                             modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
                             iconModifier = Modifier.glassPopupAnchorContent(moreAnchor),
                         )
-                    }
                 }
             },
             popups = { samplingBackdrop ->
@@ -366,7 +366,8 @@ fun TransferAppPickerScreen(
                         collapseOnSelection = false,
                     )
 
-                    // 更多：三类过滤开关
+                    // 更多：三类过滤开关；仅多选态在分隔线下追加「全部选择 / 全部反选」
+                    // （全选按钮已从顶栏移除，功能合并到这里）。
                     GlassIconDropdownMenu(
                         show = moreMenuOpen,
                         onDismissRequest = { moreMenuOpen = false },
@@ -379,36 +380,73 @@ fun TransferAppPickerScreen(
                                 contentDescription = null,
                             )
                         },
-                        entries = listOf(
-                            DropdownEntry(
-                                items = listOf(
-                                    DropdownItem(
-                                        text = "显示系统应用",
-                                        selected = showSystemApps,
-                                        onClick = {
-                                            showSystemApps = !showSystemApps
-                                            moreMenuOpen = false
-                                        },
-                                    ),
-                                    DropdownItem(
-                                        text = "显示系统框架应用",
-                                        selected = showFrameworkApps,
-                                        onClick = {
-                                            showFrameworkApps = !showFrameworkApps
-                                            moreMenuOpen = false
-                                        },
-                                    ),
-                                    DropdownItem(
-                                        text = "显示 Overlay 应用",
-                                        selected = showOverlayApps,
-                                        onClick = {
-                                            showOverlayApps = !showOverlayApps
-                                            moreMenuOpen = false
-                                        },
+                        entries = buildList {
+                            add(
+                                DropdownEntry(
+                                    items = listOf(
+                                        DropdownItem(
+                                            text = "显示系统应用",
+                                            selected = showSystemApps,
+                                            onClick = {
+                                                showSystemApps = !showSystemApps
+                                                moreMenuOpen = false
+                                            },
+                                        ),
+                                        DropdownItem(
+                                            text = "显示系统框架应用",
+                                            selected = showFrameworkApps,
+                                            onClick = {
+                                                showFrameworkApps = !showFrameworkApps
+                                                moreMenuOpen = false
+                                            },
+                                        ),
+                                        DropdownItem(
+                                            text = "显示 Overlay 应用",
+                                            selected = showOverlayApps,
+                                            onClick = {
+                                                showOverlayApps = !showOverlayApps
+                                                moreMenuOpen = false
+                                            },
+                                        ),
                                     ),
                                 ),
-                            ),
-                        ),
+                            )
+                            if (selection.selectionMode) {
+                                // 第二个 DropdownEntry 在菜单里单独成组，组间由
+                                // GlassIconDropdownMenu 画 GlassMenuDivider 分割线。
+                                add(
+                                    DropdownEntry(
+                                        items = listOf(
+                                            DropdownItem(
+                                                text = "全部选择",
+                                                onClick = {
+                                                    // 全选当前筛选/排序后的可见应用；
+                                                    // 与旧顶栏「全选」语义一致（只增不减隐藏项）。
+                                                    apps.forEach { selectedKeys[it.packageName] = true }
+                                                    moreMenuOpen = false
+                                                },
+                                            ),
+                                            DropdownItem(
+                                                text = "全部反选",
+                                                onClick = {
+                                                    // 反选：当前可见的应用里，已选的取消、未选的选上；
+                                                    // 被过滤隐藏的已选项保持不变。
+                                                    apps.forEach { app ->
+                                                        val key = app.packageName
+                                                        if (selectedKeys[key] == true) {
+                                                            selectedKeys.remove(key)
+                                                        } else {
+                                                            selectedKeys[key] = true
+                                                        }
+                                                    }
+                                                    moreMenuOpen = false
+                                                },
+                                            ),
+                                        ),
+                                    ),
+                                )
+                            }
+                        },
                         backdrop = samplingBackdrop,
                         collapseOnSelection = false,
                     )

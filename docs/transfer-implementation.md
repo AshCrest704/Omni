@@ -1038,3 +1038,41 @@ GlassTopAppBar(isContentScrolled = contentUnderTopBar.value, bottomContent = {
 
 搜索结果行仍按 `matched` 的 `packageName` 作为 key；选中态由
 `selectedKeys[app.packageName] == true` 注入，和主列表完全同一份状态。
+
+
+## 34. 选择应用：修复多选切换后玻璃悬浮按钮动画异常 + 全选移入 More 菜单（220）
+
+### 34.1 长按切换后「收回」动画没有悬浮控件 / 未变化按钮重复播动画
+
+原因（219 引入）：`topBar.Actions(keepNormalActionsInSelection = true)` 仍然把
+搜索 / 排序 / 更多包在 `TopBarStateContent`（AnimatedContent）里。长按进多选时
+state 0 → 1，AnimatedContent 会**同时组合新旧两棵子树**：
+
+- 未变化的搜索 / 排序 / 更多图标会被重新组合并重播一遍缩放淡入动画；
+- 排序 / 更多按钮带同一个 `GlassPopupAnchor`（`sortAnchor` / `moreAnchor`），
+  新旧两个实例同时向它写 `surface` / 坐标。旧实例销毁时
+  `GlassButtonSurface` 的 `DisposableEffect` 把 `anchor.surface = null`、
+  `GlassPopupAnchorNode.onDetach` 清掉容器坐标；存活实例不会重跑 SideEffect
+  → 菜单「收回」（collapsing 回按钮）动画时 anchor 没有 surface，看不到悬浮玻璃按钮。
+
+修法：`TransferAppPickerScreen` 不再用 `topBar.Actions`（它的多选态本来是「只显示全选」
+或「全选 + 普通动作」的动画容器）；把 `TopBarActionRow { 搜索 / 排序 / 更多 }`
+直接写在 `GlassTopAppBar.actions` 槽里。这三个按钮在长按切换多选时**组合位置不变、
+不会被销毁重建** → 不重复播动画，anchor 的 surface/坐标不被清空，收回动画正常。
+同时把 219 给 `SelectionTopBar.Actions` 加的 `keepNormalActionsInSelection` 参数
+删除（回到原样，下载页 / 转换记录页仍用 `topBar.Actions` 的默认「多选态显示全选」）。
+`SelectionComponents.kt` 里补了注释提醒：带 `glassPopupAnchor` 的动作不要放进
+AnimatedContent 的普通动作槽。
+
+### 34.2 去掉顶栏全选按钮，全选合并进 More 菜单
+
+- 「选择应用」的多选态不再显示顶栏「全选」按钮；
+- 右侧 More 的 `GlassIconDropdownMenu` entries 改成 `buildList`：
+  - 第一组：三个过滤开关（显示系统应用 / 显示系统框架应用 / 显示 Overlay 应用），不变；
+  - 仅当 `selection.selectionMode == true`（长按进入多选后）才追加第二组
+    `DropdownEntry`；两组之间由 `GlassIconDropdownMenu` 自动画 `GlassMenuDivider` 分割线；
+  - 第二组两项：**「全部选择」** —— 把当前筛选/排序后的可见应用（`apps`）全部选中
+    （只增不减，隐藏的已选项保留）；**「全部反选」** —— 当前可见应用里已选的取消、
+    未选的选上（隐藏的已选项保留）。点完都关闭菜单。
+- 排序 / 搜索 / 更多这些普通动作始终在原位；219 的「多选态搜索结果显示勾选框、
+  点击只切换勾选不关闭搜索」保持不变。
