@@ -1014,3 +1014,27 @@ GlassTopAppBar(isContentScrolled = contentUnderTopBar.value, bottomContent = {
 
 因此「卡片与标题」「卡片与 Tab」现在在所有列表页都是同一套 example 数值，不再有某页
 漏加导致的过近 / 偏远。
+
+
+## 33. 「选择应用」多选态保留搜索 / 排序 / 过滤（219）
+
+之前长按应用进入多选后，顶栏右侧由 `SelectionTopBar.Actions` 切到只剩「全选」，
+搜索、排序、更多（系统应用/框架/Overlay 过滤）全部消失，用户无法在多选过程中再找应用。
+
+修改：
+
+- `core/.../SelectionComponents.kt` 的 `SelectionTopBar.Actions` 增加
+  `keepNormalActionsInSelection: Boolean = false`：
+  - 默认 false → 行为不变（下载页 / 转换记录页多选仍只有全选）；
+  - true → 多选态渲染 `TopBarActionRow { GlassTopBarSelectAllAction(...); normalActions() }`
+    （全选 + 普通动作同一行，按钮间距沿用 TopBarActionRow 的 8.dp）。
+- `TransferAppPickerScreen` 调用 `topBar.Actions(keepNormalActionsInSelection = true)`：
+  多选态顶栏 = 全选 + 搜索 + 排序 + 更多，全部可用。
+- 多选态下点搜索：`AppSearchOverlay` 新增 `selectionMode` / `isChecked` 参数；
+  搜索结果的行改成显示勾选框，点击只切换勾选（不提交、不关闭搜索浮层），
+  可以连续搜索多个应用加入同一批发送列表；普通态点搜索结果仍是直接提交并返回。
+- 排序 / 过滤菜单、`selection.selectedKeys` 与排序过滤后的 `selectableKeys` 均不受影响：
+  切换排序/过滤时选中集合保留，全选按当前可见列表计算。
+
+搜索结果行仍按 `matched` 的 `packageName` 作为 key；选中态由
+`selectedKeys[app.packageName] == true` 注入，和主列表完全同一份状态。

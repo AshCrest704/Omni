@@ -272,9 +272,9 @@ fun TransferAppPickerScreen(
             // 顶栏滚动状态由页面持有；排序不触发强制展开 / 收起
             scrollBehavior = scrollBehavior,
             actions = {
-                // 多选态 → 全选；普通态 → 搜索 / 排序 / 更多
+                // 多选态 → 全选 + 搜索 / 排序 / 更多（都保留）；普通态 → 搜索 / 排序 / 更多
                 // 按钮统一用 TopBarIconButton + TopBarActionRow（8.dp 间距，与左上角同一元素）
-                topBar.Actions {
+                topBar.Actions(keepNormalActionsInSelection = true) {
                     TopBarActionRow {
                         TopBarIconButton(
                             icon = remember {
@@ -494,9 +494,18 @@ fun TransferAppPickerScreen(
             expanded = searchExpanded,
             onDismiss = { searchExpanded = false },
             allApps = loadedApps.orEmpty(),
+            selectionMode = selectionMode,
+            isChecked = { app -> selectedKeys[app.packageName] == true },
             onPick = { app ->
-                searchExpanded = false
-                submitApps(listOf(app))
+                if (selectionMode) {
+                    // 多选态保留搜索：点搜索结果只切换勾选，不提交、不关搜索，
+                    // 方便连续搜索多个应用后一起发送。
+                    val key = app.packageName
+                    if (selectedKeys[key] == true) selectedKeys.remove(key) else selectedKeys[key] = true
+                } else {
+                    searchExpanded = false
+                    submitApps(listOf(app))
+                }
             },
         )
     }
@@ -602,6 +611,8 @@ private fun AppSearchOverlay(
     expanded: Boolean,
     onDismiss: () -> Unit,
     allApps: List<AppListEntry>,
+    selectionMode: Boolean = false,
+    isChecked: (AppListEntry) -> Boolean = { false },
     onPick: (AppListEntry) -> Unit,
 ) {
     val searchListState = rememberLazyListState()
@@ -659,6 +670,8 @@ private fun AppSearchOverlay(
                     app = app,
                     isFirst = index == 0,
                     isLast = index == matched.lastIndex,
+                    selectionMode = selectionMode,
+                    checked = isChecked(app),
                     onClick = { onPick(app) },
                 )
             }

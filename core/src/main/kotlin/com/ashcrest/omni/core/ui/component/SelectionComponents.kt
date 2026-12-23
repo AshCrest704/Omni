@@ -93,10 +93,15 @@ class SelectionTopBar internal constructor(
     /**
      * 顶栏右侧：多选态显示全选 / 取消全选；普通态显示 [normalActions]
      * （[normalVisible] 为 false 时普通态什么都不显示，例如转换记录页）。
+     *
+     * @param keepNormalActionsInSelection 多选态是否仍显示 [normalActions]
+     *   （例如「选择应用」页需要保留搜索 / 排序 / 更多过滤）。
+     *   为 true 时多选态渲染为 `全选 + normalActions` 同一行。
      */
     @Composable
     fun Actions(
         normalVisible: Boolean = true,
+        keepNormalActionsInSelection: Boolean = false,
         normalActions: @Composable () -> Unit,
     ) {
         val selectionMode = selection.selectionMode
@@ -115,16 +120,30 @@ class SelectionTopBar internal constructor(
             label = "${label}Actions",
         ) { stateKey ->
             when (stateKey) {
-                1 -> GlassTopBarSelectAllAction(
-                    allSelected = allSelected,
-                    onToggleSelectAll = {
-                        if (allSelected) {
-                            selectedKeys.clear()
-                        } else {
-                            selectableKeys.forEach { selectedKeys[it] = true }
+                1 -> {
+                    val selectAll: @Composable () -> Unit = {
+                        GlassTopBarSelectAllAction(
+                            allSelected = allSelected,
+                            onToggleSelectAll = {
+                                if (allSelected) {
+                                    selectedKeys.clear()
+                                } else {
+                                    selectableKeys.forEach { selectedKeys[it] = true }
+                                }
+                            },
+                        )
+                    }
+                    if (keepNormalActionsInSelection) {
+                        // 多选态仍保留普通动作（如应用选择页的搜索 / 排序 / 过滤）：
+                        // 全选在最右，normalActions 放在它左边；按钮组间距沿用 TopBarActionRow。
+                        TopBarActionRow {
+                            selectAll()
+                            normalActions()
                         }
-                    },
-                )
+                    } else {
+                        selectAll()
+                    }
+                }
 
                 0 -> normalActions()
                 else -> Unit
