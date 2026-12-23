@@ -502,6 +502,9 @@ private fun SourceCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GroupGutter)
+            // pageTopPadding 只给到顶栏高度；首张卡片的 12.dp 顶部间距由自己负责
+            // （对齐 Miuix groupedCardItems 的 outerTopPadding = 12.dp）。
+            .padding(top = GroupGutter)
             .padding(bottom = GroupGutter),
         cornerRadius = CardDefaults.CornerRadius,
     ) {

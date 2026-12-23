@@ -2,27 +2,23 @@ package com.ashcrest.omni.core.ui.component
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 
 /**
- * 页面滚动容器的顶部间距：顶栏（含其 `bottomContent`）与首张卡片之间的统一距离。
+ * 页面滚动容器的顶部间距：就是顶栏（含其 `bottomContent`）的总高度。
  *
- * ## 为什么要统一
+ * 对照 Miuix 官方示例（`GlassPage` / `SettingsPage`）：
+ * `LazyColumn(contentPadding = pageContentPadding(innerPadding))` 的 top **只有**
+ * `innerPadding`，不再额外加一个固定值；与顶栏的留白由第一项自己负责：
  *
- * 这个间距此前每个页面各自手写：媒体页（`DownloadScreen`）、转换页（`ConvertScreen`）
- * 修过（`innerPadding.calculateTopPadding() + 12.dp`），其他页面要么漏加、要么靠临时手调，
- * 导致「顶部卡片与标题贴太近」反复出现。现在统一由这里定义，
- * **所有页面都必须使用 [pageTopPadding]，不要再自己写 `calculateTopPadding()`**。
+ * - 第一项是 `SmallTitle`（`SettingsGroup(title = …)`）：`SmallTitle` 自带
+ *   `PaddingValues(28.dp, 8.dp)`，那 8.dp 就是顶部留白；
+ * - 第一项是无标题卡片组：卡片自己带 `padding(top = GroupGutter)`（12.dp），
+ *   或者像 `SettingsPage` 的 `groupedCardItems(outerTopPadding = 12.dp)` 那样由首组负责；
+ * - 顶栏自身还有 `TopAppBarDefaults.LargeTitleBottomPadding`（4.dp）在 `innerPadding` 里。
  *
- * 取值依据：Miuix 规范里分组卡片与标题/顶栏的外部间距是 `12.dp`，
- * 媒体页与转换页实际验证过的值也是 `12.dp`。
- * 注意 `SettingsGroup` 自己已带 `bottomPadding = GroupGutter(12.dp)`，
- * 所以这里的 12.dp 只补顶部，不会重复。
- */
-val PageTopCardGap: Dp = 12.dp
-
-/**
- * 顶栏下方内容的第一行应该留出的总顶部间距。
+ * 之前这里的实现是 `innerPadding + 12.dp`，结果和第一项自带的 8 / 12.dp 叠加成
+ * 28~32.dp，页面顶栏 / 标题下面空出一大截（用户反馈「离得太远」）。
+ * 现在只返回 `innerPadding.calculateTopPadding()`，与 Miuix 示例一致。
  *
  * 用法：
  * ```
@@ -37,4 +33,4 @@ val PageTopCardGap: Dp = 12.dp
  * @param innerPadding `Scaffold` 提供的内边距（已含系统栏 inset 与顶栏高度）
  */
 fun pageTopPadding(innerPadding: PaddingValues): Dp =
-    innerPadding.calculateTopPadding() + PageTopCardGap
+    innerPadding.calculateTopPadding()

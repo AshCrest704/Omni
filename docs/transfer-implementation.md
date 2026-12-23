@@ -876,3 +876,37 @@ GlassTopAppBar(isContentScrolled = contentUnderTopBar.value, bottomContent = {
 - `QUERY_ALL_PACKAGES`：应用发送的已安装应用列表
 - `FOREGROUND_SERVICE` + `FOREGROUND_SERVICE_DATA_SYNC`：下载/传输前台服务
 - `RECEIVE_BOOT_COMPLETED`：`BootResumeReceiver` 开机恢复未完成下载
+
+
+## 29. 顶栏 / Tab 与首项卡片的间距收紧（去掉重复的 12.dp）（215）
+
+用户截图反馈四处间距太远：下载页 Tab → 任务卡片、转换记录页大标题 → 卡片、
+传输页 Tab →「本机」分组标题、传输页 Tab → 发送来源卡片。
+
+对照 Miuix 官方示例：
+
+- `example/shared/.../GlassPage.kt`：`contentPadding = pageContentPadding(innerPadding)`
+  —— top 只有 `innerPadding`（顶栏含 bottomContent 的总高度），**没有再加 12.dp**。
+  与顶栏的留白由第一项自己负责：`SmallTitle` 自带 `PaddingValues(28.dp, 8.dp)`；
+  卡片组自己 `.padding(bottom = 12.dp)`（无标题的首组用 `outerTopPadding = 12.dp`）。
+- `example/shared/.../SettingsPage.kt` 的 `groupedCardItems` 同理：首组 `outerTopPadding = 12.dp`，
+  后续组 0；`SmallTitle` 与 `Card` 之间没有额外 Spacer。
+
+我们此前的 `pageTopPadding(innerPadding)` 是 `innerPadding + 12.dp`，而各页首项又各自带了
+顶部间距（首张 `Card` 的 `padding(top = GroupGutter)` = 12.dp，或 `SmallTitle` 的内置 8.dp），
+于是叠加成 28~32.dp。
+
+修改：
+
+- `core/.../PageContentPadding.kt`：`pageTopPadding(innerPadding)` 只返回
+  `innerPadding.calculateTopPadding()`，删除 `PageTopCardGap = 12.dp`（与 Miuix 示例一致）。
+- `HomeScreen.InputCard`、`ConvertScreen.SourceCard`：它们原来没有顶部间距，去掉全局 +12 后
+  会贴到顶栏，改成卡片自己 `.padding(top = GroupGutter)`（12.dp），与改前视觉一致（4+12=16dp）。
+- 其余页面首项本来就自带顶部间距，不再重复：
+  - 下载页首个 `TaskCard` 的 `padding(top = GroupGutter)`：Tab 底 8 + 12 = 20.dp（原 32）；
+  - 转换记录页首个 `ConvertRecordCard` 的 `padding(top = GroupGutter)`：顶栏底 4 + 12 = 16.dp（原 28）；
+  - 传输页接收 Tab 首项 `SettingsGroup("本机")`：Tab 底 8 + `SmallTitle` 顶部 8 = 16.dp（原 28）；
+  - 传输页发送 Tab 首项 `TransferSourceCard`（无自带顶部 padding）：只剩 Tab 底 8.dp（原 20）。
+- 顶栏 `bottomContent` 的 TabRow 下边距仍为 8.dp，未改成 12.dp（用户反馈是偏远，不宜再加）。
+- 设置页、关于页等同样走 `pageTopPadding`，首项均为 `SettingsGroup`（`SmallTitle` 自带 8.dp），
+  间距同步收紧 12.dp，与 Miuix `GlassPage` 的节奏一致。
