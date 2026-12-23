@@ -1000,7 +1000,7 @@ private fun shareTask(context: Context, task: DownloadViewModel.TaskUi) {
     if (entity.outputUri.isNotBlank()) {
         val uri = Uri.parse(entity.outputUri)
         if (!localFileExists(context, uri)) {
-            Toast.makeText(context, "该资源不存在", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "当前资源不存在", Toast.LENGTH_SHORT).show()
             return
         }
         shareFiles(

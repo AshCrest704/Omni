@@ -965,3 +965,22 @@ GlassTopAppBar(isContentScrolled = contentUnderTopBar.value, bottomContent = {
 | TabRow → 首个无标题卡片组 | Tab bottom 12 + 首组 outerTopPadding 12 | 24.dp |
 | 顶栏大标题 → 首个无标题卡片组（转换记录） | 顶栏底部 4 + 首组 outerTopPadding 12 | 16.dp |
 | 上一张卡 → 下一个 SmallTitle | Card bottom 12 + SmallTitle top 8 | 20.dp |
+
+
+## 31. 打开已不存在的资源时统一提示「当前资源不存在」（217）
+
+用户截图：点已完成下载列表里的条目，底部弹出「没有可以打开该文件的应用」。
+原因是文件其实已经被清理 / 删掉了，但 `openWithSystem` 直接 `ACTION_VIEW`：
+- 系统找不到能处理这个 uri 的 Activity → 走进「没有可以打开该文件的应用」；
+- 之前只在 `uriString.isBlank()` 时提示「文件地址为空，可能已被清理」。
+
+修改 `core/.../ui/util/OpenWithSystem.kt` 的 `openWithSystem(context, uriString)`：
+
+- 先用 `localFileExists(context, uri)`（`content://` 用 `openAssetFileDescriptor` 探活，
+  `file://` / 路径用 `File.exists()`，异常按不存在）判断资源是否还在；
+- `uriString` 为空 / 解析失败 / 资源不存在 → Toast **「当前资源不存在」** 并 return；
+- 资源存在但系统没有可接收 `ACTION_VIEW` 的应用 → 保留原提示「没有可以打开该文件的应用」。
+
+同时把下载页分享路径 `shareTask` 里旧的「该资源不存在」也统一成「当前资源不存在」。
+所有调用方（下载列表卡片点击/封面点击、转换记录产物点击、转换源文件点击）都走
+`openWithSystem`，因此一并生效。

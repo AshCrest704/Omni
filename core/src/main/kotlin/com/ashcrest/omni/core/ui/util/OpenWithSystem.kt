@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.ashcrest.omni.core.ui.component.localFileExists
 
 /**
  * 用系统应用打开一个 uri。
@@ -22,15 +23,18 @@ import android.widget.Toast
  * 系统相册/播放器天然支持缩放、手势、媒体切换，零维护成本，
  * 也不会因为自绘播放器引入解码兼容性问题。
  *
- * 失败（没有对应应用 / uri 打不开）时用 Toast 明确说明，不静默吞掉 ——
+ * 失败（资源不存在 / 没有对应应用）时用 Toast 明确说明，不静默吞掉 ——
  * 用户点了一下没反应会以为是应用卡了。
+ *
+ * 文件已被删除 / 清理、或 uri 为空时统一提示「当前资源不存在」；
+ * 文件存在但系统里没有能接的应用才提示「没有可以打开该文件的应用」。
  */
 fun openWithSystem(context: Context, uriString: String) {
-    if (uriString.isBlank()) {
-        Toast.makeText(context, "文件地址为空，可能已被清理", Toast.LENGTH_SHORT).show()
+    val uri = runCatching { Uri.parse(uriString) }.getOrNull()
+    if (uriString.isBlank() || uri == null || !localFileExists(context, uri)) {
+        Toast.makeText(context, "当前资源不存在", Toast.LENGTH_SHORT).show()
         return
     }
-    val uri = Uri.parse(uriString)
     val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
 
     fun build(type: String) = Intent(Intent.ACTION_VIEW).apply {
