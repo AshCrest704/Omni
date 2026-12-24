@@ -2,6 +2,7 @@ package com.ashcrest.omni.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -85,13 +86,20 @@ class BottomBarStyleViewModel @Inject constructor(
 private val WideScreenMinWidthDp = 600
 
 /**
- * 悬浮底栏的左右留白。
+ * 悬浮底栏在「基准 Tab 数」下的左右留白。
  *
  * 底栏容器本身 `fillMaxWidth()`，靠这层 padding 收窄出悬浮感。
- * 3 个 Tab 时需要容纳三等分的内容，取 24dp 让底栏足够长。
  * 只影响外层容器宽度，不缩小单个导航项的触摸目标。
+ *
+ * 宽度基准仍是 4 个一级 Tab 时的设计：`屏宽 - 2×24dp`。
+ * 现在只有 3 个 Tab，整条底栏按 `Tab 数 / [BottomBarReferenceTabCount]` 同比缩短
+ * （3 个 Tab → 3/4 宽），单个导航项的触摸宽度与 4 Tab 时保持一致；
+ * 否则同样长度的底栏只放 3 项会显得空旷、底栏过长。
  */
 private val BottomBarHorizontalInset = 24.dp
+
+/** 底栏宽度基准的 Tab 数（4 个一级 Tab 时代的设计宽度）。 */
+private const val BottomBarReferenceTabCount = 4
 
 /**
  * 宽屏（横屏 / 平板）时 iOS 悬浮底栏的**水平内缩量**。
@@ -383,10 +391,21 @@ private fun MainShellContent(
                 // 内容居中对齐：宽屏时 iOS 胶囊会被 `widthIn` 收窄，
                 // 若用默认的 TopStart 对齐会贴在左边 —— 居中才是 iOS 的悬浮观感。
                 // 对 HyperOS 版没影响：它外层用 padding 收窄、自身 fillMaxWidth 撑满。
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
+                    // 底栏宽度同比缩短：按 Tab 数 / 基准 Tab 数 缩放基准宽度
+                    // （基准宽度 = 屏宽 - 2×BottomBarHorizontalInset），
+                    // 两侧留白相应增大，底栏保持水平居中。
+                    val referenceWidth =
+                        (maxWidth - BottomBarHorizontalInset * 2f).coerceAtLeast(0.dp)
+                    val bottomBarWidthFraction =
+                        (navItems.size / BottomBarReferenceTabCount.toFloat())
+                            .coerceIn(0f, 1f)
+                    val bottomBarHorizontalInset =
+                        ((maxWidth - referenceWidth * bottomBarWidthFraction) / 2)
+                            .coerceAtLeast(BottomBarHorizontalInset)
                     when (bottomBarStyle) {
                         BottomBarStyle.DEFAULT -> GlassNavigationBar(
                             items = navItems,
@@ -395,12 +414,11 @@ private fun MainShellContent(
                             backdrop = if (blurEnabled) backdrop else null,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                // 左右留白：把底栏收窄，两侧露出更多背景。
-                                // 24dp 时底栏几乎贴满，观感偏「实心长条」；加宽到 48dp 后
-                                // 悬浮感明显，也符合 HyperOS 胶囊底栏的留白比例。
+                                // 左右留白按 Tab 数同比放大：底栏总宽 = 基准宽度 × (Tab 数 / 4)，
+                                // 保证单个导航项的宽度不因减 Tab 变宽。
                                 // 只收窄外层容器，不缩小单个导航项的触摸目标
                                 // （`GlassNavigationBar` 内部按可用宽度均分，项仍够大）。
-                                .padding(horizontal = BottomBarHorizontalInset),
+                                .padding(horizontal = bottomBarHorizontalInset),
                         )
 
                         BottomBarStyle.IOS -> IosLiquidGlassNavigationBar(
@@ -411,6 +429,9 @@ private fun MainShellContent(
                             isBlurActive = blurEnabled,
                             isDark = isDark,
                             showLabels = true,
+                            // iOS 液态玻璃底栏内部按可用宽度自适应收窄；
+                            // 传入与 HyperOS 版相同的比例，让胶囊总长也同比缩短。
+                            contentWidthFraction = bottomBarWidthFraction,
                             // ## 宽屏宽度
                             //
                             // iOS 的悬浮导航在宽屏上拉满整条会变成「一条栏」，

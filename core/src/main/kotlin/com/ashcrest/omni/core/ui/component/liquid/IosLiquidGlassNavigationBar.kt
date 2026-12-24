@@ -212,6 +212,9 @@ private fun rememberGravityRotatedStroke(
  * @param isBlurActive 是否启用玻璃/模糊管线
  * @param isDark 深色模式；只影响投影与指示器底色，**不依赖 Monet 是否开启**
  * @param showLabels 是否显示图标下方文字
+ * @param contentWidthFraction 胶囊内容宽度的缩放比例（1f = 原始宽度）。
+ *   一级页 Tab 数变化时由调用方按 Tab 数 / 基准 Tab 数 传入，让底栏总长同比缩短；
+ *   只在原始胶囊宽度基础上缩放，不改变组件内部的最小触摸宽度约束。
  * @param modifier 应用在最外层 Column 上
  */
 @Composable
@@ -223,6 +226,7 @@ fun IosLiquidGlassNavigationBar(
     isBlurActive: Boolean,
     isDark: Boolean,
     showLabels: Boolean,
+    contentWidthFraction: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
@@ -462,10 +466,23 @@ fun IosLiquidGlassNavigationBar(
             // 窄屏时仍退回 `preferredHorizontalPadding`（占屏比本来就合适）。
             val maxContentWidth = IosBarMaxContentWidth.coerceAtMost(maxWidth)
             val proportionalPadding = ((maxWidth - maxContentWidth) / 2).coerceAtLeast(0.dp)
-            val horizontalPadding = maxOf(preferredHorizontalPadding, proportionalPadding)
+            val basePadding = maxOf(preferredHorizontalPadding, proportionalPadding)
                 .coerceAtMost(
                     ((maxWidth - 48.dp * tabsCount - 8.dp) / 2).coerceAtLeast(0.dp),
                 )
+            // 底栏总长同比缩短：先求出原始胶囊宽度（maxWidth - 两侧留白），
+            // 再按比例缩放，反推出新的两侧留白；留白不会小于原始值（只会更窄）。
+            val horizontalPadding = if (contentWidthFraction >= 1f) {
+                basePadding
+            } else {
+                val baseCapsuleWidth = (maxWidth - basePadding * 2).coerceAtLeast(0.dp)
+                val scaledCapsuleWidth = baseCapsuleWidth * contentWidthFraction
+                ((maxWidth - scaledCapsuleWidth) / 2)
+                    .coerceAtLeast(basePadding)
+                    .coerceAtMost(
+                        ((maxWidth - 48.dp * tabsCount - 8.dp) / 2).coerceAtLeast(0.dp),
+                    )
+            }
             Row(Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
