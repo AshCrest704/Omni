@@ -14,13 +14,13 @@ import top.yukonga.miuix.kmp.nav.core.NavKey
  *
  * ## 一级页 vs 二级页
  *
- * [Main] 是唯一的**一级页**容器：内部用 `HorizontalPager` 承载 4 个 Tab，
+ * [Main] 是唯一的**一级页**容器：内部用 `HorizontalPager` 承载 3 个 Tab，
  * 底栏也画在它里面。二级页是独立路由，压栈时连底栏一起被覆盖。
  */
 @Serializable
 sealed interface Route : NavKey {
 
-    /** 一级页：媒体 / 下载 / 转换 / 设置 四个 Tab */
+    /** 一级页：媒体 / 转换 / 设置 三个 Tab */
     @Serializable
     data object Main : Route
 
@@ -40,26 +40,6 @@ sealed interface Route : NavKey {
      */
     @Serializable
     data object DownloadSettings : Route
-
-    /** 文件传输设置（二级页）：自动覆盖同名文件 / 后台自动接收。 */
-    @Serializable
-    data object TransferSettings : Route
-
-    /** 二维码配对（二级页）：本机配对码 / 扫码 / 粘贴配对码。 */
-    @Serializable
-    data object TransferQr : Route
-
-    /** 传输页「关于」二级页：提示与说明。 */
-    @Serializable
-    data object TransferAbout : Route
-
-    /** 传输历史（二级页）：已完成的发送/接收记录。 */
-    @Serializable
-    data object TransferHistory : Route
-
-    /** 应用选择（二级页）。 */
-    @Serializable
-    data object TransferAppPicker : Route
 
     /** 转换记录（二级页）：独立成页，布局对齐下载页，无 TabRow。 */
     @Serializable
@@ -93,6 +73,5 @@ enum class Destination(
 ) {
     HOME("媒体"),
     CONVERT("转换"),
-    TRANSFER("传输"),
     SETTINGS("设置"),
 }

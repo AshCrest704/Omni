@@ -49,7 +49,6 @@ fun SettingsScreen(
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDownloadSettings: () -> Unit,
-    onOpenTransferSettings: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -176,16 +175,6 @@ fun SettingsScreen(
                     summary = "保存到 Download/平台/作者/",
                     checked = settings.groupByPlatformAuthor,
                     onCheckedChange = viewModel::setGroupByPlatformAuthor,
-                )
-            }
-        }
-
-        item(key = "transfer") {
-            SettingsGroup(title = "文件传输") {
-                ArrowPreference(
-                    title = "文件传输设置",
-                    summary = "自定义更多文件传输选择",
-                    onClick = onOpenTransferSettings,
                 )
             }
         }
@@ -421,87 +410,6 @@ fun DownloadSettingsScreen(
                     summary = "背景音乐或独立音轨（多数场景不需要）",
                     checked = settings.defaultDownloadAudio,
                     onCheckedChange = viewModel::setDefaultDownloadAudio,
-                )
-            }
-        }
-
-        item(key = "bottom") { PageBottomSpacer() }
-    }
-}
-
-/**
- * 「文件传输设置」二级页。
- *
- * 把原先散在设置首页「文件传输」组里的两个开关收进来：
- * - 自动覆盖同名文件（默认关闭）
- * - 后台自动接收（默认关闭）
- *
- * 两者**互相独立**，不得隐式联动（文档 1.2）：开启后台自动接收不代表允许覆盖，
- * 开启自动覆盖也不代表允许陌生设备绕过确认。
- */
-@Composable
-fun TransferSettingsScreen(
-    onBack: () -> Unit,
-    viewModel: SettingsViewModel = hiltViewModel(),
-) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val settings = state?.settings ?: return
-
-    SettingsPage(
-        title = "文件传输设置",
-        onBack = onBack,
-    ) {
-        item(key = "transferSafety") {
-            SettingsGroup(title = "接收安全") {
-                SwitchPreference(
-                    title = "自动覆盖同名文件",
-                    summary = if (settings.transferAllowOverwrite) {
-                        "危险：接收时同名文件会被直接替换"
-                    } else {
-                        "默认关闭；关闭时同名文件会被拒绝"
-                    },
-                    checked = settings.transferAllowOverwrite,
-                    onCheckedChange = viewModel::setTransferAllowOverwrite,
-                )
-                SwitchPreference(
-                    title = "后台自动接收",
-                    summary = if (settings.transferAutoReceive) {
-                        "仅对已信任设备按规则自动接收"
-                    } else {
-                        "默认关闭；开启后陌生设备仍需确认"
-                    },
-                    checked = settings.transferAutoReceive,
-                    onCheckedChange = viewModel::setTransferAutoReceive,
-                )
-            }
-        }
-
-        item(key = "transferNearby") {
-            SettingsGroup(title = "局域网设备") {
-                SwitchPreference(
-                    title = "局域网设备",
-                    summary = if (settings.transferNearbyEnabled) {
-                        "自动发现同一 Wi-Fi 下的手机、平板与电脑"
-                    } else {
-                        "已关闭：传输页不再自动搜索附近设备"
-                    },
-                    checked = settings.transferNearbyEnabled,
-                    onCheckedChange = viewModel::setTransferNearbyEnabled,
-                )
-            }
-        }
-
-        item(key = "transferFingerprint") {
-            SettingsGroup(title = "设备核验") {
-                SwitchPreference(
-                    title = "核对设备指纹",
-                    summary = if (settings.transferVerifyFingerprint) {
-                        "连接时自动核对对端证书指纹（二维码 / 附近设备自动带入）"
-                    } else {
-                        "已关闭：不再核对对端身份，存在被中间人攻击的风险"
-                    },
-                    checked = settings.transferVerifyFingerprint,
-                    onCheckedChange = viewModel::setTransferVerifyFingerprint,
                 )
             }
         }

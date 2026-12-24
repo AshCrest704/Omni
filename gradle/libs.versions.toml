@@ -1,6 +1,4 @@
 [versions]
-# 二维码生成与扫描（纯 Java，无原生依赖；生成用 core，扫描用 embedded）
-zxing = "3.5.3"
 agp = "9.5.3"
 kotlin = "2.5.0"
 ksp = "2.3.16"
@@ -61,8 +59,6 @@ ffmpegKitNext = "9.0.2"
 kotlinMetadataJvm = "2.5.0"
 
 [libraries]
-zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
-zxing-embedded = { module = "com.journeyapps:zxing-android-embedded", version = "4.3.0" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }

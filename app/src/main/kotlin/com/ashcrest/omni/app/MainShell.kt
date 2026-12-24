@@ -42,7 +42,6 @@ import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import com.ashcrest.omni.feature.convert.ConvertScreen
 import com.ashcrest.omni.feature.home.HomeScreen
 import com.ashcrest.omni.feature.settings.SettingsScreen
-import com.ashcrest.omni.feature.transfer.TransferScreen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
@@ -58,7 +57,6 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationRail
 import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
 import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Address
 import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.HtmlViewer
 import top.yukonga.miuix.kmp.icon.symbol.ShortVideo
@@ -90,7 +88,7 @@ private val WideScreenMinWidthDp = 600
  * 悬浮底栏的左右留白。
  *
  * 底栏容器本身 `fillMaxWidth()`，靠这层 padding 收窄出悬浮感。
- * 4 个 Tab 时需要容纳四等分的内容，取 24dp 让底栏足够长。
+ * 3 个 Tab 时需要容纳三等分的内容，取 24dp 让底栏足够长。
  * 只影响外层容器宽度，不缩小单个导航项的触摸目标。
  */
 private val BottomBarHorizontalInset = 24.dp
@@ -119,7 +117,7 @@ private val WideIosBottomBarHorizontalInset = 72.dp
 
 
 /**
- * 一级页外壳：4 个 Tab + 悬浮玻璃底栏。
+ * 一级页外壳：3 个 Tab + 悬浮玻璃底栏。
  *
  * ## 宽度自适应（600dp 断点）
  *
@@ -157,11 +155,6 @@ fun MainShell(
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDownloadSettings: () -> Unit,
-    onOpenTransferSettings: () -> Unit,
-    onOpenTransferQr: () -> Unit,
-    onOpenTransferAbout: () -> Unit,
-    onOpenTransferHistory: () -> Unit,
-    onOpenTransferAppPicker: () -> Unit,
     onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     /** 打开下载任务中心（`Route.Downloads` 二级页）。 */
@@ -205,11 +198,6 @@ fun MainShell(
             onOpenTheme = onOpenTheme,
             onOpenAbout = onOpenAbout,
             onOpenDownloadSettings = onOpenDownloadSettings,
-            onOpenTransferSettings = onOpenTransferSettings,
-            onOpenTransferQr = onOpenTransferQr,
-            onOpenTransferAbout = onOpenTransferAbout,
-            onOpenTransferHistory = onOpenTransferHistory,
-            onOpenTransferAppPicker = onOpenTransferAppPicker,
             onOpenConvertRecords = onOpenConvertRecords,
             onOpenBackgroundSettings = onOpenBackgroundSettings,
             onOpenDownloads = onOpenDownloads,
@@ -229,11 +217,6 @@ private fun MainShellContent(
     onOpenTheme: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenDownloadSettings: () -> Unit,
-    onOpenTransferSettings: () -> Unit,
-    onOpenTransferQr: () -> Unit,
-    onOpenTransferAbout: () -> Unit,
-    onOpenTransferHistory: () -> Unit,
-    onOpenTransferAppPicker: () -> Unit,
     onOpenConvertRecords: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -294,14 +277,6 @@ private fun MainShellContent(
                 contentDescription = Destination.CONVERT.label,
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.Address.toImageVector(
-                    weight = SymbolWeights.Regular,
-                    defaultSize = 28.dp,
-                ),
-                label = Destination.TRANSFER.label,
-                contentDescription = Destination.TRANSFER.label,
-            ),
-            GlassNavigationItem(
                 icon = MiuixIcons.Symbol.AppSettings.toImageVector(
                     weight = SymbolWeights.Regular,
                     defaultSize = 28.dp,
@@ -316,7 +291,7 @@ private fun MainShellContent(
     //
     // 关键：这里传的是 **lambda** 而不是当次读到的 Dp ——
     // `railState.progress` 每帧都在变，若在这里直接读值，morph 期间
-    // MainShellContent 会逐帧重组（连带 4 个 Tab 页）。包成 lambda 后，
+    // MainShellContent 会逐帧重组（连带各个 Tab 页）。包成 lambda 后，
     // 真正的读取发生在页面内部的 layout 阶段，只重新测量滚动容器。
     val sidebarStartInset: () -> Dp = remember(railState) {
         if (railState != null) {
@@ -509,23 +484,12 @@ private fun MainShellContent(
                         onOpenRecords = onOpenConvertRecords,
                     )
 
-                    Destination.TRANSFER -> TransferScreen(
-                        contentPadding = bottomPadding,
-                        blurEnabled = blurEnabled,
-                        onOpenTransferSettings = onOpenTransferSettings,
-                        onOpenTransferAbout = onOpenTransferAbout,
-                        onOpenQrPage = onOpenTransferQr,
-                        onOpenTransferHistory = onOpenTransferHistory,
-                        onOpenAppPicker = onOpenTransferAppPicker,
-                    )
-
                     Destination.SETTINGS -> SettingsScreen(
                         contentPadding = bottomPadding,
                         blurEnabled = blurEnabled,
                         onOpenTheme = onOpenTheme,
                         onOpenAbout = onOpenAbout,
                         onOpenDownloadSettings = onOpenDownloadSettings,
-            onOpenTransferSettings = onOpenTransferSettings,
                         onOpenBackgroundSettings = onOpenBackgroundSettings,
                     )
                 }

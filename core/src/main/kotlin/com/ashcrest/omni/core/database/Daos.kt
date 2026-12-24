@@ -4,7 +4,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -162,22 +161,4 @@ interface ConvertTaskDao {
         outputSize: Long,
         now: Long,
     )
-}
-
-/** 文件传输历史的读写。 */
-@Dao
-interface TransferHistoryDao {
-
-    @Upsert
-    suspend fun upsert(item: TransferHistoryEntity)
-
-    /** 最近 N 条（按完成时间倒序）。 */
-    @Query("SELECT * FROM transfer_history ORDER BY finishedAt DESC LIMIT :limit")
-    fun observeRecent(limit: Int = 100): kotlinx.coroutines.flow.Flow<List<TransferHistoryEntity>>
-
-    @Query("DELETE FROM transfer_history")
-    suspend fun clearAll()
-
-    @Query("DELETE FROM transfer_history WHERE taskKey = :key")
-    suspend fun delete(key: String)
 }

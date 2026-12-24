@@ -89,39 +89,6 @@ data class OmniSettings(
     /** 转换产物目录（SAF tree uri）；空串 = 与源文件同目录 */
     val convertOutputTreeUri: String = "",
 
-    // ---------------------------------------------------------------- 文件传输
-
-    /**
-     * 同名文件自动覆盖。
-     *
-     * **默认关闭**（文档 1.2 安全策略）：关闭时目标已存在同名文件会被拒绝，
-     * 而不是静默覆盖。开启后也只对已信任设备生效。
-     */
-    val transferAllowOverwrite: Boolean = false,
-
-    /**
-     * 后台自动接收（文档 1.3）。
-     *
-     * **默认关闭**：开启后仅对已信任设备按规则自动接收；陌生设备仍需人工确认。
-     * 与「自动覆盖」是两个独立开关，不得互相隐式开启。
-     */
-    val transferAutoReceive: Boolean = false,
-
-    /**
-     * 是否需要核对设备指纹（默认开启）。
-     *
-     * 开启：连接前必须核对对端证书指纹（二维码 / 局域网发现自动带入），
-     * 指纹不一致直接拒绝。
-     * 关闭：跳过证书指纹核对，仅用于特殊排障；存在中间人风险。
-     */
-    val transferVerifyFingerprint: Boolean = true,
-
-    /**
-     * 附近设备自动发现（默认开启）。
-     *
-     * 关闭后不搜索、也不显示附近设备列表（传输设置里是 Switch）。
-     */
-    val transferNearbyEnabled: Boolean = true,
 )
 
 /** 深浅模式 */
@@ -136,4 +103,3 @@ enum class ThemeMode(val storage: String, val label: String) {
             entries.firstOrNull { it.storage == value } ?: SYSTEM
     }
 }
-

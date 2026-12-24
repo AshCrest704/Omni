@@ -30,7 +30,6 @@ import javax.inject.Singleton
         DownloadTaskEntity::class,
         ParseCacheEntity::class,
         ConvertTaskEntity::class,
-        TransferHistoryEntity::class,
     ],
     version = OmniDatabase.DB_VERSION,
     exportSchema = false,
@@ -42,8 +41,6 @@ abstract class OmniDatabase : RoomDatabase() {
     abstract fun parseCacheDao(): ParseCacheDao
 
     abstract fun convertTaskDao(): ConvertTaskDao
-
-    abstract fun transferHistoryDao(): TransferHistoryDao
 
     companion object {
         /**
@@ -65,8 +62,10 @@ abstract class OmniDatabase : RoomDatabase() {
          * - **1**：初版（下载任务、解析缓存、转换任务）
          * - **2**：`convert_tasks` 新增 `outputSize`（产物文件大小）
          * - **3**：`convert_tasks` 新增 `outputName`（产物文件名，支持重命名）
+         * - **4**：新增 `transfer_history`（文件传输历史；223 后续版本传输功能整体移除）
+         * - **5**：删除 `transfer_history` 表（传输功能已从应用移除）
          */
-        const val DB_VERSION = 4
+        const val DB_VERSION = 5
         const val DB_NAME = "omni.db"
 
         /**
@@ -123,6 +122,19 @@ abstract class OmniDatabase : RoomDatabase() {
                 )
             }
         }
+
+        /**
+         * v4 → v5：删除 `transfer_history` 表。
+         *
+         * 文件传输功能已从应用彻底移除；老版本装过传输页的用户库里可能还有这张表，
+         * 这里显式 DROP 掉，而不是用破坏性迁移（会丢下载/转换记录）。
+         * 索引随表一起删除，无需单独 DROP INDEX。
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `transfer_history`")
+            }
+        }
     }
 }
 
@@ -146,6 +158,7 @@ object DatabaseModule {
             OmniDatabase.MIGRATION_1_2,
             OmniDatabase.MIGRATION_2_3,
             OmniDatabase.MIGRATION_3_4,
+            OmniDatabase.MIGRATION_4_5,
         )
             .build()
 
@@ -158,6 +171,4 @@ object DatabaseModule {
     @Provides
     fun provideConvertTaskDao(db: OmniDatabase): ConvertTaskDao = db.convertTaskDao()
 
-    @Provides
-    fun provideTransferHistoryDao(db: OmniDatabase): TransferHistoryDao = db.transferHistoryDao()
 }

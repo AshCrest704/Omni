@@ -38,11 +38,6 @@ import com.ashcrest.omni.feature.settings.AboutScreen
 import com.ashcrest.omni.feature.settings.BackgroundSettingsScreen
 import com.ashcrest.omni.feature.settings.DownloadSettingsScreen
 import com.ashcrest.omni.feature.settings.ThemeSettingsScreen
-import com.ashcrest.omni.feature.settings.TransferSettingsScreen
-import com.ashcrest.omni.feature.transfer.TransferAboutScreen
-import com.ashcrest.omni.feature.transfer.TransferAppPickerScreen
-import com.ashcrest.omni.feature.transfer.TransferHistoryScreen
-import com.ashcrest.omni.feature.transfer.TransferQrScreen
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -344,7 +339,7 @@ private fun OmniRoot(
     //
     // miuix-nav 的 NavDisplay 要求整条返回栈的 contentKey 唯一；同一个 data object
     // 路由连续 add 两次就会抛 IllegalArgumentException：
-    //   Duplicate contentKey on the back stack: TransferAppPicker
+    //   Duplicate contentKey on the back stack: <Route>
     // 触发路径：快速连点入口（或手指抖动双击）会在同一帧内 add 两次。
     //
     // 统一走 push()：栈顶已是同一路由就忽略（连点 = 一次），否则才入栈。
@@ -396,11 +391,6 @@ private fun OmniRoot(
                 onOpenTheme = { push(Route.ThemeSettings) },
                 onOpenAbout = { push(Route.About) },
                 onOpenDownloadSettings = { push(Route.DownloadSettings) },
-                onOpenTransferSettings = { push(Route.TransferSettings) },
-                onOpenTransferQr = { push(Route.TransferQr) },
-                onOpenTransferAbout = { push(Route.TransferAbout) },
-                onOpenTransferHistory = { push(Route.TransferHistory) },
-                onOpenTransferAppPicker = { push(Route.TransferAppPicker) },
                 onOpenBackgroundSettings = { push(Route.BackgroundSettings) },
                 onOpenDownloads = { push(Route.Downloads) },
                 onOpenConvertRecords = { push(Route.ConvertRecords) },
@@ -438,27 +428,6 @@ private fun OmniRoot(
         entry<Route.DownloadSettings>(swipeDismiss = secondarySwipe) {
             DownloadSettingsScreen(onBack = { backStack.removeLastOrNull() })
         }
-
-        entry<Route.TransferSettings>(swipeDismiss = secondarySwipe) {
-            TransferSettingsScreen(onBack = { backStack.removeLastOrNull() })
-        }
-
-        entry<Route.TransferQr>(swipeDismiss = secondarySwipe) {
-            TransferQrScreen(onBack = { backStack.removeLastOrNull() })
-        }
-
-        entry<Route.TransferAbout>(swipeDismiss = secondarySwipe) {
-            TransferAboutScreen(onBack = { backStack.removeLastOrNull() })
-        }
-
-        entry<Route.TransferHistory>(swipeDismiss = secondarySwipe) {
-            TransferHistoryScreen(onBack = { backStack.removeLastOrNull() })
-        }
-
-        entry<Route.TransferAppPicker>(swipeDismiss = secondarySwipe) {
-            TransferAppPickerScreen(onBack = { backStack.removeLastOrNull() })
-        }
-
 
         entry<Route.BackgroundSettings>(swipeDismiss = secondarySwipe) {
             BackgroundSettingsScreen(onBack = { backStack.removeLastOrNull() })

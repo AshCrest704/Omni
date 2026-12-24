@@ -5,14 +5,6 @@
     <!-- 网络 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!--
-      Android 17（API 37）起，局域网访问是**运行时危险权限**：
-      mDNS 发现与设备间直连都需要它，否则系统会弹出自己的「选择设备」拦截框，
-      应用侧拿不到任何连接。必须在运行时申请并处理拒绝。
-    -->
-    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
-    <!-- 二维码扫描（配对）需要相机；只在用户点「扫描」时申请 -->
-    <uses-permission android:name="android.permission.CAMERA" />
 
     <!--
       通知权限（Android 13+ 运行时权限）。
@@ -24,21 +16,6 @@
       manifest merger 会去重，重复声明不会产生警告或叠加。
     -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-
-    <!--
-      发送 APK 需要读取**全部已安装应用**（含系统应用 / 系统框架 / Overlay）。
-
-      为什么光有 `<queries>` 里的 MAIN/LAUNCHER 不够：
-      Android 11+ 的包可见性会让
-      `PackageManager.getInstalledApplications()` **只返回自身**
-      以及 `<queries>` 里点名的包。上一版应用页只剩
-      「应用 (1)」就是这个原因。
-
-      这是文件传输 / APK 备份工具的正当用途，
-      且不会上传任何应用列表数据。
-    -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission" />
 
     <!--
       包可见性（Android 11+）。
@@ -55,11 +32,6 @@
       不涉及 `QUERY_ALL_PACKAGES`。
     -->
     <queries>
-        <!-- 「应用」发送入口：列出可启动应用需要声明 MAIN/LAUNCHER 可见性 -->
-        <intent>
-            <action android:name="android.intent.action.MAIN" />
-            <category android:name="android.intent.category.LAUNCHER" />
-        </intent>
         <!-- 小米 / Redmi / POCO 相册 -->
         <package android:name="com.miui.gallery" />
         <!-- OPPO / 一加 / realme 相册 -->
