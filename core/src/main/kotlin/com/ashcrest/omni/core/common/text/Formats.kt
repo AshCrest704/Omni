@@ -70,7 +70,7 @@ object Formats {
      *
      * ## 为什么用 `java.util.Calendar` 而不是 `java.time`
      *
-     * `java.time` 在 API 26+ 才原生可用。本项目 `minSdk = 36`，
+     * `java.time` 在 API 26+ 才原生可用。本项目 `minSdk = 33`，
      * 理论上可以直接用；这里仍用 `Calendar` 是为了与项目现有代码
      * （`Formats` 之外的历史实现）保持一致，避免混用两套时间 API。
      *

@@ -10,7 +10,7 @@
 ### 现状基线
 
 - 模块：`app`、`core`、`feature`、`parser`，另有 `build-logic` 与 `third_party/maven`（FFmpegKitNext AAR，不入 git）。
-- 构建：Gradle 9.9.4 / AGP 9.5.3 / Kotlin 2.5.0 / JDK 25 / minSdk 36 / 仅 `arm64-v8a`。
+- 构建：Gradle 9.9.4 / AGP 9.5.3 / Kotlin 2.5.0 / JDK 25 / minSdk 33 / 仅 `arm64-v8a`。
 - Rust 环境：`D:\Android\DevelopmentEnvironment\rust`（rustc/cargo 1.100.1，含 `aarch64-linux-android` target）。
 - NDK：`D:\Android\DevelopmentEnvironment\sdk\ndk\30.0.16248370`。
 

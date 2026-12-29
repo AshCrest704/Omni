@@ -4,14 +4,14 @@
 
 **下载想保存的，转换成想要的。**
 
-一个面向 Android 16+ 的媒体下载与文件转换工具：粘贴分享链接，挑出作品里的视频、音频、图集与实况；下载到本地后，还能在应用内转换成需要的格式。
+一个面向 Android 13+ 的媒体下载与文件转换工具：粘贴分享链接，挑出作品里的视频、音频、图集与实况；下载到本地后，还能在应用内转换成需要的格式。
 
 [![Android CI](https://github.com/AshCrest704/Omni/actions/workflows/ci.yml/badge.svg)](https://github.com/AshCrest704/Omni/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-![Android](https://img.shields.io/badge/Android-16%2B-3DDC84?logo=android&logoColor=white)
+![Android](https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)
 ![Gradle](https://img.shields.io/badge/Gradle-9.9.4-02303A?logo=gradle&logoColor=white)
-![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc06-4F6BED)
+![Miuix](https://img.shields.io/badge/Miuix-0.9.5--rc07-4F6BED)
 
 [下载 APK](https://github.com/AshCrest704/Omni/releases) · [功能](#你能用它做什么) · [快速开始](#快速开始) · [转换格式](#4-转换成什么)
 
@@ -108,7 +108,7 @@
 
 从 [Releases](https://github.com/AshCrest704/Omni/releases) 下载 APK 安装。
 
-- **Android 16（API 36）及以上**
+- **Android 13（API 33）及以上**
 - **仅支持 arm64-v8a**（绝大多数现代手机）
 - 安装包约 20 MB（内含 FFmpeg）
 - 不需要 Root

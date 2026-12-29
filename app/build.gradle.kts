@@ -122,7 +122,7 @@ android {
 
     defaultConfig {
         applicationId = "com.ashcrest.omni"
-        minSdk = 36
+        minSdk = 33
         targetSdk = 37
         versionCode = buildVersionCode
         versionName = buildVersionName

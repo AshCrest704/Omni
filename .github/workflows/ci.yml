@@ -273,7 +273,7 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      # 项目 compileSdk 37.2 / build-tools 37.0.0 / minSdk 36。
+      # 项目 compileSdk 37.2 / build-tools 37.0.0 / minSdk 33。
       - name: Install Android SDK packages
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true

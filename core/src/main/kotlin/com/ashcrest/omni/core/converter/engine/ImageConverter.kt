@@ -205,7 +205,7 @@ class ImageConverter @Inject constructor(
      * - 相册 provider 返回的流带了非标准头部
      *
      * `ImageDecoder`（API 28+）走的是平台完整的解码栈，覆盖面更广。
-     * 本项目 `minSdk = 36`，可以无条件使用。
+     * 本项目 `minSdk = 33`，可以无条件使用。
      */
     private fun decodeViaImageDecoder(uri: Uri): Bitmap? = runCatching {
         val source = ImageDecoder.createSource(context.contentResolver, uri)

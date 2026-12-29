@@ -15,7 +15,7 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
-        minSdk = 36
+        minSdk = 33
     }
 
     compileOptions {

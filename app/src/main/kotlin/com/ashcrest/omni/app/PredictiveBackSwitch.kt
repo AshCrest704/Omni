@@ -84,7 +84,7 @@ object PredictiveBackSwitch {
      * 运行时是否支持动态切换。
      *
      * `setEnableOnBackInvokedCallback` 自 Android 14（UPSIDE_DOWN_CAKE）起存在。
-     * 本项目 `minSdk = 36`，正常永远为 true，保留判断是为了逻辑自洽。
+     * 本项目 `minSdk = 33`，正常永远为 true，保留判断是为了逻辑自洽。
      */
     val isSupported: Boolean
         get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
