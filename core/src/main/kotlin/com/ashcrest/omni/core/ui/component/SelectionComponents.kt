@@ -20,7 +20,7 @@ import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.symbol.toImageVector
 
 /**
@@ -95,7 +95,7 @@ class SelectionTopBar internal constructor(
     @Composable
     fun AlternateNavigationIcon() {
         TopBarIconButton(
-            icon = remember { MiuixIcons.Symbol.Close1.toImageVector(defaultSize = 28.dp) },
+            icon = remember { MiuixIcons.Symbol.Close.toImageVector(defaultSize = 28.dp) },
             contentDescription = "取消选择",
             onClick = selection::exitSelection,
         )

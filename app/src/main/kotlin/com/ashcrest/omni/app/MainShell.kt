@@ -58,8 +58,8 @@ import top.yukonga.miuix.kmp.glass.GlassNavigationRail
 import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
 import top.yukonga.miuix.kmp.glass.rememberGlassNavigationRailState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.HtmlViewer
+import top.yukonga.miuix.kmp.icon.symbol.SettingsFill
 import top.yukonga.miuix.kmp.icon.symbol.ShortVideo
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -285,7 +285,7 @@ private fun MainShellContent(
                 contentDescription = Destination.CONVERT.label,
             ),
             GlassNavigationItem(
-                icon = MiuixIcons.Symbol.AppSettings.toImageVector(
+                icon = MiuixIcons.Symbol.SettingsFill.toImageVector(
                     weight = SymbolWeights.Regular,
                     defaultSize = 28.dp,
                 ),
