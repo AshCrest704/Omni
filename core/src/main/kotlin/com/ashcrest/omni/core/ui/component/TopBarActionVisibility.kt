@@ -20,16 +20,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.material.GlassShadow
 import top.yukonga.miuix.kmp.material.GlassShadows
 
 /**
- * 顶栏动作按钮自身的显隐动画，复刻 Miuix `GlassActionBar` 的进出场：
+ * 顶栏动作按钮自身的显隐动画，沿用 Miuix `GlassActionBar` 的淡出节奏，但固定原地不位移：
  * - 透明度：`tween(150ms, LinearEasing)`；
- * - 位移：`springOf(0.82f, 0.3f)`，隐藏态下沉 15dp、可见态归零；
  * - 自身模糊：按 `(1 - alpha) * 18dp` 渐变；
  * - `outsets`：动画中保留玻璃阴影绘制空间，完全显示后归零。
+ * - 不设置 `translationY`：顶栏图标只能原地淡入淡出，不能上下移动。
  *
  * 用于 `GlassTopAppBar` 的 alternate 槽位内部：当页面仍处于多选态、但切换筛选页导致
  * 可全选条目为空时，外层槽位可见状态不变，需要由按钮自己完成消失/出现过渡。
@@ -54,10 +53,6 @@ internal fun TopBarActionVisibility(
             transitionSpec = { tween(durationMillis = 150, easing = LinearEasing) },
             label = "topBarActionOpacity",
         ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
-        val offset = transition.animateFloat(
-            transitionSpec = { GlassMotion.springOf(0.82f, 0.3f) },
-            label = "topBarActionOffset",
-        ) { state -> if (state == EnterExitState.Visible) 0f else 15f }
         val density = LocalDensity.current
         val shadowOutsets = remember(density) {
             with(density) { topBarShadowOutsets(GlassShadows.Regular) }
@@ -70,7 +65,6 @@ internal fun TopBarActionVisibility(
                     val alphaValue = opacity.value.coerceIn(0f, 1f)
                     outsets = if (alphaValue < 1f) shadowOutsets else LayerOutsets.Zero
                     alpha = alphaValue
-                    translationY = offset.value.dp.toPx()
                     val blurPx = ((1f - alphaValue) * 18f).dp.toPx()
                     renderEffect = if (blurPx > 0.5f) {
                         BlurEffect(blurPx, blurPx, TileMode.Decal)
