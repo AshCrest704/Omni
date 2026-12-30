@@ -6,6 +6,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -33,13 +35,18 @@ import top.yukonga.miuix.kmp.material.GlassShadows
  * 1. `AnimatedContent` 的进出场设为 **`None`**（不做任何变换），
  *    只用来「同时保留新旧两棵子树」并切换各自的 `EnterExitState`；
  * 2. 用 `transition.animateFloat` 读每个子树自己的可见度（0→1），
- *    再通过 `graphicsLayer { alpha/scale }` 手动驱动；
+ *    再通过 `graphicsLayer { alpha / translationY }` 手动驱动；
  * 3. `graphicsLayer.outsets` 按阴影半径外扩绘制层，
  *    让阴影有地方画，**不会被裁切**；
  * 4. `SizeTransform(clip = false)` 让尺寸变化也不裁剪。
  *
- * 动画规格用 `GlassMotion.navShowHide()`（`springOf(1f, 0.3f)`），
- * 与 Miuix 导航栏的显示/隐藏同一条曲线。
+ * ## 动画规格：与 Miuix `GlassActionBar` 同款
+ *
+ * `GlassActionBar` 的进出场（`GlassMotion.actionBarFade` / `actionBarSlide` 是
+ * 包内私有，这里用等价的公开 API 复刻）：
+ * - 透明度：`tween(150ms, LinearEasing)`（进场 0→1，退场 1→0）；
+ * - 位移：`springOf(0.82f, 0.3f)`，隐藏态偏移 [ACTION_BAR_OFFSET_DP]（15dp）、可见态 0。
+ * 两者叠加就是「淡入 + 轻微上浮」，和底部多选操作栏出现/消失的节奏一致。
  *
  * ## 与「标题动画」的分工
  *
@@ -70,26 +77,36 @@ fun TopBarStateContent(
         },
         label = label,
     ) { active ->
-        // 每个子树独立读自己的可见度：进场 0→1，退场 1→0
-        val visibility = transition.animateFloat(
-            transitionSpec = { GlassMotion.navShowHide() },
-            label = "${label}Visibility",
+        // 透明度：与 GlassActionBar 的 `actionBarFade` 同款（150ms 线性）
+        val opacity = transition.animateFloat(
+            transitionSpec = { tween(durationMillis = ACTION_BAR_FADE_MS, easing = LinearEasing) },
+            label = "${label}Opacity",
         ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+        // 位移：与 GlassActionBar 的 `actionBarSlide` 同款（springOf(0.82f, 0.3f)）
+        val offset = transition.animateFloat(
+            transitionSpec = { GlassMotion.springOf(0.82f, 0.3f) },
+            label = "${label}Offset",
+        ) { state -> if (state == EnterExitState.Visible) 0f else ACTION_BAR_OFFSET_DP }
 
         Box(
             modifier = Modifier.graphicsLayer {
-                val fraction = visibility.value.coerceIn(0f, 1f)
                 // 关键：让阴影画到 bounds 之外，否则会被裁成方块
                 outsets = shadowOutsets
-                alpha = fraction
-                scaleX = fraction
-                scaleY = fraction
+                alpha = opacity.value.coerceIn(0f, 1f)
+                // 底部对齐的位移：隐藏态在下、可见态归零，与 GlassActionBar 同款
+                translationY = offset.value.dp.toPx()
             },
         ) {
             content(active)
         }
     }
 }
+
+/** `GlassActionBar` 的 `actionBarFade`：150ms 线性淡入淡出。 */
+private const val ACTION_BAR_FADE_MS = 150
+
+/** `GlassActionBar` 的 `actionBarSlide` 隐藏态位移（对应 `GlassMotion.ACTION_BAR_OFFSET_DP`）。 */
+private const val ACTION_BAR_OFFSET_DP = 15f
 
 /**
  * 按阴影参数算出绘制层需要外扩多少。
