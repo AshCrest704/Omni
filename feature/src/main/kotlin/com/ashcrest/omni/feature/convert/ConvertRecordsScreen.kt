@@ -60,8 +60,6 @@ import com.ashcrest.omni.core.ui.component.SelectionAction
 import com.ashcrest.omni.core.ui.component.SelectionActionBar
 import com.ashcrest.omni.core.ui.component.SelectionSystemHost
 import com.ashcrest.omni.core.ui.component.rememberSelectionTopBar
-import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
-import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
 import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
 import com.ashcrest.omni.core.ui.component.EmptyPlaceholder
 import com.ashcrest.omni.core.ui.component.GroupGutter
@@ -71,7 +69,6 @@ import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.RenameDialog
 import com.ashcrest.omni.core.ui.component.ShareFile
-import com.ashcrest.omni.core.ui.component.TopBarStateContent
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
@@ -187,7 +184,6 @@ private fun ConvertRecordsContent(
         selection = selection,
         baseTitle = "转换记录",
         selectableKeys = state.tasks.map { it.taskKey },
-        label = "recordTopBar",
     )
 
     // ---- 系统分享选中的结果文件 ----
@@ -226,9 +222,12 @@ private fun ConvertRecordsContent(
                 backdrop = if (blurEnabled) backdrop else null,
                 scrollBehavior = scrollBehavior,
                 isContentScrolled = isContentScrolled,
-                navigationIcon = { topBar.NavigationIcon(onBack) },
-                // 本页普通态没有顶栏动作；多选态的全选由 topBar.Actions 统一渲染
-                actions = { topBar.Actions(normalVisible = false) {} },
+                navigationIcon = { topBar.RegularNavigationIcon(onBack) },
+                // 本页普通态没有顶栏动作；多选态的全选走官方 alternateActions 槽位
+                actions = {},
+                showAlternateButtons = selectionMode,
+                alternateNavigationIcon = { topBar.AlternateNavigationIcon() },
+                alternateActions = { topBar.AlternateActions() },
             )
         },
     ) { innerPadding ->

@@ -108,7 +108,7 @@ internal fun SettingsPage(
     // 标题透明度：默认沿用外壳的 `LocalTopAppBarTitleAlpha`；
     // 多选/搜索等需要「标题随状态淡入淡出」的页面可自行提供。
     titleAlpha: (() -> Float)? = null,
-    // 返回图标：默认是 ChevronBackward；多选页替换成 GlassTopBarNavIcon（返回/取消选择 两态）。
+    // 返回图标：默认是 ChevronBackward；多选页可通过 GlassTopAppBar 的 alternateNavigationIcon 替换。
     navigationIcon: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     popups: @Composable BoxScope.(Backdrop?) -> Unit = {},

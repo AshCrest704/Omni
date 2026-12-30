@@ -64,8 +64,6 @@ import com.ashcrest.omni.core.ui.component.SelectionAction
 import com.ashcrest.omni.core.ui.component.SelectionActionBar
 import com.ashcrest.omni.core.ui.component.SelectionSystemHost
 import com.ashcrest.omni.core.ui.component.rememberSelectionTopBar
-import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
-import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
 import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
 import com.ashcrest.omni.core.ui.component.EmptyPlaceholder
 import com.ashcrest.omni.core.ui.component.GroupGutter
@@ -76,7 +74,6 @@ import com.ashcrest.omni.core.ui.component.ModalOverlayHost
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.RenameDialog
 import com.ashcrest.omni.core.ui.component.ShareFile
-import com.ashcrest.omni.core.ui.component.TopBarStateContent
 import com.ashcrest.omni.core.ui.component.TopLayer
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
 import com.ashcrest.omni.core.ui.component.localFileExists
@@ -257,7 +254,7 @@ private fun DownloadScreenContent(
     // 当前筛选页的可见 key（全选只对可见项生效）
     val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
     // 多选顶栏：标题 / 返回·取消 / 全选，三个多选页共用同一份实现
-    val topBar = rememberSelectionTopBar(selection, "下载", visibleKeys, "downloadTopBar")
+    val topBar = rememberSelectionTopBar(selection, "下载", visibleKeys)
 
     // 返回：弹窗 → 多选 → 上一级；模态遮罩把页面自己的菜单也算进去
     SelectionSystemHost(selection, extraModalActive = moreMenuOpen)
@@ -311,38 +308,36 @@ private fun DownloadScreenContent(
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
                 // 判定来自 rememberIsContentScrolled。
                 isContentScrolled = isContentScrolled,
-                navigationIcon = { topBar.NavigationIcon(onBack) },
+                navigationIcon = { topBar.RegularNavigationIcon(onBack) },
                 actions = {
-                    // 多选态 → 全选；普通态 → More。状态切换的动画与内容由
-                    // rememberSelectionTopBar 统一处理。
+                    // 多选态 → 全选；普通态 → More。切换交给 GlassTopAppBar
+                    // 原生 alternateNavigationIcon / alternateActions 槽位处理。
                     //
                     // ## 为什么「已完成」页也保留 More（不再按 filter 隐藏）
                     //
                     // 旧实现按 `state.filter == DONE` 把普通态的 More 藏起来。问题是：
                     // `state.filter` 走 ViewModel 的 combine，比 `filterTabState.selectedPage`
-                    // 慢一帧；切到「已完成」时按钮还在，用户点开菜单的瞬间
-                    // `normalVisible` 才翻转 → `TopBarStateContent` 把整个 More 子树
-                    // 移出组合 → `glassPopupAnchor` 节点 detach、`containerBounds`
-                    // 变 `Rect.Zero` → 已经打开的 `GlassTransformPopup` 定位/测量崩掉，
-                    // 菜单只剩最后一个「下载设置」（用户反馈的现象）。
+                    // 慢一帧；切到「已完成」时按钮还在，随后被移出组合会让已打开的
+                    // `GlassTransformPopup` 失去 `glassPopupAnchor` 定位。
                     //
                     // 而且「已完成」里本来就混着 PAUSED / FAILED / CANCELLED，
                     // 「全部开始」对它有意义；「下载设置」更是所有页都要能进。
                     // 因此这里不再做任何隐藏，三个菜单项在所有筛选页始终可用。
-                    topBar.Actions {
-                        TopBarActionRow {
-                            TopBarIconButton(
-                                icon = remember {
-                                    MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
-                                },
-                                contentDescription = "更多操作",
-                                onClick = { moreMenuOpen = true },
-                                modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
-                                iconModifier = Modifier.glassPopupAnchorContent(moreAnchor),
-                            )
-                        }
+                    TopBarActionRow {
+                        TopBarIconButton(
+                            icon = remember {
+                                MiuixIcons.Symbol.More.toImageVector(defaultSize = 28.dp)
+                            },
+                            contentDescription = "更多操作",
+                            onClick = { moreMenuOpen = true },
+                            modifier = Modifier.glassPopupAnchor(moreAnchor, cornerRadius = 24.dp),
+                            iconModifier = Modifier.glassPopupAnchorContent(moreAnchor),
+                        )
                     }
                 },
+                showAlternateButtons = selectionMode,
+                alternateNavigationIcon = { topBar.AlternateNavigationIcon() },
+                alternateActions = { topBar.AlternateActions() },
                 bottomContent = {
                     // GlassSegmentedTabRow 的 backdrop 参数是**非空** Backdrop（不是 Backdrop?），
                     // 因此这里始终传同一个 LayerBackdrop；关闭模糊时不传 null，

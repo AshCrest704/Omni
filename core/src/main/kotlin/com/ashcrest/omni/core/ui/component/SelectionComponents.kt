@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.state.ToggleableState
@@ -17,13 +18,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.glass.GlassMotion
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.symbol.toImageVector
 
 /**
  * 多选页共享元素：把「下载页 / 转换记录页 / 应用选择页」重复了 3 份的多选零件收成一处。
  *
  * 包含：
  * - [rememberSelectionTopBar]：顶栏标题（普通标题 ↔ 已选择 N 项）+ 返回/取消选择两态图标 +
- *   全选动作，三个页面同一份实现；
+ *   全选动作，配合 `GlassTopAppBar` 的 `alternateNavigationIcon` / `alternateActions`
+ *   原生进出场动画使用；
  * - [SelectionActionBar]：底部操作栏（Miuix `GlassActionBar`），进出场动画与底部 inset
  *   由组件负责，两个多选页共用同一份；
  * - [SelectionSystemHost]：返回键逐级处理（弹窗 → 多选 → 上一级）+ 模态遮罩登记；
@@ -35,24 +41,25 @@ import top.yukonga.miuix.kmp.glass.GlassMotion
  * 记住一份多选页顶栏：[SelectionUiState] + 标题文案 + 返回图标 + 全选动作。
  *
  * ```kotlin
- * val topBar = rememberSelectionTopBar(selection, "下载", visibleKeys, "downloadTopBar")
+ * val topBar = rememberSelectionTopBar(selection, "下载", visibleKeys)
  * GlassTopAppBar(
  *     title = topBar.title,
  *     titleAlpha = { baseTitleAlpha() * topBar.titleAlpha() },
- *     navigationIcon = { topBar.NavigationIcon(onBack) },
- *     actions = { topBar.Actions { NormalActions() } },
+ *     navigationIcon = { topBar.RegularNavigationIcon(onBack) },
+ *     actions = { NormalActions() },
+ *     showAlternateButtons = selection.selectionMode,
+ *     alternateNavigationIcon = { topBar.AlternateNavigationIcon() },
+ *     alternateActions = { topBar.AlternateActions() },
  * )
  * ```
  *
  * @param selectableKeys 当前可全选的 key 列表（受筛选影响，通常是当前页可见项）
- * @param label 无障碍/过渡动画的稳定标识前缀，每页不同
  */
 @Composable
 fun rememberSelectionTopBar(
     selection: SelectionUiState,
     baseTitle: String,
     selectableKeys: List<String>,
-    label: String,
 ): SelectionTopBar {
     val (title, titleAlpha) = rememberSelectionTopBarTitle(
         baseTitle = baseTitle,
@@ -64,7 +71,6 @@ fun rememberSelectionTopBar(
         title = title,
         titleAlpha = titleAlpha,
         selectableKeys = selectableKeys,
-        label = label,
     )
 }
 
@@ -74,66 +80,48 @@ class SelectionTopBar internal constructor(
     val title: String,
     val titleAlpha: () -> Float,
     private val selectableKeys: List<String>,
-    private val label: String,
 ) {
-    /** 顶栏左侧：普通态返回箭头 / 多选态取消选择（[GlassTopBarNavIcon]）。 */
+    /** 顶栏左侧普通态：返回箭头。动画由 `GlassTopAppBar` 的 alternate 槽位驱动。 */
     @Composable
-    fun NavigationIcon(onBack: () -> Unit) {
-        GlassTopBarNavIcon(
-            selectionMode = selection.selectionMode,
-            onBack = onBack,
-            onExitSelection = selection::exitSelection,
-            label = "${label}Nav",
+    fun RegularNavigationIcon(onBack: () -> Unit) {
+        TopBarIconButton(
+            icon = remember { MiuixIcons.Symbol.ChevronBackward.toImageVector(defaultSize = 28.dp) },
+            contentDescription = "返回",
+            onClick = onBack,
+        )
+    }
+
+    /** 顶栏左侧多选态：取消选择。 */
+    @Composable
+    fun AlternateNavigationIcon() {
+        TopBarIconButton(
+            icon = remember { MiuixIcons.Symbol.Close1.toImageVector(defaultSize = 28.dp) },
+            contentDescription = "取消选择",
+            onClick = selection::exitSelection,
         )
     }
 
     /**
-     * 顶栏右侧：多选态显示全选 / 取消全选；普通态显示 [normalActions]
-     * （[normalVisible] 为 false 时普通态什么都不显示，例如转换记录页）。
+     * 顶栏右侧多选态：全选 / 取消全选。
      *
-     * 注意：这个函数内部用 [TopBarStateContent] 做交叉淡入淡出，**同一次多选切换会
-     * 同时组合新旧两棵子树**。带 `glassPopupAnchor` 的普通动作按钮如果放进这里，
-     * 新旧两个实例共用同一个 anchor：旧实例销毁时会把 anchor 的 surface / 坐标清空，
-     * 存活实例不会重跑 SideEffect → 菜单「收回」动画没有悬浮控件、按钮还会重复播动画。
-     * 需要「多选态仍保留普通动作」的页面（如选择应用页）应直接把普通动作写在
-     * `GlassTopAppBar.actions` 槽里，不要走本函数的多选切换。
+     * 这里不读取 `selectionMode`：退场时官方 `alternateActions` 仍会短暂调用上一次的
+     * 槽位内容，保持按钮原样才能让淡出动画完整播完（读取状态会立刻变成空内容）。
      */
     @Composable
-    fun Actions(
-        normalVisible: Boolean = true,
-        normalActions: @Composable () -> Unit,
-    ) {
-        val selectionMode = selection.selectionMode
+    fun AlternateActions() {
+        if (selectableKeys.isEmpty()) return
         val selectedKeys = selection.selectedKeys
-        val hasSelectable = selectableKeys.isNotEmpty()
-        val allSelected = hasSelectable && selectableKeys.all { selectedKeys[it] == true }
-
-        val actionState = when {
-            selectionMode && hasSelectable -> 1 // 全选
-            selectionMode || !normalVisible -> 2 // 空（仅占位过渡）
-            else -> 0 // 普通动作
-        }
-        TopBarStateContent(
-            state = actionState,
-            contentAlignment = Alignment.CenterEnd,
-            label = "${label}Actions",
-        ) { stateKey ->
-            when (stateKey) {
-                1 -> GlassTopBarSelectAllAction(
-                    allSelected = allSelected,
-                    onToggleSelectAll = {
-                        if (allSelected) {
-                            selectedKeys.clear()
-                        } else {
-                            selectableKeys.forEach { selectedKeys[it] = true }
-                        }
-                    },
-                )
-
-                0 -> normalActions()
-                else -> Unit
+        val allSelected = selectableKeys.all { selectedKeys[it] == true }
+        GlassTopBarSelectAllAction(
+            allSelected = allSelected,
+            onToggleSelectAll = {
+                if (allSelected) {
+                    selectedKeys.clear()
+                } else {
+                    selectableKeys.forEach { selectedKeys[it] = true }
+                }
             }
-        }
+        )
     }
 }
 
