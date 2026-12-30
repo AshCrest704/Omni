@@ -19,9 +19,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun GlassTopBarSelectAllAction(
     allSelected: Boolean,
+    enabled: Boolean = true,
     onToggleSelectAll: () -> Unit,
 ) {
-    GlassIconButton(onClick = onToggleSelectAll) {
+    GlassIconButton(onClick = { if (enabled) onToggleSelectAll() }) {
         Icon(
             imageVector = remember { MiuixIcons.Symbol.SelectAll.toImageVector(defaultSize = 28.dp) },
             contentDescription = if (allSelected) "取消全选" else "全选",

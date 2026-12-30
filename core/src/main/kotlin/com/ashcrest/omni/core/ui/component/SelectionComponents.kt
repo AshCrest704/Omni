@@ -104,24 +104,31 @@ class SelectionTopBar internal constructor(
     /**
      * 顶栏右侧多选态：全选 / 取消全选。
      *
-     * 这里不读取 `selectionMode`：退场时官方 `alternateActions` 仍会短暂调用上一次的
-     * 槽位内容，保持按钮原样才能让淡出动画完整播完（读取状态会立刻变成空内容）。
+     * 外层 `alternateActions` 只负责「普通态 ↔ 多选态」的槽位切换；多选态期间切换筛选标签
+     * 造成可全选条目为空时，外层可见状态不变，因此按钮自身的显隐由 [TopBarActionVisibility]
+     * 按 `GlassActionBar` 的进出场动画处理。
      */
     @Composable
     fun AlternateActions() {
-        if (selectableKeys.isEmpty()) return
+        val hasSelectable = selectableKeys.isNotEmpty()
         val selectedKeys = selection.selectedKeys
-        val allSelected = selectableKeys.all { selectedKeys[it] == true }
-        GlassTopBarSelectAllAction(
-            allSelected = allSelected,
-            onToggleSelectAll = {
-                if (allSelected) {
-                    selectedKeys.clear()
-                } else {
-                    selectableKeys.forEach { selectedKeys[it] = true }
-                }
-            }
-        )
+        val allSelected = hasSelectable && selectableKeys.all { selectedKeys[it] == true }
+        val retained = remember { object { var allSelected = false } }
+        if (hasSelectable) retained.allSelected = allSelected
+
+        TopBarActionVisibility(visible = hasSelectable) {
+            GlassTopBarSelectAllAction(
+                allSelected = if (hasSelectable) allSelected else retained.allSelected,
+                enabled = hasSelectable,
+                onToggleSelectAll = {
+                    if (allSelected) {
+                        selectedKeys.clear()
+                    } else {
+                        selectableKeys.forEach { selectedKeys[it] = true }
+                    }
+                },
+            )
+        }
     }
 }
 
