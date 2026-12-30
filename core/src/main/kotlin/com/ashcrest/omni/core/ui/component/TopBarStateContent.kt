@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.LayerOutsets
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -90,9 +92,18 @@ fun TopBarStateContent(
 
         Box(
             modifier = Modifier.graphicsLayer {
-                // 关键：让阴影画到 bounds 之外，否则会被裁成方块
-                outsets = shadowOutsets
-                alpha = opacity.value.coerceIn(0f, 1f)
+                val alphaValue = opacity.value.coerceIn(0f, 1f)
+                // 与 GlassActionBar 的 graphicsLayer 一致：
+                // 动画过程中按 (1 - alpha) 的比例做模糊，淡出前后台更自然。
+                val blurPx = ((1f - alphaValue) * ACTION_BAR_BLUR_DP).dp.toPx()
+                renderEffect = if (blurPx > 0.5f) {
+                    BlurEffect(blurPx, blurPx, TileMode.Decal)
+                } else {
+                    null
+                }
+                // 与 GlassActionBar 一致：完全可见时不需要额外绘制空间，动画中用阴影外扩
+                outsets = if (alphaValue < 1f) shadowOutsets else LayerOutsets.Zero
+                alpha = alphaValue
                 // 底部对齐的位移：隐藏态在下、可见态归零，与 GlassActionBar 同款
                 translationY = offset.value.dp.toPx()
             },
@@ -107,6 +118,9 @@ private const val ACTION_BAR_FADE_MS = 150
 
 /** `GlassActionBar` 的 `actionBarSlide` 隐藏态位移（对应 `GlassMotion.ACTION_BAR_OFFSET_DP`）。 */
 private const val ACTION_BAR_OFFSET_DP = 15f
+
+/** `GlassActionBar` 动画过程中的模糊半径（px，按 1 - alpha 线性缩放）。 */
+private const val ACTION_BAR_BLUR_DP = 18f
 
 /**
  * 按阴影参数算出绘制层需要外扩多少。
