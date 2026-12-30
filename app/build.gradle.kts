@@ -322,12 +322,12 @@ dependencies {
 // 用 finalizedBy 挂在 assemble 任务上：构建成功后才执行，失败不会误触发。
 // 逻辑放在独立任务里，避免在配置阶段做 IO。
 // ---------------------------------------------------------------------------
-val apkRoot = "D:/Android/Apk"
+val apkRoot = "D:/Android/Apk/Omni Apk"
 
 /**
  * 发布任务只在**维护者的 Windows 机器**上启用。
  *
- * 这些任务把 APK 复制到 `D:/Android/Apk/...` 并自增 versionCode —— 纯本地工作流：
+ * 这些任务把 APK 复制到 `D:/Android/Apk/Omni Apk/{Release,Debug}` 并自增 versionCode —— 纯本地工作流：
  * - 路径是 Windows 绝对路径，Linux/macOS 上不存在（CI 会直接 FileNotFoundException）；
  * - 自增 versionCode 会改写 `version.properties`，CI 里没有意义且会污染工作区。
  *
@@ -378,13 +378,13 @@ fun publishApk(variant: String, bumpVersion: Boolean = true) {
 if (isMaintainerMachine) {
     tasks.register("publishReleaseApk") {
         group = "omni"
-        description = "把 release APK 复制到 D:\\Android\\Apk\\Release 并自增 versionCode"
+        description = "把 release APK 复制到 D:\\Android\\Apk\\Omni Apk\\Release 并自增 versionCode"
         doLast { publishApk("release") }
     }
 
     tasks.register("publishDebugApk") {
         group = "omni"
-        description = "把 debug APK 复制到 D:\\Android\\Apk\\Debug 并自增 versionCode"
+        description = "把 debug APK 复制到 D:\\Android\\Apk\\Omni Apk\\Debug 并自增 versionCode"
         doLast { publishApk("debug") }
     }
 

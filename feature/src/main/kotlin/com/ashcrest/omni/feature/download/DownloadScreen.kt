@@ -60,15 +60,13 @@ import com.ashcrest.omni.core.ui.component.animatedListItem
 import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.TopBarActionRow
 import com.ashcrest.omni.core.ui.component.SelectionCheckboxTransition
-import com.ashcrest.omni.core.ui.component.SelectionFloatingToolbar
+import com.ashcrest.omni.core.ui.component.SelectionAction
+import com.ashcrest.omni.core.ui.component.SelectionActionBar
 import com.ashcrest.omni.core.ui.component.SelectionSystemHost
 import com.ashcrest.omni.core.ui.component.rememberSelectionTopBar
 import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
 import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
 import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
-import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
-import com.ashcrest.omni.core.ui.component.GlassToolbarAction
-import com.ashcrest.omni.core.ui.component.GlassToolbarRow
 import com.ashcrest.omni.core.ui.component.EmptyPlaceholder
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
@@ -107,7 +105,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -592,48 +589,52 @@ private fun DownloadScreenContent(
         // content 在 popup 之前 ⇒ 对话框自然压在工具栏之上。
         //
         // 工具栏在屏幕底部，不会被 topBar 的 `bottomContent`（TabRow）遮挡。
-                // ---- 多选浮动工具栏（GlassFloatingToolbar）----
-                // ---- 多选浮动工具栏 ----
+                // ---- 多选操作栏（Miuix GlassActionBar）----
                 //
-                // 进出场动画、底部间距、内边距全部由 `GlassSelectionToolbar`
-                // 统一提供（与转换记录页共享同一份实现，间距不会再对不齐）。
-                // 多选浮动工具栏：容器（进出场 / 底部 inset / 间距）走共享的 SelectionFloatingToolbar
-                SelectionFloatingToolbar(
+                // rc07 起 Miuix 自带 `GlassActionBar`：进出场动画、底部布局、圆角材质、
+                // 无障碍语义都由组件负责，不再自己用 `GlassFloatingToolbar` +
+                // `AnimatedVisibility` 拼。共享容器是 [SelectionActionBar]。
+                //
+                // 动作「重命名 / 分享」只在选中一项时可用：`GlassActionBar` 没有禁用态，
+                // 禁用由 [SelectionAction] 的 enabled 在 `onAction` 分发时判断。
+                val shareEnabled = selectedKeys.size == 1
+                SelectionActionBar(
                     visible = selectionMode && selectedKeys.isNotEmpty(),
                     backdrop = if (blurEnabled) backdrop else null,
-                ) {
-                                GlassToolbarAction(
-                                    icon = MiuixIcons.Symbol.Edit,
-                                    label = "重命名",
-                                    enabled = selectedKeys.size == 1,
-                                    onClick = { selection.openRenameDialog(state.tasks.firstOrNull { it.entity.taskKey == selectedKeys.keys.firstOrNull() }?.entity?.fileName) },
-                                )
-                                // 分享：调系统分享面板。只在选中一项时可用 ——
-                                // 多文件分享需要 ACTION_SEND_MULTIPLE 与一堆 MIME 处理，
-                                // 这里保持简单：多选时禁用，避免分享出一个空 intent。
-                                val shareEnabled = selectedKeys.size == 1
-                                GlassToolbarAction(
-                                    icon = MiuixIcons.Symbol.Share,
-                                    label = "分享",
-                                    enabled = shareEnabled,
-                                    onClick = {
-                                        val key = selectedKeys.keys.firstOrNull() ?: return@GlassToolbarAction
-                                        val task = state.tasks.firstOrNull { it.entity.taskKey == key }
-                                            ?: return@GlassToolbarAction
-                                        shareTask(context, task)
-                                    },
-                                )
-                                GlassToolbarAction(
-                                    icon = MiuixIcons.Symbol.Delete,
-                                    label = "删除",
-                                    enabled = selectedKeys.isNotEmpty(),
-                                    onClick = {
-                                        // 每次打开都把「同时删除本地文件」重置为未选中 ——
-                                        // 这是破坏性选项，不该记住上次的选择。
-                                        selection.requestDelete()
-                                    },
-                                )
-                }
+                    bottomPadding = innerPadding.calculateBottomPadding(),
+                    actions = listOf(
+                        SelectionAction(
+                            icon = MiuixIcons.Symbol.Edit,
+                            label = "重命名",
+                            enabled = selectedKeys.size == 1,
+                            onClick = { selection.openRenameDialog(state.tasks.firstOrNull { it.entity.taskKey == selectedKeys.keys.firstOrNull() }?.entity?.fileName) },
+                        ),
+                        // 分享：调系统分享面板。只在选中一项时可用 ——
+                        // 多文件分享需要 ACTION_SEND_MULTIPLE 与一堆 MIME 处理，
+                        // 这里保持简单：多选时禁用，避免分享出一个空 intent。
+                        SelectionAction(
+                            icon = MiuixIcons.Symbol.Share,
+                            label = "分享",
+                            enabled = shareEnabled,
+                            onClick = {
+                                val key = selectedKeys.keys.firstOrNull() ?: return@SelectionAction
+                                val task = state.tasks.firstOrNull { it.entity.taskKey == key }
+                                    ?: return@SelectionAction
+                                shareTask(context, task)
+                            },
+                        ),
+                        SelectionAction(
+                            icon = MiuixIcons.Symbol.Delete,
+                            label = "删除",
+                            enabled = selectedKeys.isNotEmpty(),
+                            onClick = {
+                                // 每次打开都把「同时删除本地文件」重置为未选中 ——
+                                // 这是破坏性选项，不该记住上次的选择。
+                                selection.requestDelete()
+                            },
+                        ),
+                    ),
+                )
 
         // ---- 删除确认弹窗（GlassDialog）----
         //
@@ -647,7 +648,7 @@ private fun DownloadScreenContent(
         // 用户看到的就是「点删除→什么都没发生」。
         //
         // 正确分工：
-        // - `GlassTransformPopup` / `GlassFloatingToolbar` 是 `BoxScope` 浮层，
+        // - `GlassTransformPopup` / `GlassActionBar` 是 `BoxScope` 浮层，
         //   没有 popup 宿主也能画，放在 `TopLayer` 里才能盖住 TabRow；
         // - `GlassDialog` 走 `MiuixPopupHost`，必须留在 `Scaffold` 的内容作用域内。
                 DeleteTasksDialog(

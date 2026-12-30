@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyItemScope
@@ -17,8 +16,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
-import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassMotion
 
 /**
@@ -27,8 +24,8 @@ import top.yukonga.miuix.kmp.glass.GlassMotion
  * 包含：
  * - [rememberSelectionTopBar]：顶栏标题（普通标题 ↔ 已选择 N 项）+ 返回/取消选择两态图标 +
  *   全选动作，三个页面同一份实现；
- * - [SelectionFloatingToolbar]：底部浮动工具栏（GlassSelectionToolbar + GlassFloatingToolbar
- *   + GlassToolbarRow），进出场动画与间距统一；
+ * - [SelectionActionBar]：底部操作栏（Miuix `GlassActionBar`），进出场动画与底部 inset
+ *   由组件负责，两个多选页共用同一份；
  * - [SelectionSystemHost]：返回键逐级处理（弹窗 → 多选 → 上一级）+ 模态遮罩登记；
  * - [SelectionCheckboxTransition]：行尾「普通内容 ↔ 勾选框」的出现/消失动画；
  * - [animatedListItem]：列表卡片出现/消失/移动的过渡动画（animateItem）。
@@ -136,26 +133,6 @@ class SelectionTopBar internal constructor(
                 0 -> normalActions()
                 else -> Unit
             }
-        }
-    }
-}
-
-/**
- * 多选底部浮动工具栏容器：`GlassSelectionToolbar`（进出场 + 底部 inset）
- * + `GlassFloatingToolbar` + `GlassToolbarRow`。三个页面共用同一套间距与圆角。
- */
-@Composable
-fun SelectionFloatingToolbar(
-    visible: Boolean,
-    backdrop: Backdrop?,
-    content: @Composable RowScope.() -> Unit,
-) {
-    GlassSelectionToolbar(visible = visible) {
-        GlassFloatingToolbar(
-            backdrop = backdrop,
-            cornerRadius = 20.dp,
-        ) {
-            GlassToolbarRow(content = content)
         }
     }
 }

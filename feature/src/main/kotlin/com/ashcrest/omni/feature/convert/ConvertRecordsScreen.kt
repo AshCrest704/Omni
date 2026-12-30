@@ -56,15 +56,13 @@ import com.ashcrest.omni.core.ui.component.showDeleteResult
 import com.ashcrest.omni.core.ui.component.rememberSelectionUiState
 import com.ashcrest.omni.core.ui.component.animatedListItem
 import com.ashcrest.omni.core.ui.component.SelectionCheckboxTransition
-import com.ashcrest.omni.core.ui.component.SelectionFloatingToolbar
+import com.ashcrest.omni.core.ui.component.SelectionAction
+import com.ashcrest.omni.core.ui.component.SelectionActionBar
 import com.ashcrest.omni.core.ui.component.SelectionSystemHost
 import com.ashcrest.omni.core.ui.component.rememberSelectionTopBar
 import com.ashcrest.omni.core.ui.component.GlassTopBarSelectAllAction
 import com.ashcrest.omni.core.ui.component.GlassTopBarNavIcon
 import com.ashcrest.omni.core.ui.component.DeleteTasksDialog
-import com.ashcrest.omni.core.ui.component.GlassSelectionToolbar
-import com.ashcrest.omni.core.ui.component.GlassToolbarAction
-import com.ashcrest.omni.core.ui.component.GlassToolbarRow
 import com.ashcrest.omni.core.ui.component.EmptyPlaceholder
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
@@ -96,7 +94,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -321,41 +318,31 @@ private fun ConvertRecordsContent(
             // - 删除：弹出确认弹窗。
             // - 不再有「取消」—— 退出多选靠返回手势 / 再点已选项清空。
             //
-            // ## 弹出动画
-            //
-            // Miuix 的 `GlassFloatingToolbar` 自身不带进出场动画，外层包
-            // `AnimatedVisibility`：底部滑入 + 淡入（folme spring 0.85/0.32），
-            // 滑出 + 淡出（folme spring 1/0.26）。
-            //
-
-
-            // 根本来不及播 —— 只能让内层 `AnimatedVisibility` 独自负责进出。
-            // ---- 多选浮动工具栏 ----
-            //
-            // 与下载页共享 `GlassSelectionToolbar`：进出场动画、底部间距（24dp）、
-            // 内边距全部来自同一份实现 —— 此前两边各写 24/32dp 导致对不齐。
-            // 与下载页 / 应用选择页共用同一份多选工具栏容器
-            SelectionFloatingToolbar(
+            // 多选操作栏（Miuix GlassActionBar）：与下载页共用 [SelectionActionBar]，
+            // 进出场动画 / 底部 inset 由组件负责。
+            SelectionActionBar(
                 visible = selectionMode && selectedKeys.isNotEmpty(),
                 backdrop = if (blurEnabled) backdrop else null,
-            ) {
-                            GlassToolbarAction(
-                                icon = MiuixIcons.Symbol.Edit,
-                                label = "重命名",
-                                enabled = selectedKeys.size == 1,
-                                onClick = { selection.openRenameDialog(state.tasks.firstOrNull { it.taskKey == selectedKeys.keys.firstOrNull() }?.let(::outputNameOf)) },
-                            )
-                            GlassToolbarAction(
-                                icon = MiuixIcons.Symbol.Share,
-                                label = "分享",
-                                onClick = { shareSelected() },
-                            )
-                            GlassToolbarAction(
-                                icon = MiuixIcons.Symbol.Delete,
-                                label = "删除",
-                                onClick = { selection.requestDelete() },
-                            )
-            }
+                bottomPadding = innerPadding.calculateBottomPadding(),
+                actions = listOf(
+                    SelectionAction(
+                        icon = MiuixIcons.Symbol.Edit,
+                        label = "重命名",
+                        enabled = selectedKeys.size == 1,
+                        onClick = { selection.openRenameDialog(state.tasks.firstOrNull { it.taskKey == selectedKeys.keys.firstOrNull() }?.let(::outputNameOf)) },
+                    ),
+                    SelectionAction(
+                        icon = MiuixIcons.Symbol.Share,
+                        label = "分享",
+                        onClick = { shareSelected() },
+                    ),
+                    SelectionAction(
+                        icon = MiuixIcons.Symbol.Delete,
+                        label = "删除",
+                        onClick = { selection.requestDelete() },
+                    ),
+                ),
+            )
 
             // ---- 批量删除确认弹窗----
             DeleteTasksDialog(
