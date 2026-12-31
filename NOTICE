@@ -140,14 +140,6 @@ GNU libiconv。该协议文件是 FFmpegKit 的通用打包产物，不代表本
   「滚动后才浮起」的顶栏阈值语义、关于页/主题页的版式思路。
   这些是思路与阈值层面的参考，**没有复制 Mishka 仓库中 GPL-3.0 的代码**。
 
-**关于液态玻璃实现的实际来源**：本项目 `core/.../ui/component/liquid/` 下的文件
-（`CombinedBackdrop.kt`、`InnerShadow.kt`、`Lens.kt`、`Vibrancy.kt`、`DampedDragAnimation.kt`、
-`InteractiveHighlight.kt`、`IosLiquidGlassNavigationBar.kt`）移植自 Mishka 中**文件头明确标注
-`SPDX-License-Identifier: Apache-2.0`** 的那部分实现。经核对，Mishka 仓库 180 个 `.kt` 文件中共有
-7 个带该 Apache-2.0 文件头，正是上述液态玻璃/动画相关文件；它们自身也标注了
-`Adapted from Kyant0/AndroidLiquidGlass (Apache 2.0)`。这些文件头在移植时被完整保留，
-因此这部分代码按 **Apache-2.0** 使用，不涉及 GPL-3.0。
-
 **一处需要澄清的归属**：本项目 `ThemeSettings.kt` 中 `ThemeModeIllustration` 的源码注释写的是
 「移植自 Mishka 的 `ThemeModeIllustration`，Apache-2.0」。核实结果：Mishka 的
 `app/src/main/kotlin/top/yukonga/mishka/ui/screen/settings/ThemeSettingsScreen.kt` **没有**

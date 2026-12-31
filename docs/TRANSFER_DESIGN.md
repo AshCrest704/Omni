@@ -284,5 +284,4 @@ feature/src/main/kotlin/.../feature/transfer/  # 传输页 + 各二级页 + View
 - **225**：3 个 Tab 的底栏宽度按 Tab 数同比缩短（底栏宽度 = 4 Tab 基准宽度 `屏宽 - 2×24dp` × `Tab 数 / 4`，即 3/4 宽）：
   - `MainShell.kt` 用 `BoxWithConstraints` 计算 `bottomBarWidthFraction = navItems.size / 4f`，
     HyperOS Glass 底栏的 `padding(horizontal = …)` 随之增大（如 412dp 屏：364dp → 273dp，两侧留白 24dp → 69.5dp），单项宽度不变；
-  - `IosLiquidGlassNavigationBar` 新增 `contentWidthFraction: Float = 1f`，把原始胶囊宽度按比例缩放后反推两侧留白，iOS 液态玻璃底栏同样同比缩短。
 

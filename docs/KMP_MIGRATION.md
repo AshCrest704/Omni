@@ -30,7 +30,7 @@
 | L 低耦合 | 53 | 9,815 | 可直接搬入 commonMain |
 
 - **S 档代表**：`DownloadForegroundService`、`BootResumeReceiver`、`MediaStoreWriter`、`SystemDownloader`、`WebViewScriptRunner`、`FfmpegRunner`/`FfmpegConverter`、`DocConverter`/`ImageConverter`/`HeifConverter`/`AudioTranscoder`、Room 三件套、DataStore 两件套、`FileFormatIcons`（`R.drawable`）、五大 Screen + `SettingsScreen`/`ThemeSettings`、`MainActivity`/`OmniApp`/`PredictiveBackSwitch`。
-- **M 档代表**：16 个平台解析器（KuaishouParser 684、BilibiliParser 402 等）、`IosLiquidGlassNavigationBar`、`liquid/*`、`effect/*`、`ResumableTransfer`/`HttpRangePolicy`/`HttpFetcher`/`HttpClients`（OkHttp）、各 ViewModel、`CommonComponents` 等 Coil 图片组件。
+- **M 档代表**：16 个平台解析器（KuaishouParser 684、BilibiliParser 402 等）、`effect/*`、`ResumableTransfer`/`HttpRangePolicy`/`HttpFetcher`/`HttpClients`（OkHttp）、各 ViewModel、`CommonComponents` 等 Coil 图片组件。
 - **L 档代表**：`DataConverter`(848)、`DouyinMapper`(465)、`TargetFormat`(385)、`DouyinWebCaptureScript`(348)、`ArchiveConverter`(326)、`FontConverter`(323)、`ParserRegistry`(289)、`MediaNames`(278)、`DownloadPlanner`(276)、`OmniPaths`(238)、`common/{result,media,text,url}`、各单元测试。
 
 ### 1.3 构建栈

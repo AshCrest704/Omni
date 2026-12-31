@@ -22,9 +22,8 @@ import androidx.compose.ui.unit.dp
  * ## 为什么取 `displayCutout ∪ navigationBars`
  *
  * 只算 `displayCutout` 会漏掉「横屏三键导航把导航栏摆在侧边」的机型（此时缺口在左、
- * 导航栏在右，两侧都要让）。`LiquidGlassNavigationBar`
- * （`windowInsetsPadding(displayCutout.union(navigationBars).only(Horizontal))` 那行）
- * 与 `horizontalCutoutPadding()` 用的是同一个并集，这里保持一致。
+ * 导航栏在右，两侧都要让）。`horizontalCutoutPadding()` 同样取
+ * `displayCutout ∪ navigationBars` 的横向分量（`only(Horizontal)`），这里保持一致。
  *
  * ## 为什么不判断横屏、为什么不写死 dp
  *

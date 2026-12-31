@@ -8,7 +8,7 @@
 |---|---|---|
 | v1.0 | 2026-12-12 | 项目建立：15 平台解析器、可续传下载引擎、三引擎转换器、Miuix Glass UI 全量落地。99 个单元测试全绿；release APK 1.77 MB |
 | v1.1 | 2026-12-12 | 打包 FFmpeg（LGPL-3.0）；修复启动闪退（manifest 类名）；Kotlin 升至 2.5.0 并解决 Hilt 元数据冲突。release APK 19.07 MB |
-| v2.0 | 2026-12-12 | 全面转向 Miuix Glass：所有顶栏改 `GlassTopAppBar`、功能按钮改 `GlassIconButton`、下载页改 `GlassSegmentedTabRow`、设置下拉改 `GlassDropdownPopup`；新增 iOS 液态玻璃底栏；主题默认关闭 Monet 并加配图选择；转换页按源类型过滤目标格式；抖音新增 WebView 注入兜底。148 个单元测试全绿 |
+| v2.0 | 2026-12-12 | 全面转向 Miuix Glass：所有顶栏改 `GlassTopAppBar`、功能按钮改 `GlassIconButton`、下载页改 `GlassSegmentedTabRow`、设置下拉改 `GlassDropdownPopup`；主题默认关闭 Monet 并加配图选择；转换页按源类型过滤目标格式；抖音新增 WebView 注入兜底。148 个单元测试全绿 |
 | v2.1 | 2026-12-13 | Miuix 升级 rc06；顶栏开启渐进模糊；悬浮玻璃按钮常驻；底栏图标加大加粗；主题页拆分「界面/导航」、跟随系统也有配图选中框、加纯黑背景、Monet 扩展项带动画；下载页切换加过渡动画；清晰度改下拉；下拉补触感；并发加「无限制」、分片加 16，智能模式改为按网络与文件大小动态决策；下载与转换统一落到 `Omni/` 下 |
 | v2.2 | 2026-12-13 | 修复 Monet 配色未下发给 Glass（双层 MiuixTheme）；修复预测性返回开关（HiddenApiBypass + manifest 去静态声明）；新增 TopLayer 解决浮层被底栏遮挡；宽屏适配 GlassNavigationRail；小窗渐进模糊裁切规避；悬浮按钮改回「滚动才浮起」；路径展示去掉前导 `/` |
 | v2.3 | 2026-12-13 | 横屏 `displayCutout` inset；悬浮控件粘滞触发（修复 `overscrollOffset` 恒为 0 的真根因）；小窗渐进模糊恢复（上轮为误判）；关于页重构为 OS3 Foreground Blur 并合并开源许可；设备型号与代号识别；下载页 Tab 改弹簧切页；下载路径改 `Omni/OmniDownload`。220 个单测全绿 |
@@ -35,8 +35,6 @@
 - 顶栏统一 `GlassTopAppBar`，左右功能按钮统一 `GlassIconButton`（圆形玻璃、无文字）
 - 设置页下拉统一 `GlassDropdownPopup`（`BoxScope` 组件，需锚点 + `show` 参数保持 composed）
 - 下载页筛选统一 `GlassSegmentedTabRow`（注意参数是 `selectedIndex`/`onSelect`，且要求非空 `Backdrop`）
-- 新增 iOS 液态玻璃底栏（移植 Mishka `IosLiquidGlassNavigationBar` + 6 个辅助文件）
-
 **主题**
 - Monet 取色**默认关闭**（`useMonet = false`）
 - 深浅模式改为配图卡片选择，配图随 Monet 开关变化（未开启用蓝青渐变，开启后取 `ThemeController` 实际配色）
@@ -734,7 +732,7 @@ MainShell
 
 **修法**：`core/ui/.../HorizontalCutoutInsets.kt` 提供
 `rememberHorizontalCutoutInsets()` = `displayCutout ∪ navigationBars` 的
-`.only(Horizontal)`（对齐 Mishka `LiquidGlassNavigationBar` 396~398 行）。
+`.only(Horizontal)`。
 
 - 不判横屏、不写死 dp —— 竖屏时左右分量恒为 0，天然空操作
 - 用 `contentPadding` 的 `calculateStartPadding(layoutDirection)` 而非 modifier padding：
