@@ -402,6 +402,8 @@ private fun DownloadScreenContent(
                         .scrollEndHaptic()
                         .overScrollVertical(scrollBehavior)
                         .nestedScroll(scrollBehavior.nestedScrollConnection),
+                    // 与 overScrollVertical 配套：关掉 Compose 默认过滚，避免两套效果叠加
+                    overscrollEffect = null,
                     contentPadding = PaddingValues(
                         top = pageTopPadding(innerPadding),
                         // 二级页没有悬浮底栏，底部直接用 Scaffold 给的 inset

@@ -230,6 +230,8 @@ fun HomeScreen(
                     .scrollEndHaptic()
                     .overScrollVertical(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
+                // 与 overScrollVertical 配套：关掉 Compose 默认过滚，避免两套效果叠加
+                overscrollEffect = null,
                 contentPadding = PaddingValues(
                     // 顶栏与首个卡片之间留 12.dp —— Miuix 分组卡片的外部间距标准。
                     //

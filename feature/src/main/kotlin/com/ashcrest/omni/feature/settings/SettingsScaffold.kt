@@ -244,6 +244,8 @@ private fun SettingsPageContent(
                     .scrollEndHaptic()
                     .overScrollVertical(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
+                // 与 overScrollVertical 配套：关掉 Compose 默认过滚，避免两套效果叠加
+                overscrollEffect = null,
                 contentPadding = PaddingValues(
                     top = pageTopPadding(innerPadding),
                     bottom = extraBottomPadding,

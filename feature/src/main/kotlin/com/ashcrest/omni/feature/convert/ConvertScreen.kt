@@ -317,6 +317,8 @@ fun ConvertScreen(
                 .scrollEndHaptic()
                 .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
+            // 与 overScrollVertical 配套：关掉 Compose 默认过滚，避免两套效果叠加
+            overscrollEffect = null,
             contentPadding = PaddingValues(
                 // 首张卡片与顶栏之间留 12.dp（Miuix 卡片外部间距规范）
                 top = pageTopPadding(innerPadding),
