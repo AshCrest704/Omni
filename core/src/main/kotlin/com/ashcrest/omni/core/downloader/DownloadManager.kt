@@ -18,6 +18,7 @@ import com.ashcrest.omni.core.downloader.engine.NetworkProbe
 import com.ashcrest.omni.core.downloader.engine.ResumableTransfer
 import com.ashcrest.omni.core.downloader.engine.SmartScheduling
 import com.ashcrest.omni.core.downloader.engine.convertWebpToJpeg
+import com.ashcrest.omni.core.downloader.engine.isWebpFile
 import com.ashcrest.omni.core.downloader.service.DownloadForegroundService
 import com.ashcrest.omni.core.downloader.service.DownloadNotifier
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -150,7 +151,9 @@ class DownloadManager @Inject constructor(
             .getOrElse { settings }
         settings = current
 
-        if (current.preferSystemDownloader) {
+        // 图片批次必须走内置引擎：系统下载器落盘后应用无法再拿到文件做 WebP→JPG，
+        // 因此只要包含图片任务就整体改用内置下载器，保证图文产物始终是 JPG。
+        if (current.preferSystemDownloader && jobs.none { it.mediaType == MediaType.IMAGE }) {
             val accepted = systemDownloader.enqueueWithIds(jobs, current)
             Timber.i("系统下载器：交接 %d/%d 个任务", accepted.size, jobs.size)
             if (accepted.isNotEmpty()) {
@@ -401,7 +404,8 @@ class DownloadManager @Inject constructor(
                             var publishMime = result.contentType
                             if (task.mediaType == MediaType.IMAGE.name) {
                                 val isWebp = MediaNames.extensionOf(publishName) == "webp" ||
-                                    result.contentType.contains("webp", ignoreCase = true)
+                                    result.contentType.contains("webp", ignoreCase = true) ||
+                                    isWebpFile(result.file)
                                 if (isWebp) {
                                     val jpeg = convertWebpToJpeg(result.file)
                                     if (jpeg != null) {

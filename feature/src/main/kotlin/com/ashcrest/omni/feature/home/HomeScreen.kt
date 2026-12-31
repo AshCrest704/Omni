@@ -1,7 +1,16 @@
 package com.ashcrest.omni.feature.home
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -76,7 +85,6 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -280,13 +288,6 @@ fun HomeScreen(
                     }
                 }
 
-                // ---- 解析中 ----
-                if (state.isParsing) {
-                    item(key = "loading") {
-                        LoadingCard()
-                    }
-                }
-
                 // ---- 结果 ----
                 if (state.hasResults) {
                     item(key = "result_title") {
@@ -294,17 +295,19 @@ fun HomeScreen(
                     }
 
                     items(state.results, key = { it.media.workId }) { item ->
-                        ResultSection(
-                            item = item,
-                            qualityDropdown = qualityDropdown,
-                            onSelectVariant = { variantId ->
-                                viewModel.selectVariant(item.media.workId, variantId)
-                            },
-                            onToggleContent = { kind ->
-                                viewModel.toggleContent(item.media.workId, kind)
-                            },
-                            onDownload = { viewModel.downloadOne(item.media.workId) },
-                        )
+                        AnimatedResultItem(item) {
+                            ResultSection(
+                                item = item,
+                                qualityDropdown = qualityDropdown,
+                                onSelectVariant = { variantId ->
+                                    viewModel.selectVariant(item.media.workId, variantId)
+                                },
+                                onToggleContent = { kind ->
+                                    viewModel.toggleContent(item.media.workId, kind)
+                                },
+                                onDownload = { viewModel.downloadOne(item.media.workId) },
+                            )
+                        }
                     }
                     // 底部「全部下载」已删除：每个解析结果卡片里都有自己的下载按钮，
                     // 再放一个「全部下载」属于重复入口。
@@ -464,12 +467,12 @@ private fun InputCard(
     onPaste: () -> Unit,
     onParse: () -> Unit,
 ) {
-    val textState = rememberTextFieldState()
+    val textState = rememberTextFieldState(state.input)
 
-    // 外部清空时同步到 TextFieldState
+    // 外部粘贴 / 自动填充 / 清空时同步到 TextFieldState；用户输入由 snapshotFlow 回写。
     LaunchedEffect(state.input) {
-        if (state.input.isEmpty() && textState.text.isNotEmpty()) {
-            textState.setTextAndPlaceCursorAtEnd("")
+        if (state.input != textState.text.toString()) {
+            textState.setTextAndPlaceCursorAtEnd(state.input)
         }
     }
 
@@ -483,6 +486,7 @@ private fun InputCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(tween(220))
             .padding(horizontal = GroupGutter)
             // pageTopPadding 只给到顶栏高度；首张卡片的 12.dp 顶部间距由自己负责
             // （对齐 Miuix groupedCardItems 的 outerTopPadding = 12.dp）。
@@ -505,7 +509,9 @@ private fun InputCard(
 
             GlassTextField(
                 state = textState,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(tween(220)),
                 label = "链接",
                 useLabelAsPlaceholder = true,
                 lineLimits = TextFieldLineLimits.MultiLine(
@@ -516,13 +522,19 @@ private fun InputCard(
             )
 
             // 平台识别徽标
-            if (state.detectedPlatform != Platform.UNKNOWN) {
-                Spacer(Modifier.height(8.dp))
-                CompactTag(
+            AnimatedVisibility(
+                visible = state.detectedPlatform != Platform.UNKNOWN,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -it / 2 },
+                exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 2 },
+            ) {
+                Column {
+                    Spacer(Modifier.height(8.dp))
+                    CompactTag(
                     text = "识别到 ${state.detectedPlatform.label}",
                     containerColor = MiuixTheme.colorScheme.tertiaryContainer,
                     contentColor = MiuixTheme.colorScheme.onTertiaryContainer,
-                )
+                    )
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -552,8 +564,8 @@ private fun InputCard(
                     colors = ButtonDefaults.buttonColorsPrimary(),
                     modifier = Modifier.weight(1.4f),
                 ) {
-                    Text(
-                        text = if (state.isParsing) "解析中…" else "解析",
+                Text(
+                    text = if (state.isParsing) "解析中…" else "解析",
                         style = MiuixTheme.textStyles.button,
                     )
                 }
@@ -591,27 +603,19 @@ private fun ErrorCard(message: String) {
     }
 }
 
-/** 加载中 */
 @Composable
-private fun LoadingCard() {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = GroupGutter)
-            .padding(bottom = GroupGutter),
-        cornerRadius = CardDefaults.CornerRadius,
+private fun AnimatedResultItem(item: HomeViewModel.ResultItem, content: @Composable () -> Unit) {
+    val presented = remember(item.media.workId) {
+        androidx.compose.animation.core.MutableTransitionState(false)
+    }
+    LaunchedEffect(Unit) { presented.targetState = true }
+    AnimatedVisibility(
+        visibleState = presented,
+        enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 8 },
+        exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 8 },
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = "正在解析，请稍候…",
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
+        androidx.compose.foundation.layout.Box(modifier = Modifier.animateContentSize(tween(180))) {
+            content()
         }
     }
 }
@@ -660,13 +664,6 @@ private fun ResultSection(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CompactTag(text = media.platform.label)
-                            if (media.type != MediaType.UNKNOWN) {
-                                CompactTag(text = media.type.label)
-                            }
-                        }
                         if (media.author.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
                             Text(
@@ -680,20 +677,20 @@ private fun ResultSection(
                     }
                 }
 
-                // 元信息用徽标承载，避免自绘的「标签 + 数值」两行文本块。
-                //
-                // **不显示「画质」**：下方「选择清晰度」已经把当前画质写在行尾，
-                // 两处重复会让用户以为有两个不同的画质设置。
-                // 文件大小见 [sizeBytes]：解析完成后异步探测（HEAD 请求），
-                // 未就绪时该徽标不出现，不占位也不显示「--」。
+                // 平台、类型、项目数与大小统一放在缩略图下方一行；空间不足时横向滚动。
                 val meta = buildList {
+                    if (media.platform != Platform.UNKNOWN) add(media.platform.label)
+                    if (media.type != MediaType.UNKNOWN) add(media.type.label)
                     if (media.durationMs > 0) add("时长 ${Formats.duration(media.durationMs)}")
                     if (media.images.isNotEmpty()) add("图片 ${media.images.size} 张")
                     item.sizeBytes.takeIf { it > 0 }?.let { add(Formats.bytes(it)) }
                 }
                 if (meta.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         meta.forEach { CompactTag(text = it) }
                     }
                 }

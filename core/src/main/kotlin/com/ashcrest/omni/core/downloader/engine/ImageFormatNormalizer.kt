@@ -5,7 +5,18 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
+
+/** 通过文件头判断 WebP，避免 CDN 返回错误的 Content-Type / 扩展名时漏掉转换。 */
+fun isWebpFile(source: File): Boolean = runCatching {
+    FileInputStream(source).use { input ->
+        val header = ByteArray(12)
+        if (input.read(header) < 12) return@use false
+        String(header, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+            String(header, 8, 4, Charsets.US_ASCII) == "WEBP"
+    }
+}.getOrDefault(false)
 
 /**
  * 把 WebP 图片转成 JPEG 文件。
@@ -19,7 +30,7 @@ import java.io.IOException
 fun convertWebpToJpeg(source: File): File? {
     val bitmap = runCatching { BitmapFactory.decodeFile(source.absolutePath) }.getOrNull()
         ?: return null
-    val output = File(source.parentFile, source.nameWithoutExtension + ".jpg")
+    val output = File(source.parentFile, source.name.substringBeforeLast('.') + "_convert.jpg")
     var flattened: Bitmap? = null
     return try {
         val encodeTarget = if (bitmap.hasAlpha()) {

@@ -84,6 +84,8 @@ class ConvertViewModel @Inject constructor(
         val supportsMerge: Boolean = false,
         /** 用户是否勾选了合并（仅在 [supportsMerge] 为 true 时有意义）。 */
         val mergeEnabled: Boolean = false,
+        /** 无损优先：能不改编码就不做有损重编码（图片 WebP 无损、视频/音频优先 remux）。 */
+        val losslessEnabled: Boolean = true,
         /** 一次性提示（例如「已忽略不同类型文件」），由 UI 用 Toast 展示后调 [clearNotice]。 */
         val notice: String? = null,
         /** 提示的版本号：变化时 UI 重新弹出一次（notice 为同一句话也能再提示）。 */
@@ -109,6 +111,15 @@ class ConvertViewModel @Inject constructor(
      * （[commonTargets] 取每个文件可用目标的交集）。
      */
     fun onSourcesPicked(context: android.content.Context, uris: List<Uri>) {
+        appendSources(context, uris, replace = true)
+    }
+
+    /** 在当前同类型源文件后继续追加选择，用于卡片右上角「继续添加」。 */
+    fun onSourcesAppended(context: android.content.Context, uris: List<Uri>) {
+        appendSources(context, uris, replace = false)
+    }
+
+    private fun appendSources(context: android.content.Context, uris: List<Uri>, replace: Boolean) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
             val resolver = context.contentResolver
@@ -136,27 +147,32 @@ class ConvertViewModel @Inject constructor(
             }
 
             // 同种数据类型：以第一个文件的 kind 为准（未知类型不限制）
-            val firstKind = files.firstOrNull()?.kind ?: FormatKind.UNKNOWN
+            val prev = _local.value
+            val existing = if (replace) emptyList() else prev.sources
+            val firstKind = existing.firstOrNull()?.kind
+                ?: files.firstOrNull()?.kind ?: FormatKind.UNKNOWN
             val sameKind = if (firstKind == FormatKind.UNKNOWN) {
                 files
             } else {
                 files.filter { it.kind == firstKind }
             }
             val dropped = files.size - sameKind.size
-            val targets = commonTargets(sameKind)
-
-            val prev = _local.value
+            val merged = (existing + sameKind).distinctBy { it.uri }
+            val targets = commonTargets(merged)
             val firstTarget = targets.firstOrNull()
             _local.value = prev.copy(
-                sources = sameKind,
+                sources = merged,
                 availableTargets = targets,
-                selectedTarget = firstTarget,
+                selectedTarget = prev.selectedTarget?.takeIf { target ->
+                    targets.any { it.key == target.key }
+                } ?: firstTarget,
                 // 多张同类型图片 → PDF 才允许合并
-                supportsMerge = sameKind.size > 1 &&
+                supportsMerge = merged.size > 1 &&
                     firstTarget != null && convertManager.canMerge(firstTarget),
-                mergeEnabled = false,
+                mergeEnabled = !replace && prev.mergeEnabled &&
+                    merged.size > 1 && firstTarget != null && convertManager.canMerge(firstTarget),
                 notice = if (dropped > 0) {
-                    "已忽略 $dropped 个不同类型的文件，仅保留同类型的 ${sameKind.size} 个"
+                    "已忽略 $dropped 个不同类型的文件，仅保留同类型的 ${merged.size} 个"
                 } else {
                     null
                 },
@@ -305,6 +321,10 @@ class ConvertViewModel @Inject constructor(
         _local.value = _local.value.copy(mergeEnabled = enabled && _local.value.supportsMerge)
     }
 
+    fun setLosslessEnabled(enabled: Boolean) {
+        _local.value = _local.value.copy(losslessEnabled = enabled)
+    }
+
     /**
      * 提交转换。
      *
@@ -331,6 +351,7 @@ class ConvertViewModel @Inject constructor(
                     sourceMime = first.mime,
                     sourceSize = first.size,
                     target = target,
+                    lossless = current.losslessEnabled,
                     extraSourceUris = sources.drop(1).map { it.uri },
                     outputTreeUri = settings.convertOutputTreeUri,
                 )
@@ -344,6 +365,7 @@ class ConvertViewModel @Inject constructor(
                         sourceMime = source.mime,
                         sourceSize = source.size,
                         target = target,
+                        lossless = current.losslessEnabled,
                         outputTreeUri = settings.convertOutputTreeUri,
                     )
                     convertManager.enqueue(request)

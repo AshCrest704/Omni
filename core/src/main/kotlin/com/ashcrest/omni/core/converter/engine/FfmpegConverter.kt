@@ -492,8 +492,14 @@ class FfmpegConverter @Inject constructor(
 
             TargetFormat.AC3 -> args += listOf("-c:a", "ac3", "-b:a", bitrate.toString())
 
-            // MKA 只是容器，编码仍用 AAC（兼容性最好）
-            TargetFormat.MKA -> args += listOf("-c:a", "aac", "-b:a", bitrate.toString())
+            // MKA 是通用音频容器：无损优先时保持原始音频码流，否则用 AAC。
+            TargetFormat.MKA -> {
+                if (request.lossless && probe != null && probe.hasAudio) {
+                    args += listOf("-c:a", "copy")
+                } else {
+                    args += listOf("-c:a", "aac", "-b:a", bitrate.toString())
+                }
+            }
 
             TargetFormat.WAVPACK -> args += listOf("-c:a", "wavpack")
 

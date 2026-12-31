@@ -274,7 +274,12 @@ class SystemDownloader @Inject constructor(
         val withDownloadRoot = OmniPaths.fallbackOf(
             relativeDir.ifBlank { OmniPaths.DOWNLOAD_RELATIVE_DIR },
         )
-        val inner = withDownloadRoot.removePrefix("Download/").trim('/')
+        val inner = when {
+            withDownloadRoot == "Download" -> ""
+            withDownloadRoot.startsWith("Download/") ->
+                withDownloadRoot.removePrefix("Download/").trim('/')
+            else -> withDownloadRoot.trim('/')
+        }
         return if (inner.isEmpty()) fileName else "$inner/$fileName"
     }
 

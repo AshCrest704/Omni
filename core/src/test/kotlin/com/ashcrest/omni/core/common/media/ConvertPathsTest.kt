@@ -9,35 +9,32 @@ import org.junit.Test
  * 转换输出路径测试。
  *
  * 这里守的是两件事：
- * 1. 默认展示路径必须是 `Download/Omni/格式转换`（省略 /storage/emulated/0 前缀，但保留 Download）
+ * 1. 默认展示路径必须是 `Download/Conversion`（省略 /storage/emulated/0 前缀，但保留 Download）
  * 2. SAF tree uri 能稳定解析成可读路径 —— 解析不出来也不能崩
  */
 class ConvertPathsTest {
 
     @Test
-    fun `relative dir is Omni not Download prefixed`() {
-        assertEquals("Omni/格式转换", ConvertPaths.RELATIVE_DIR)
-        assertFalse(
-            "主路径不应带 Download/ 前缀，否则会落到 Download/Omni/格式转换",
-            ConvertPaths.RELATIVE_DIR.startsWith("Download/"),
-        )
+    fun `relative dir is Download Conversion`() {
+        assertEquals("Download/Conversion", ConvertPaths.RELATIVE_DIR)
+        assertTrue(ConvertPaths.RELATIVE_DIR.startsWith("Download/"))
     }
 
     @Test
-    fun `fallback dir keeps Download prefix`() {
-        assertEquals("Download/Omni/格式转换", ConvertPaths.FALLBACK_RELATIVE_DIR)
+    fun `fallback dir is Download Conversion`() {
+        assertEquals("Download/Conversion", ConvertPaths.FALLBACK_RELATIVE_DIR)
     }
 
     @Test
     fun `default display path omits storage root`() {
-        assertEquals("Download/Omni/格式转换", ConvertPaths.DEFAULT_DISPLAY_PATH)
+        assertEquals("Download/Conversion", ConvertPaths.DEFAULT_DISPLAY_PATH)
         assertFalse(ConvertPaths.DEFAULT_DISPLAY_PATH.contains("/storage/emulated/0"))
     }
 
     @Test
     fun `blank tree uri falls back to default path`() {
-        assertEquals("Download/Omni/格式转换", ConvertPaths.displayPath(""))
-        assertEquals("Download/Omni/格式转换", ConvertPaths.displayPath("   "))
+        assertEquals("Download/Conversion", ConvertPaths.displayPath(""))
+        assertEquals("Download/Conversion", ConvertPaths.displayPath("   "))
     }
 
     @Test

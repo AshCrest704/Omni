@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.ashcrest.omni.core.common.media.detectResourceKind
 import com.ashcrest.omni.core.ui.component.localFileExists
 
 /**
@@ -26,13 +27,14 @@ import com.ashcrest.omni.core.ui.component.localFileExists
  * 失败（资源不存在 / 没有对应应用）时用 Toast 明确说明，不静默吞掉 ——
  * 用户点了一下没反应会以为是应用卡了。
  *
- * 文件已被删除 / 清理、或 uri 为空时统一提示「当前资源不存在」；
- * 文件存在但系统里没有能接的应用才提示「没有可以打开该文件的应用」。
+ * 文件已被删除 / 清理、或 uri 为空时按资源类型提示对应资源不存在。
  */
 fun openWithSystem(context: Context, uriString: String) {
     val uri = runCatching { Uri.parse(uriString) }.getOrNull()
+    val kind = detectResourceKind(context, uri, uriString)
+    val missingMessage = "该${kind.label}资源不存在"
     if (uriString.isBlank() || uri == null || !localFileExists(context, uri)) {
-        Toast.makeText(context, "当前资源不存在", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, missingMessage, Toast.LENGTH_SHORT).show()
         return
     }
     val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
@@ -51,7 +53,7 @@ fun openWithSystem(context: Context, uriString: String) {
         runCatching {
             context.startActivity(build("*/*"))
         }.onFailure {
-            Toast.makeText(context, "没有可以打开该文件的应用", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, missingMessage, Toast.LENGTH_SHORT).show()
         }
     }
 }

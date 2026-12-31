@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ashcrest.omni.core.common.text.Formats
+import com.ashcrest.omni.core.common.media.detectResourceKind
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.downloader.engine.MediaStoreWriter
 import com.ashcrest.omni.core.ui.component.showRenameResult
@@ -203,8 +204,6 @@ private fun DownloadScreenContent(
     val sidebarStartInset = rememberSidebarStartInset()
 
     val backdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
-    val scrollBehavior = MiuixScrollBehavior()
-
     // 「滚动后才浮起」：判定来自 `rememberIsContentScrolled`（直接反映当前滚动位置，
     // 短页面上滑浮起、下滑回原位落下；含迟滞避免抖动反复切换）。
 
@@ -217,9 +216,15 @@ private fun DownloadScreenContent(
     // 判定（listState.canScrollBackward），避免 Miuix contentOffset 在
     // 内容只比一屏高一点的页面上失真。
     val filterListStates = remember(filters.size) { List(filters.size) { LazyListState() } }
+    val allScrollBehavior = MiuixScrollBehavior()
+    val activeScrollBehavior = MiuixScrollBehavior()
+    val doneScrollBehavior = MiuixScrollBehavior()
+    val filterScrollBehaviors = listOf(allScrollBehavior, activeScrollBehavior, doneScrollBehavior)
+    val currentScrollBehavior =
+        filterScrollBehaviors.getOrNull(filterPagerState.currentPage) ?: filterScrollBehaviors.first()
     val currentFilterListState =
         filterListStates.getOrNull(filterPagerState.currentPage) ?: filterListStates.first()
-    val isContentScrolled = rememberIsContentScrolled(scrollBehavior, currentFilterListState)
+    val isContentScrolled = rememberIsContentScrolled(currentScrollBehavior, currentFilterListState)
     // ---- 批量操作菜单（右上角 More）----
     val moreAnchor = rememberGlassPopupAnchor()
     var moreMenuOpen by remember { mutableStateOf(false) }
@@ -242,8 +247,10 @@ private fun DownloadScreenContent(
     val selectionMode = selection.selectionMode
     val selectedKeys = selection.selectedKeys
 
-    // 当前筛选页的可见 key（全选只对可见项生效）
-    val visibleKeys = state.tasksFor(state.filter).map { it.entity.taskKey }
+    // 当前筛选页的可见 key（全选只对可见项生效）。
+    // 使用落位页而不是 ViewModel 的异步 filter，避免切页瞬间全选按钮提前消失/闪烁。
+    val visibleFilter = filters.getOrNull(filterTabState.selectedPage) ?: state.filter
+    val visibleKeys = state.tasksFor(visibleFilter).map { it.entity.taskKey }
     // 多选顶栏：标题 / 返回·取消 / 全选，三个多选页共用同一份实现
     val topBar = rememberSelectionTopBar(selection, "下载", visibleKeys)
 
@@ -295,7 +302,7 @@ private fun DownloadScreenContent(
                 // 收起侧栏后标题淡出：此时整条内容横贯屏幕，标题多余
                 titleAlpha = { baseTitleAlpha() * topBar.titleAlpha() },
                 backdrop = if (blurEnabled) backdrop else null,
-                scrollBehavior = scrollBehavior,
+                scrollBehavior = currentScrollBehavior,
                 // 玻璃按钮「滚动后浮起」：此参数只驱动按钮材质进度，**不门控** backdrop 采样。
                 // 判定来自 rememberIsContentScrolled。
                 isContentScrolled = isContentScrolled,
@@ -383,6 +390,7 @@ private fun DownloadScreenContent(
                 val filter = filters[page]
                 // 每页各持一份列表状态：动画期间相邻页同时在场，共用会被互相拽动
                 val filterListState = filterListStates[page]
+                val filterScrollBehavior = filterScrollBehaviors[page]
                 val tasks = state.tasksFor(filter)
 
                 // 始终用 LazyColumn：空状态也是 item，保证滚动/回弹/触感始终生效
@@ -391,8 +399,8 @@ private fun DownloadScreenContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .scrollEndHaptic()
-                        .overScrollVertical(scrollBehavior)
-                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                        .overScrollVertical(filterScrollBehavior)
+                        .nestedScroll(filterScrollBehavior.nestedScrollConnection),
                     // 与 overScrollVertical 配套：关掉 Compose 默认过滚，避免两套效果叠加
                     overscrollEffect = null,
                     contentPadding = PaddingValues(
@@ -981,7 +989,8 @@ private fun shareTask(context: Context, task: DownloadViewModel.TaskUi) {
     if (entity.outputUri.isNotBlank()) {
         val uri = Uri.parse(entity.outputUri)
         if (!localFileExists(context, uri)) {
-            Toast.makeText(context, "当前资源不存在", Toast.LENGTH_SHORT).show()
+            val kind = detectResourceKind(context, uri, entity.fileName)
+            Toast.makeText(context, "该${kind.label}资源不存在", Toast.LENGTH_SHORT).show()
             return
         }
         shareFiles(

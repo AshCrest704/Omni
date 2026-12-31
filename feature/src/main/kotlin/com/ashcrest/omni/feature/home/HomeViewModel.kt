@@ -125,6 +125,7 @@ class HomeViewModel @Inject constructor(
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private var parseJob: Job? = null
+    private val sizeProbeCache = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     init {
         viewModelScope.launch {
@@ -170,6 +171,14 @@ class HomeViewModel @Inject constructor(
     /** 粘贴剪贴板内容 */
     fun paste(text: String) {
         if (text.isBlank()) return
+        val raw = Urls.extractFirst(text) ?: text.trim()
+        val current = _state.value
+        val sameInput = current.input == text ||
+            (Urls.extractFirst(current.input) ?: current.input.trim()) == raw
+        if (sameInput && (current.results.isNotEmpty() || current.isParsing)) {
+            if (current.input != text) onInputChange(text)
+            return
+        }
         onInputChange(text)
         parse()
     }
@@ -386,11 +395,15 @@ class HomeViewModel @Inject constructor(
             ?.sizeCache?.containsKey(key) == true
 
     private suspend fun fetchSize(url: String): Long? = runCatching {
+        sizeProbeCache[url]?.let { return@runCatching it }
         val response = httpFetcher.head(url)
         // `HttpResponse` 没有 `contentLength` 便捷属性，
         // 且不同 CDN 的 header 大小写不一致，必须用 header() 做大小写不敏感读。
         response.header("Content-Length")?.toLongOrNull()
-    }.getOrNull()?.takeIf { it > 0 }
+    }.getOrNull()?.takeIf { it > 0 }?.also { size ->
+        if (sizeProbeCache.size > 256) sizeProbeCache.clear()
+        sizeProbeCache[url] = size
+    }
 
     /** 把探测到的大小写入缓存；只有当前仍选中该档位时才更新显示值 */
     private fun writeSize(workId: String, key: String, size: Long) {
@@ -424,9 +437,16 @@ class HomeViewModel @Inject constructor(
     }
     private fun toResultItem(media: MediaInfo, settings: OmniSettings): ResultItem {
         val available = buildSet {
-            if (media.variants.isNotEmpty() || media.url != null) add(MediaType.VIDEO)
+            val hasVideo = if (media.images.isNotEmpty()) {
+                // 图文/实况图文顶层 video 常是背景音乐，不算视频作品；
+                // 只有图文里确实带可下载视频流时才提供视频选项。
+                media.variants.isNotEmpty()
+            } else {
+                media.variants.isNotEmpty() || media.url != null
+            }
+            if (hasVideo) add(MediaType.VIDEO)
             if (media.images.isNotEmpty()) add(MediaType.IMAGE)
-            if (media.hasLive) add(MediaType.LIVE)
+            if (media.images.isNotEmpty() && media.hasLive) add(MediaType.LIVE)
             if (media.musicUrl.isNotBlank() ||
                 media.extras.any { it.first == DownloadPlanner.AUDIO_TRACK_KEY }
             ) {

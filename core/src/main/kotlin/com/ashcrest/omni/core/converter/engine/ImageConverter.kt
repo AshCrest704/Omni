@@ -65,7 +65,11 @@ class ImageConverter @Inject constructor(
             val format = when (request.target) {
                 TargetFormat.JPG -> Bitmap.CompressFormat.JPEG
                 TargetFormat.PNG -> Bitmap.CompressFormat.PNG
-                TargetFormat.WEBP -> Bitmap.CompressFormat.WEBP_LOSSY
+                TargetFormat.WEBP -> if (request.lossless) {
+                    Bitmap.CompressFormat.WEBP_LOSSLESS
+                } else {
+                    Bitmap.CompressFormat.WEBP_LOSSY
+                }
                 else -> throw IOException("不支持的图片目标格式：${request.target.label}")
             }
 

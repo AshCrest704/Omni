@@ -15,26 +15,25 @@ import org.junit.Test
 class OmniPathsTest {
 
     @Test
-    fun `download relative dir is Omni Download`() {
-        assertEquals("Omni/OmniDownload", OmniPaths.DOWNLOAD_RELATIVE_DIR)
+    fun `download relative dir is Download`() {
+        assertEquals("Download", OmniPaths.DOWNLOAD_RELATIVE_DIR)
     }
 
     @Test
-    fun `convert relative dir is Omni 格式转换`() {
-        assertEquals("Omni/格式转换", OmniPaths.CONVERT_RELATIVE_DIR)
+    fun `convert relative dir is Download Conversion`() {
+        assertEquals("Download/Conversion", OmniPaths.CONVERT_RELATIVE_DIR)
     }
 
     @Test
     fun `relative dirs do not start with Download prefix`() {
-        // 若以 Download/ 开头，会落到 /storage/emulated/0/Download/Omni/... 而不是 /Omni/...
-        assertFalse(OmniPaths.DOWNLOAD_RELATIVE_DIR.startsWith("Download/"))
-        assertFalse(OmniPaths.CONVERT_RELATIVE_DIR.startsWith("Download/"))
+        assertTrue(OmniPaths.DOWNLOAD_RELATIVE_DIR == "Download")
+        assertTrue(OmniPaths.CONVERT_RELATIVE_DIR.startsWith("Download/"))
     }
 
     @Test
     fun `display paths omit storage root`() {
-        assertEquals("Download/Omni/OmniDownload", OmniPaths.DOWNLOAD_DISPLAY_PATH)
-        assertEquals("Download/Omni/格式转换", OmniPaths.CONVERT_DISPLAY_PATH)
+        assertEquals("Download", OmniPaths.DOWNLOAD_DISPLAY_PATH)
+        assertEquals("Download/Conversion", OmniPaths.CONVERT_DISPLAY_PATH)
         assertFalse(OmniPaths.DOWNLOAD_DISPLAY_PATH.contains("/storage/emulated/0"))
         assertFalse(OmniPaths.CONVERT_DISPLAY_PATH.contains("/storage/emulated/0"))
     }
@@ -64,11 +63,11 @@ class OmniPathsTest {
     @Test
     fun `displayPath returns default when tree uri blank`() {
         assertEquals(
-            "Download/Omni/OmniDownload",
+            "Download",
             OmniPaths.displayPath("", OmniPaths.DOWNLOAD_DISPLAY_PATH),
         )
         assertEquals(
-            "Download/Omni/OmniDownload",
+            "Download",
             OmniPaths.displayPath("   ", OmniPaths.DOWNLOAD_DISPLAY_PATH),
         )
     }

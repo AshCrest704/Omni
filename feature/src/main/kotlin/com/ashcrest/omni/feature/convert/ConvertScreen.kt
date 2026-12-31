@@ -9,6 +9,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -209,7 +215,11 @@ fun ConvertScreen(
                     )
                 }
             }
-            viewModel.onSourcesPicked(context, uris)
+            if (viewModel.state.value.sources.isEmpty()) {
+                viewModel.onSourcesPicked(context, uris)
+            } else {
+                viewModel.onSourcesAppended(context, uris)
+            }
         }
     }
 
@@ -225,7 +235,11 @@ fun ConvertScreen(
                     )
                 }
             }
-            viewModel.onSourcesPicked(context, uris)
+            if (viewModel.state.value.sources.isEmpty()) {
+                viewModel.onSourcesPicked(context, uris)
+            } else {
+                viewModel.onSourcesAppended(context, uris)
+            }
         }
     }
 
@@ -242,7 +256,11 @@ fun ConvertScreen(
                     )
                 }
             }
-            viewModel.onSourcesPicked(context, uris)
+            if (viewModel.state.value.sources.isEmpty()) {
+                viewModel.onSourcesPicked(context, uris)
+            } else {
+                viewModel.onSourcesAppended(context, uris)
+            }
         }
     }
 
@@ -326,6 +344,11 @@ fun ConvertScreen(
                 SourceCard(
                     sources = state.sources,
                     onPick = launchPicker,
+                    onAppend = {
+                        state.sources.firstOrNull()?.kind?.let { kind ->
+                            launchPicker(kind.toSourceKind())
+                        }
+                    },
                 )
             }
 
@@ -357,8 +380,8 @@ fun ConvertScreen(
                 item(key = "merge") {
                     AnimatedVisibility(
                         visible = state.supportsMerge,
-                        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
-                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
                     ) {
                         Card(
                             modifier = Modifier
@@ -374,6 +397,24 @@ fun ConvertScreen(
                                 onCheckedChange = { viewModel.setMergeEnabled(it) },
                             )
                         }
+                    }
+                }
+
+                // 无损优先：不牺牲画质/音质的前提下避免二次有损编码。
+                item(key = "lossless") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = GroupGutter)
+                            .padding(bottom = GroupGutter),
+                        cornerRadius = CardDefaults.CornerRadius,
+                    ) {
+                        CheckboxPreference(
+                            title = "无损优先",
+                            summary = "优先 remux / 无损编码，避免不必要的二次压缩",
+                            checked = state.losslessEnabled,
+                            onCheckedChange = viewModel::setLosslessEnabled,
+                        )
                     }
                 }
 
@@ -489,10 +530,12 @@ fun ConvertScreen(
 private fun SourceCard(
     sources: List<ConvertViewModel.SourceFile>,
     onPick: (SourceKind) -> Unit,
+    onAppend: () -> Unit,
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .animateContentSize(tween(220))
             .padding(horizontal = GroupGutter)
             // pageTopPadding 只给到顶栏高度；首张卡片的 12.dp 顶部间距由自己负责
             // （对齐 Miuix groupedCardItems 的 outerTopPadding = 12.dp）。
@@ -501,7 +544,40 @@ private fun SourceCard(
         cornerRadius = CardDefaults.CornerRadius,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            if (sources.isEmpty()) {
+            if (sources.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "已选择 ${sources.size} 个文件",
+                        style = MiuixTheme.textStyles.body1,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = onAppend,
+                        colors = ButtonDefaults.buttonColors(),
+                        cornerRadius = 999.dp,
+                    ) {
+                        Text(
+                            text = "继续添加",
+                            style = MiuixTheme.textStyles.button,
+                        )
+                    }
+                }
+            }
+            AnimatedContent(
+                targetState = sources.size,
+                transitionSpec = {
+                    (fadeIn(tween(220)) togetherWith fadeOut(tween(150)))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "sourceCardContent",
+            ) { count ->
+            if (count == 0) {
                 Text(
                     text = "选择一个或多个要转换的文件",
                     style = MiuixTheme.textStyles.body1,
@@ -550,7 +626,7 @@ private fun SourceCard(
                     }
                 }
             } else {
-                if (sources.size == 1) {
+                if (count == 1) {
                     // ---- 单选：缩略图 + 信息（与之前一致）----
                     val source = sources.first()
                     Row(
@@ -581,12 +657,6 @@ private fun SourceCard(
                     }
                 } else {
                     // ---- 多选：汇总 + 逐文件行（同一种数据类型，一起转换）----
-                    Text(
-                        text = "已选择 ${sources.size} 个文件",
-                        style = MiuixTheme.textStyles.body1,
-                        color = MiuixTheme.colorScheme.onSurface,
-                    )
-                    Spacer(Modifier.height(2.dp))
                     val totalSize = sources.sumOf { it.size }
                     Text(
                         text = buildString {
@@ -628,8 +698,10 @@ private fun SourceCard(
                         }
                     }
                 }
+            }
+            }
 
-                Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(12.dp))
                 // 已选文件后，三个入口变成「重新选择」的一排
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -651,6 +723,11 @@ private fun SourceCard(
             }
         }
     }
+
+private fun FormatKind.toSourceKind(): SourceKind = when (this) {
+    FormatKind.IMAGE -> SourceKind.IMAGE
+    FormatKind.VIDEO -> SourceKind.VIDEO
+    else -> SourceKind.FILE
 }
 
 /**

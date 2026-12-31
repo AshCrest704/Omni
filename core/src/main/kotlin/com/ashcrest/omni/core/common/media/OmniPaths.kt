@@ -53,22 +53,18 @@ object OmniPaths {
     // ---------------------------------------------------------------- 下载
 
     /** 下载产物的相对路径（相对 `/storage/emulated/0/`） */
-    const val DOWNLOAD_RELATIVE_DIR: String = "Omni/OmniDownload"
+    const val DOWNLOAD_RELATIVE_DIR: String = "Download"
 
     /** 下载产物的回退相对路径 */
-    const val DOWNLOAD_FALLBACK_RELATIVE_DIR: String = "Download/Omni/OmniDownload"
+    const val DOWNLOAD_FALLBACK_RELATIVE_DIR: String = "Download"
 
     /**
      * 下载产物的默认展示路径。
      *
-     * ## 为什么显示 `Download/Omni/OmniDownload` 而不是 `Omni/OmniDownload`
+     * ## 为什么显示 `Download`
      *
      * **实际落盘位置就是前者**。`MediaStore.Downloads` 集合的 `RELATIVE_PATH`
-     * 必须落在 `Download/` 之下（targetSdk ≥ Q 的限制，见 [DOWNLOAD_FALLBACK_RELATIVE_DIR]），
-     * 所以文件真实路径是 `/storage/emulated/0/Download/Omni/OmniDownload/`。
-     *
-     * 展示 `Omni/OmniDownload` 会让用户在文件管理器里按这个路径找、然后找不到 ——
-     * 展示值与真实位置必须一致。
+     * 直接就是相对卷根的目录，所以文件真实路径是 `/storage/emulated/0/Download/`。
      *
      * ## 为什么省略 `/storage/emulated/0` 前缀
      *
@@ -81,15 +77,15 @@ object OmniPaths {
     // ---------------------------------------------------------------- 转换
 
     /** 转换产物的相对路径 */
-    const val CONVERT_RELATIVE_DIR: String = "Omni/格式转换"
+    const val CONVERT_RELATIVE_DIR: String = "Download/Conversion"
 
     /** 转换产物的回退相对路径 */
-    const val CONVERT_FALLBACK_RELATIVE_DIR: String = "Download/Omni/格式转换"
+    const val CONVERT_FALLBACK_RELATIVE_DIR: String = "Download/Conversion"
 
     /**
      * 转换产物的默认展示路径。
      *
-     * 与 [DOWNLOAD_DISPLAY_PATH] 同理：展示真实落盘位置（`Download/Omni/格式转换`），
+     * 与 [DOWNLOAD_DISPLAY_PATH] 同理：展示真实落盘位置（`Download/Conversion`），
      * 省掉 `/storage/emulated/0` 前缀但保留 `Download` —— 用户要能在文件管理器里按图索骥。
      */
     const val CONVERT_DISPLAY_PATH: String = CONVERT_FALLBACK_RELATIVE_DIR
