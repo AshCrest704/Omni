@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -505,9 +504,7 @@ private fun InputCard(
 
             GlassTextField(
                 state = textState,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .widthIn(max = 320.dp),
+                modifier = Modifier.fillMaxWidth(),
                 label = "链接",
                 useLabelAsPlaceholder = true,
                 lineLimits = TextFieldLineLimits.MultiLine(

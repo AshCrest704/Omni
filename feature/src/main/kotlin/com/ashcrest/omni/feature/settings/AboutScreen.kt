@@ -1,7 +1,13 @@
 // 关于页。
 //
-// 三层结构：背景效果、Logo 区、卡片列表。
-// 开放源代码许可内联展开；分组用 GlassCard。
+// 结构对齐 Miuix 官方示例 AboutPage：
+// 1. `BgEffectBackground` 铺满整屏，随滚动整体淡出；
+// 2. logo 区与列表区由 `Layout` 叠放，由 `Layout` 量出 logo 高度写回 spacer；
+// 3. 列表是唯一滚动容器，首项 spacer 让出 logo 区；
+// 4. 右侧 `VerticalScrollBar` 与本页 `LazyColumn` 共用滚动状态。
+// logo 只按滚动进度淡出 + 轻微缩放，与 demo 一致，不做位移。
+
+@file:OptIn(ExperimentalScrollBarApi::class)
 
 package com.ashcrest.omni.feature.settings
 
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,17 +47,20 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ashcrest.omni.core.ui.component.GroupGutter
-import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
+import com.ashcrest.omni.core.ui.component.TopBarIconButton
 import com.ashcrest.omni.core.ui.component.effect.BgEffectBackground
 import com.ashcrest.omni.core.ui.component.horizontalCutoutPadding
 import com.ashcrest.omni.core.ui.component.overScrollVertical
@@ -63,6 +73,8 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.VerticalScrollBar
+import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurDefaults
@@ -71,11 +83,11 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -86,28 +98,12 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 /**
  * 关于页。
  *
- * ## 三层结构
+ * ## 为什么单独搭 `Scaffold` 而不走 [SettingsPage]
  *
- * 1. **动态背景**：`BgEffectBackground(isOs3Effect = true)` 的 OS3 着色器，
- *    铺满整屏并随滚动整体淡出（`alpha = { 1f - scrollProgress }`）。
- * 2. **logo 层**：图标 + 名称 + 版本号。随滚动**上移**（`translationY` 视差跟随）
- *    并按分档曲线渐隐 + 轻微缩放：版本号先淡（0.05 起）、名称次之（0.20 起）、
- *    图标最后（0.35 起）。名称上挂了 `textureBlur`，采样下面的动态背景，做出「玻璃字」的观感。
- * 3. **列表层**：`LazyColumn` 盖在 logo 上，第一项是与 logo 等高的透明占位，
- *    所以滚动时列表内容会从 logo 上方滑过，顶栏在进度到 0.45 时显示标题。
- *
- * ## 为什么 logo 用 `onSizeChanged` 量高度而不是写死
- *
- * 系统字号、界面缩放都会改变「Omni / 版本号」两行文字的高度。
- * 写死 dp 会在放大字号时让第一张卡片压住版本号；量一次真实高度，
- * 占位项与 logo 永远严丝合缝。
- *
- * ## 关于页不接入 `SettingsPage`
- *
- * [SettingsPage] 的 `LazyColumn` 从顶栏下方开始、背景是纯 surface，
- * 无法承载「logo 在列表之下渐隐」和「动态背景」。
- * 这里自己搭 `Scaffold`，但顶栏、返回按钮、滚动行为、玻璃采样链路
- * 与 [SettingsPage] 完全一致（`GlassTopAppBar` + `GlassIconButton` + `layerBackdrop`）。
+ * [SettingsPage] 的列表从顶栏下方开始、背景是纯 surface，
+ * 承载不了「logo 在列表之下渐隐」与「动态背景」。
+ * 顶栏、返回按钮、滚动行为与玻璃采样链仍与 [SettingsPage] 保持一致
+ * （`GlassTopAppBar` + `TopBarIconButton` + `layerBackdrop`）。
  */
 @Composable
 fun AboutScreen(
@@ -121,28 +117,15 @@ fun AboutScreen(
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
     val shaderSupported = remember { isRuntimeShaderSupported() }
 
-    // 两份采样源，与 Miuix 官方 AboutPage 的分层完全对应：
-    //
-    // - `contentBackdrop`：录制**整页内容**（动态背景 + 滚动中的卡片），给顶栏 / 玻璃按钮采样。
-    //   少了它，顶栏只能采样到背景色斑，卡片从顶栏下方滑过时不会有「内容被模糊」的观感。
-    // - `logoBackdrop`：只录制着色器那一层，给 logo 的 `textureBlur` 用。
-    //   如果 logo 也采 `contentBackdrop`，而 logo 自己正被录进那一层 → **自采样**，
-    //   边缘会出现拖影（Miuix 文档「LayerBackdrop 不能采样自己的录制层」）。
-    //
-    // 两者都必须带不透明底色：玻璃采到透明层会退化成黑色涂抹块。
+    // 两份采样源：
+    // - `contentBackdrop`：录制整页内容（背景 + 滚动中的卡片），给顶栏 / 玻璃按钮采样；
+    // - `logoBackdrop`：只录制着色器那一层，给 logo 的 `textureBlur` 用，避免自采样。
     val contentBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
     val logoBackdrop = rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
-    // 不支持 AGSL 时把顶部采样源传 null，顶栏 / 按钮自动回退为实心填充
     val samplingBackdrop = contentBackdrop.takeIf { shaderSupported }
 
     // 滚动进度：0 = 顶部，1 = logo 区完全被顶出。
-    //
-    // 刻意**不在组合阶段解引用**这个 State（不写 `by scrollProgress`）：
-    // 它每帧都在变，组合期读取会让整个关于页逐帧重组。
-    // 这里只持有 State 对象，真正的读取发生在
-    //   - `graphicsLayer { }` 的绘制阶段（logo 渐隐）
-    //   - `BgEffectBackground(alpha = { })` 的绘制阶段（背景淡出）
-    //   - 顶栏里另一层 `computedStateOf { >= 0.45f }`（只在跨阈值时翻转一次）
+    // 刻意不在组合阶段解引用（不写 `by scrollProgress`）：真正的读取发生在绘制阶段。
     val scrollProgressState = remember(listState) {
         computedStateOf {
             when {
@@ -166,7 +149,6 @@ fun AboutScreen(
         // 透明容器：底色由内容层的动态背景自己画，避免转场时遮住下层页面
         containerColor = Color.Transparent,
         topBar = {
-            // 只在跨过 0.45 这一个阈值时翻转，因此这里读 State 不会逐帧重组
             val showTitle by remember {
                 computedStateOf { scrollProgressState.value >= 0.45f }
             }
@@ -178,12 +160,9 @@ fun AboutScreen(
                 title = "关于",
                 // 二级页没有大标题展开的语义，固定紧凑态
                 expandable = false,
-                // 渐进式模糊：需要非空 backdrop + 运行时 shader 支持；
-                // 小窗 / 分屏下按 rememberAllowProgressiveBlur 降级（见其注释）
                 progressiveBlur = shaderSupported && allowProgressiveBlur,
                 backdrop = samplingBackdrop,
                 scrollBehavior = scrollBehavior,
-                // 悬浮玻璃按钮：内容不足一屏时也能靠「上滑粘滞」触发
                 isContentScrolled = isContentScrolled,
                 titleAlpha = { titleAlpha },
                 navigationIcon = {
@@ -212,6 +191,18 @@ fun AboutScreen(
     }
 }
 
+/**
+ * 关于页内容层。
+ *
+ * 布局与 Miuix 官方 AboutPage 一致：
+ * - `Layout` 有两个子项，第一项是 logo（带 logo 内边距），
+ *   第二项是 `Box(fillMaxSize)`（列表 + 滚动条）；
+ * - 测量时先量 logo，把高度写进 [logoHeightPx]，两个子项都从 (0, 0) 叠放；
+ * - 列表首项用 `layout` 撑出「logo 高度 - 顶部 inset + 间距」，正好让出 logo 区。
+ *
+ * 用 `Layout` 量高度而不是 `onSizeChanged`：少一层嵌套 Column，
+ * 也不存在「测量层与位移层互相污染」的问题。
+ */
 @Composable
 private fun AboutContent(
     innerPadding: PaddingValues,
@@ -225,19 +216,22 @@ private fun AboutContent(
     shaderSupported: Boolean,
 ) {
     val isInDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val density = LocalDensity.current
     var logoHeightPx by remember { mutableIntStateOf(0) }
     val topInset = innerPadding.calculateTopPadding()
-    // 启动器图标：`getApplicationIcon` 走 PackageManager，返回的是系统处理过的自适应图标
-    // （含背景层与系统遮罩），比直接画 `ic_launcher_foreground` 更接近桌面观感。
-    // 图标资源在 :app 模块，feature 模块编译期拿不到它的 R，只能运行时取。
+    val logoContentPadding = remember(innerPadding) {
+        object : PaddingValues by innerPadding {
+            override fun calculateTopPadding() = innerPadding.calculateTopPadding() + LogoTopGap
+            override fun calculateBottomPadding() = 0.dp
+        }
+    }
+
+    // 启动器图标走 PackageManager：图标资源在 :app 模块，feature 模块编译期拿不到它的 R。
     // 按目标显示尺寸（px）渲染位图，避免二次缩放糊边。
     val context = LocalContext.current
-    val iconSizePx = with(density) { AppIconSize.roundToPx() }
+    val iconSizePx = with(LocalDensity.current) { AppIconSize.roundToPx() }
     val appIcon = remember(context, iconSizePx) { loadAppIcon(context, iconSizePx) }
 
     // 玻璃字的三段混色：深浅两套，取自 Miuix 示例的 logoBlend 取值。
-    // 作用是在模糊后的背景上把文字「烧」出彩色边缘，不是普通着色。
     val logoBlend = remember(isInDark) {
         if (isInDark) {
             listOf(
@@ -261,267 +255,263 @@ private fun AboutContent(
         isFullSize = true,
         modifier = Modifier
             .fillMaxSize()
-            // 兜底底色：`BgEffectBackground` 在不支持 AGSL 时会退化成裸 Box（只画 content），
-            // 而本页 `Scaffold.containerColor` 是透明，少了这层就会露出下层页面。
-            // 支持 shader 时着色器自己会先铺一层不透明 surface，这层无副作用。
+            // 兜底底色：不支持 AGSL 时 `BgEffectBackground` 退化成裸 Box，
+            // 而本页 `Scaffold.containerColor` 是透明，少了这层会露出下层页面。
             .background(MiuixTheme.colorScheme.surface)
-            // 整页内容进顶栏的采样层（必须在 background 之后，底色才一起进录制）
             .layerBackdrop(contentBackdrop),
-        // 背景层同时作为 logo 玻璃字的采样源
         bgModifier = Modifier.layerBackdrop(logoBackdrop),
-        // 滚动到 logo 区之外时整块背景淡出，露出下面的纯 surface
         alpha = { 1f - scrollProgressProvider() },
     ) {
-        // logo 层：随滚动整体上移（与列表同速），并按分档曲线渐隐 + 轻微缩放
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                // **测量与位移必须分开**：
-                // `onSizeChanged` 要量的是「静止时的整块 logo 高度」，
-                // 所以它必须挂在**没有 graphicsLayer 位移**的这一层上。
-                // 若把 onSizeChanged 和 translationY 挂在同一个 modifier 上，
-                // 位移会改变后续测量的基准，spacer 高度与位移量互相污染 ——
-                // 表现为 spacer 偏小、卡片压到 logo 上（GlassCard 半透明会透出 logo）。
-                .onSizeChanged { logoHeightPx = it.height }
-                .padding(top = topInset + LogoTopGap),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // 内层才做位移：位移只影响绘制位置，不影响上面那层的测量结果
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 位移在绘制阶段算：进度每帧都变，读点落在这里不会触发重组。
-                    // 位移量取「占位项高度 × 进度」——占位项正是列表用来让出 logo 的那段距离，
-                    // 所以 logo 与列表内容**同速**上移（不是钉住只淡出），走完即完全离场。
-                    .graphicsLayer {
-                        // 位移量 = 占位高度（logo 整块 + 列表间距）× 进度，
-                        // 与 spacer 的口径完全一致，所以 logo 与列表严格同速上移
-                        translationY = -(logoHeightPx.toFloat() +
-                            with(density) { LogoListGap.toPx() }) *
-                            scrollProgressProvider() * LOGO_SCROLL_FACTOR
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                Column(
                     modifier = Modifier
-                        .size(AppIconSize)
-                        .graphicsLayer {
-                            val progress = ((scrollProgressProvider() - 0.35f) / 0.15f).coerceIn(0f, 1f)
-                            alpha = 1f - progress
-                            scaleX = 1f - progress * 0.05f
-                            scaleY = 1f - progress * 0.05f
-                        }
-                        // 图标容器的底色必须跟随深浅模式：
-                        // 自适应图标（getApplicationIcon 返回的 AdaptiveIconDrawable）是正方形位图，
-                        // 它的圆角由系统遮罩裁出。此前固定用 Color.White 打底，深色模式下图标自身
-                        // 背景是 #242424（values-night/colors.xml 的 omni_launcher_background），
-                        // 方形位图覆盖不到 squircle 圆角 → 圆角处露出白底，形成一圈白色毛边。
-                        // 这里与启动器图标背景色保持一致（深色 #242424 / 浅色白），消除该边缘。
-                        .squircleSurface(
-                            if (isInDark) AppIconBackdropDark else Color.White,
-                            cornerRadius = AppIconCornerRadius,
-                        ),
+                        .fillMaxWidth()
+                        .padding(logoContentPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    // 真正的启动器图标：`getApplicationIcon` 会返回系统处理好的自适应图标
-                    // （含背景层与系统遮罩），比单独画 `ic_launcher_foreground` 更接近桌面观感。
-                    // 图标资源在 :app 模块，feature 模块编译期看不到它的 R，只能运行时取。
-                    if (appIcon != null) {
-                        Image(
-                            bitmap = appIcon,
-                            contentDescription = "Omni 图标",
-                            modifier = Modifier.size(AppIconSize),
-                        )
-                    }
-                }
-
-                Text(
-                    modifier = Modifier
-                        .padding(top = 12.dp, bottom = 5.dp)
-                        .graphicsLayer {
-                            val progress = ((scrollProgressProvider() - 0.20f) / 0.15f).coerceIn(0f, 1f)
-                            alpha = 1f - progress
-                            scaleX = 1f - progress * 0.05f
-                            scaleY = 1f - progress * 0.05f
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(AppIconSize)
+                            .graphicsLayer {
+                                val progress = ((scrollProgressProvider() - 0.35f) / 0.15f).coerceIn(0f, 1f)
+                                alpha = 1f - progress
+                                scaleX = 1f - progress * 0.05f
+                                scaleY = 1f - progress * 0.05f
+                            }
+                            // 容器底色跟随深浅模式：自适应图标是方形位图，
+                            // 圆角由系统遮罩裁出，容器底色不同色会在圆角处露出异色边缘。
+                            .squircleSurface(
+                                if (isInDark) AppIconBackdropDark else Color.White,
+                                cornerRadius = AppIconCornerRadius,
+                            ),
+                    ) {
+                        if (appIcon != null) {
+                            Image(
+                                bitmap = appIcon,
+                                contentDescription = "Omni 图标",
+                                modifier = Modifier.size(AppIconSize),
+                            )
                         }
-                        .then(
-                            if (shaderSupported) {
-                                Modifier.textureBlur(
-                                    backdrop = logoBackdrop,
-                                    shape = RoundedCornerShape(16.dp),
-                                    blurRadius = 100f,
-                                    colors = BlurDefaults.blurColors(blendColors = logoBlend),
-                                    contentBlendMode = BlendMode.DstIn,
-                                )
-                            } else {
-                                Modifier
+                    }
+
+                    Text(
+                        modifier = Modifier
+                            .padding(top = 12.dp, bottom = 5.dp)
+                            .graphicsLayer {
+                                val progress = ((scrollProgressProvider() - 0.20f) / 0.15f).coerceIn(0f, 1f)
+                                alpha = 1f - progress
+                                scaleX = 1f - progress * 0.05f
+                                scaleY = 1f - progress * 0.05f
+                            }
+                            .then(
+                                if (shaderSupported) {
+                                    Modifier.textureBlur(
+                                        backdrop = logoBackdrop,
+                                        shape = RoundedCornerShape(16.dp),
+                                        blurRadius = 100f,
+                                        colors = BlurDefaults.blurColors(blendColors = logoBlend),
+                                        contentBlendMode = BlendMode.DstIn,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        text = "Omni",
+                        color = MiuixTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 35.sp,
+                    )
+
+                    Text(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                val progress = ((scrollProgressProvider() - 0.05f) / 0.15f).coerceIn(0f, 1f)
+                                alpha = 1f - progress
+                                scaleX = 1f - progress * 0.05f
+                                scaleY = 1f - progress * 0.05f
                             },
-                        ),
-                    text = "Omni",
-                    color = MiuixTheme.colorScheme.onBackground,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 35.sp,
-                )
-
-                Text(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val progress = ((scrollProgressProvider() - 0.05f) / 0.15f).coerceIn(0f, 1f)
-                            alpha = 1f - progress
-                            scaleX = 1f - progress * 0.05f
-                            scaleY = 1f - progress * 0.05f
-                        },
-                    text = "全能媒体下载与文件转换",
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                )
-
-                // 版本号：格式 `版本名（versionCode）`，例如 `1.0.0（32）`。
-                // 单独一行放在副标题下方 —— 版本信息不再单独占一张卡片
-                // （关于页只保留「项目」与「开放源代码许可」两组，避免信息碎片化）。
-                Text(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .graphicsLayer {
-                            val progress = ((scrollProgressProvider() - 0.05f) / 0.15f).coerceIn(0f, 1f)
-                            alpha = 1f - progress
-                            scaleX = 1f - progress * 0.05f
-                            scaleY = 1f - progress * 0.05f
-                        },
-                    text = "$versionName（$versionCode）",
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                )
-                }
-            }
-
-        // 列表层：盖在 logo 之上，第一项是与 logo 等高的透明占位
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                // 横屏缺口 / 侧边导航栏让位（独立页面自己避让一次）
-                .horizontalCutoutPadding()
-                .scrollEndHaptic()
-                // 回写过滚位移，顶栏才知道「用户上滑了」
-                .overScrollVertical(scrollBehavior)
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
-            contentPadding = PaddingValues(top = topInset),
-        ) {
-            item(key = LogoSpacerKey) {
-                // 占位高度 = logo 整块高度（含顶部留白，由 onSizeChanged 量得）+ 列表与 logo 的间距。
-                //
-                // **不要再减 topInset**：`logoHeightPx` 已经是「含 padding(top = topInset + LogoTopGap)」
-                // 的完整高度，而 LazyColumn 自己的 contentPadding.top 也是 topInset，
-                // 两者相减会把占位压短一个 inset 的量 —— 卡片就会压到 logo 上。
-                val spacerHeight = with(density) { logoHeightPx.toDp() } + LogoListGap
-                Spacer(Modifier.height(spacerHeight.coerceAtLeast(0.dp)))
-            }
-
-            // 项目链接在前，许可在后。
-            item(key = "project_links") {
-                val uriHandler = LocalUriHandler.current
-                SmallTitle(text = "项目")
-                GlassCard(
-                    modifier = Modifier
-                        .padding(horizontal = GroupGutter)
-                        .padding(bottom = GroupGutter),
-                ) {
-                    LinkRow(
-                        title = "项目主页",
-                        summary = OMNI_PROJECT_URL.removePrefix("https://"),
-                        onClick = { uriHandler.openUri(OMNI_PROJECT_URL) },
+                        text = "全能媒体下载与文件转换",
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
                     )
-                    LinkRow(
-                        title = "问题反馈",
-                        summary = "报告 bug 或提出建议",
-                        onClick = { uriHandler.openUri("$OMNI_PROJECT_URL/issues") },
+
+                    Text(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .graphicsLayer {
+                                val progress = ((scrollProgressProvider() - 0.05f) / 0.15f).coerceIn(0f, 1f)
+                                alpha = 1f - progress
+                                scaleX = 1f - progress * 0.05f
+                                scaleY = 1f - progress * 0.05f
+                            },
+                        text = "$versionName（$versionCode）",
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
                     )
                 }
-            }
 
-            // 开放源代码许可。
-            //
-            // **不做折叠展开**，直接一个
-            // `SmallTitle` + `GlassCard` + 每行一个可点击条目（名称 + 协议 + 链接）。
-            //
-            // 早期版本用了「折叠面板 + 分组标签 + 大段说明文字」，信息密度虽高但观感杂乱，
-            // 而且要点击两次才能看到内容。Miuix 的 `ArrowPreference` 本身就是为
-            // 「一行一个可跳转条目」设计的，直接用即可。
-            item(key = "licenses") {
-                val uriHandler = LocalUriHandler.current
-                SmallTitle(text = "开放源代码许可")
-                GlassCard(
-                    modifier = Modifier
-                        .padding(horizontal = GroupGutter)
-                        .padding(bottom = GroupGutter),
-                ) {
-                    RuntimeLibraries.forEach { item ->
-                        ArrowPreference(
-                            title = item.name,
-                            summary = "${item.license} · ${item.usage}",
-                            onClick = { uriHandler.openUri(item.url) },
-                        )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // 横屏缺口 / 侧边导航栏让位（独立页面自己避让一次）
+                            .horizontalCutoutPadding()
+                            .scrollEndHaptic()
+                            // 回写过滚位移，顶栏才知道「用户上滑了」
+                            .overScrollVertical(scrollBehavior)
+                            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                        // 与 demo 一致：过滚表现交给顶栏滚动行为，不再叠加默认 overscroll
+                        overscrollEffect = null,
+                        contentPadding = PaddingValues(top = topInset),
+                    ) {
+                        item(key = LogoSpacerKey) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .layout { measurable, constraints ->
+                                        // 口径与 demo 相同：logo 高度已含顶部 inset，
+                                        // 列表自身还有 contentPadding.top，所以要减掉一份。
+                                        val totalHeight = (
+                                            logoHeightPx -
+                                                topInset.roundToPx() +
+                                                LogoListGap.roundToPx()
+                                            ).coerceAtLeast(0)
+                                        val placeable = measurable.measure(
+                                            constraints.copy(minHeight = totalHeight, maxHeight = totalHeight),
+                                        )
+                                        layout(placeable.width, placeable.height) {
+                                            placeable.place(0, 0)
+                                        }
+                                    },
+                            )
+                        }
+
+                        // 项目链接在前，许可在后。
+                        item(key = "project_links") {
+                            val uriHandler = LocalUriHandler.current
+                            SmallTitle(text = "项目")
+                            GlassCard(
+                                modifier = Modifier
+                                    .padding(horizontal = GroupGutter)
+                                    .padding(bottom = GroupGutter),
+                            ) {
+                                LinkRow(
+                                    title = "项目主页",
+                                    summary = OMNI_PROJECT_URL.removePrefix("https://"),
+                                    onClick = { uriHandler.openUri(OMNI_PROJECT_URL) },
+                                )
+                                LinkRow(
+                                    title = "问题反馈",
+                                    summary = "报告 bug 或提出建议",
+                                    onClick = { uriHandler.openUri("$OMNI_PROJECT_URL/issues") },
+                                )
+                            }
+                        }
+
+                        // 开放源代码许可：一行一个可跳转条目，不做折叠展开。
+                        item(key = "licenses") {
+                            val uriHandler = LocalUriHandler.current
+                            SmallTitle(text = "开放源代码许可")
+                            GlassCard(
+                                modifier = Modifier
+                                    .padding(horizontal = GroupGutter)
+                                    .padding(bottom = GroupGutter),
+                            ) {
+                                RuntimeLibraries.forEach { item ->
+                                    ArrowPreference(
+                                        title = item.name,
+                                        summary = "${item.license} · ${item.usage}",
+                                        onClick = { uriHandler.openUri(item.url) },
+                                    )
+                                }
+                            }
+
+                            // 参考项目单独一张卡：它们不是依赖，混在一起会让人误以为打进包里了。
+                            SmallTitle(text = "参考项目")
+                            GlassCard(
+                                modifier = Modifier
+                                    .padding(horizontal = GroupGutter)
+                                    .padding(bottom = GroupGutter),
+                            ) {
+                                ReferenceProjects.forEach { item ->
+                                    ArrowPreference(
+                                        title = item.name,
+                                        summary = "${item.license} · ${item.usage}",
+                                        onClick = { uriHandler.openUri(item.url) },
+                                    )
+                                }
+                            }
+
+                            Text(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = GroupGutter)
+                                    .padding(bottom = GroupGutter),
+                                text = "各组件协议以对应项目仓库的 LICENSE 为准。" +
+                                    "FFmpegKitNext 自带的开源许可全文随 APK 分发（res/raw/license_*.txt）；" +
+                                    "本构建为 LGPL 变体，未启用 GPL 组件（不含 x264 / x265）。",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+
+                        item(key = "disclaimer") {
+                            GlassCard(
+                                modifier = Modifier
+                                    .padding(horizontal = GroupGutter)
+                                    .padding(top = GroupGutter),
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        text = "免责声明",
+                                        style = MiuixTheme.textStyles.subtitle,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = "本应用仅提供技术工具，不存储、不分发任何内容。" +
+                                            "请仅下载您拥有权利或已获授权的内容，并遵守各平台的服务条款。" +
+                                            "因使用本应用产生的任何法律责任由使用者自行承担。",
+                                        style = MiuixTheme.textStyles.footnote1,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    )
+                                }
+                            }
+                        }
+
+                        item(key = "bottom") { PageBottomSpacer() }
                     }
-                }
 
-                // 参考项目单独一张卡：它们不是依赖，混在一起会让人误以为打进包里了。
-                SmallTitle(text = "参考项目")
-                GlassCard(
-                    modifier = Modifier
-                        .padding(horizontal = GroupGutter)
-                        .padding(bottom = GroupGutter),
-                ) {
-                    ReferenceProjects.forEach { item ->
-                        ArrowPreference(
-                            title = item.name,
-                            summary = "${item.license} · ${item.usage}",
-                            onClick = { uriHandler.openUri(item.url) },
-                        )
-                    }
+                    VerticalScrollBar(
+                        adapter = rememberScrollBarAdapter(listState),
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight(),
+                        trackPadding = PaddingValues(top = topInset),
+                        topAppBarScrollBehavior = scrollBehavior,
+                    )
                 }
-
-                Text(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = GroupGutter)
-                        .padding(bottom = GroupGutter),
-                    text = "各组件协议以对应项目仓库的 LICENSE 为准。" +
-                        "FFmpegKitNext 自带的开源许可全文随 APK 分发（res/raw/license_*.txt）；" +
-                        "本构建为 LGPL 变体，未启用 GPL 组件（不含 x264 / x265）。",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
+            },
+        ) { measurables, constraints ->
+            val relaxed = constraints.copy(minWidth = 0, minHeight = 0)
+            val logoPlaceable = measurables[0].measure(relaxed)
+            if (logoHeightPx != logoPlaceable.height) {
+                logoHeightPx = logoPlaceable.height
             }
-
-            item(key = "disclaimer") {
-                GlassCard(
-                    modifier = Modifier
-                        .padding(horizontal = GroupGutter)
-                        .padding(top = GroupGutter),
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "免责声明",
-                            style = MiuixTheme.textStyles.subtitle,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "本应用仅提供技术工具，不存储、不分发任何内容。" +
-                                "请仅下载您拥有权利或已获授权的内容，并遵守各平台的服务条款。" +
-                                "因使用本应用产生的任何法律责任由使用者自行承担。",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                }
+            val listPlaceable = measurables[1].measure(relaxed)
+            val width = constraints.constrainWidth(maxOf(logoPlaceable.width, listPlaceable.width))
+            val height = constraints.constrainHeight(maxOf(logoPlaceable.height, listPlaceable.height))
+            layout(width, height) {
+                logoPlaceable.placeRelative(0, 0)
+                listPlaceable.placeRelative(0, 0)
             }
-
-            item(key = "bottom") { PageBottomSpacer() }
         }
     }
 }
@@ -572,29 +562,13 @@ private val LogoSpacerKey = "logoSpacer"
 /** logo 与第一张卡片之间的呼吸空间。 */
 private val LogoListGap = 40.dp
 
-/**
- * logo 区顶部留白（在系统栏 inset 之上额外加的距离）。
- *
- * 取 52.dp，让图标不贴着顶栏下沿。
- */
+/** logo 区顶部留白（在系统栏 inset 之上额外加的距离），让图标不贴着顶栏下沿。 */
 private val LogoTopGap = 52.dp
-
-/**
- * logo 上移速度相对列表滚动的倍率。
- *
- * `1f` = 与列表内容同速（真正的「跟着滚上去」）。
- * 取 `1f` 而不是 `<1f` 的视差系数，是因为图标在进度 0.5 就完全淡出了：
- * 若再减速，用户看到的位移会更短，又会回到「几乎钉在原地」的观感。
- */
-private const val LOGO_SCROLL_FACTOR = 1f
 
 /** 关于页顶部图标容器的边长。 */
 private val AppIconSize = 88.dp
 
-/**
- * 图标容器圆角。`24.dp` 是 Miuix 示例 `squircleSurface(Color.White, 24.dp)` 的取值，
- * 与 88.dp 的容器比例接近启动器图标在桌面上的观感。
- */
+/** 图标容器圆角，与 Miuix 示例 `squircleSurface(Color.White, 24.dp)` 的取值一致。 */
 private val AppIconCornerRadius = 24.dp
 
 /**
@@ -609,9 +583,7 @@ private val AppIconBackdropDark = Color(0xFF242424)
 /**
  * 第三方组件清单。
  *
- * **协议来源**：`gradle/libs.versions.toml` 的实际坐标 + 各自 POM 的 `<licenses>` 声明
- * （Miuix / FFmpegKit / HiddenApiBypass / Timber / OkHttp / Coil / Room / DataStore /
- * Hilt / WorkManager / DocumentFile / kotlinx / Jsoup 均已逐条核对）。
+ * 协议来源：`gradle/libs.versions.toml` 的实际坐标 + 各自 POM 的 license 声明。
  * 版本号刻意不写死在这里 —— 它们随 `libs.versions.toml` 变动，写死必然过期。
  */
 private val RuntimeLibraries = listOf(
@@ -632,14 +604,10 @@ private val RuntimeLibraries = listOf(
 
 /**
  * 开发时参考过的项目（**不是依赖**，不会被编译进 APK）。
- *
- * 液态玻璃文件保留文件头的 `SPDX-License-Identifier: Apache-2.0`。
- * 许可证区分对判断合规性很重要。
  */
 private val ReferenceProjects = listOf(
     LicenseItem("Miuix 官方示例", "Apache-2.0", "OS3 背景效果与页面结构", "https://github.com/compose-miuix-ui/miuix"),
     LicenseItem("Mishka", "GPL-3.0", "设计参考（未复制其 GPL 代码）", "https://github.com/YuKongA/Mishka"),
-    LicenseItem("AndroidLiquidGlass", "Apache-2.0", "液态玻璃绘制实现", "https://github.com/Kyant0/AndroidLiquidGlass"),
     LicenseItem("OmniDownloader", "MIT", "抖音 WebView 捕获方案", "https://github.com/baishu136/OmniDownloader"),
 )
 
@@ -648,16 +616,10 @@ private val ReferenceProjects = listOf(
 /**
  * 取本应用的启动器图标并转成 [ImageBitmap]。
  *
- * ## 为什么走 `PackageManager.getApplicationIcon` 而不是 `painterResource`
- *
- * 1. **模块边界**：图标资源（`@mipmap/ic_launcher` / `@drawable/ic_launcher_foreground`）
- *    住在 `:app` 模块，`feature:feature-settings` 在编译期看不到它的 `R`。
- * 2. **自适应图标**：`ic_launcher.xml` 是 `adaptive-icon`，只取 `foreground` 层单独渲染
- *    会丢掉背景色、也拿不到系统的圆形/圆角遮罩，观感与桌面图标不一致。
- *    `getApplicationIcon` 返回的是系统已合成的 `AdaptiveIconDrawable`，画出来就是桌面那个图标。
- *
- * 位图按调用方给的 [sizePx] 正方形渲染，Compose 侧 1:1 显示，不做二次缩放。
- * 失败（资源缺失 / OOM）返回 null，调用方跳过图标绘制，不影响页面其余部分。
+ * 走 `PackageManager.getApplicationIcon` 而不是 `painterResource`：
+ * 图标资源住在 `:app` 模块，feature 模块编译期看不到它的 `R`；
+ * 且它返回的是系统已合成的自适应图标，与桌面观感一致。
+ * 失败（资源缺失 / OOM）返回 null，调用方跳过图标绘制。
  */
 private fun loadAppIcon(context: Context, sizePx: Int): ImageBitmap? = runCatching {
     val drawable = context.packageManager.getApplicationIcon(context.packageName)
