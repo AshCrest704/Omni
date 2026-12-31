@@ -647,7 +647,7 @@ private fun ResultSection(
             Column(modifier = Modifier.padding(16.dp)) {
                 Row {
                     MediaThumbnail(
-                        url = media.cover,
+                        model = media.cover,
                         size = 64.dp,
                         cornerRadius = 10.dp,
                         contentDescription = media.title,

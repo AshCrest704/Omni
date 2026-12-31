@@ -1,5 +1,7 @@
 package com.ashcrest.omni.core.converter
 
+import com.ashcrest.omni.core.database.ConvertTaskEntity
+
 /**
  * 支持的转换目标格式。
  *
@@ -184,6 +186,22 @@ enum class TargetFormat(
         fun fromKey(key: String?): TargetFormat? =
             entries.firstOrNull { it.key == key }
     }
+
+    /**
+     * 产物的媒体展示类型（供缩略图判断是否尝试加载画面）。
+     *
+     * 必须以**产物 MIME** 为准，而不是 [kind]：
+     * - `DOC_TO_PNG` 的 `kind` 是 DOCUMENT，但产物是图片；
+     * - `IMAGE_TO_PDF` 的 `kind` 是 IMAGE，但产物是 PDF。
+     */
+    val mediaOutputKind: FormatKind?
+        get() = when {
+            mimeType.startsWith("video/") -> FormatKind.VIDEO
+            // GIF / 动态 WebP：以 image/* 输出，但按视频处理（播放角标）
+            kind == FormatKind.VIDEO -> FormatKind.VIDEO
+            mimeType.startsWith("image/") -> FormatKind.IMAGE
+            else -> null
+        }
 }
 
 /** 内容大类 */
@@ -359,9 +377,20 @@ data class ConvertRequest(
  *
  * 默认命名规则各引擎一致，统一在此实现，避免每个引擎各写一份。
  */
-internal fun ConvertRequest.defaultOutputName(): String {
-    val base = sourceName.substringBeforeLast('.', sourceName)
-    return "$base.${target.extension}"
+fun defaultOutputName(sourceName: String, targetExtension: String): String {
+    val base = sourceName.substringBeforeLast('.', sourceName).ifBlank { sourceName }
+    return "$base.$targetExtension"
+}
+
+fun ConvertRequest.defaultOutputName(): String =
+    defaultOutputName(sourceName, target.extension)
+
+/** 一条转换记录对应产物的展示文件名（老记录没有 outputName 时按默认命名推导）。 */
+fun ConvertTaskEntity.resolvedOutputName(): String {
+    if (outputName.isNotBlank()) return outputName
+    val ext = TargetFormat.fromKey(targetFormat)?.extension
+        ?: sourceName.substringAfterLast('.', "")
+    return defaultOutputName(sourceName, ext)
 }
 
 /**

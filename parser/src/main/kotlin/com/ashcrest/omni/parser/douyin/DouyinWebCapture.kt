@@ -237,7 +237,7 @@ private fun isTargetItem(node: JsonObject, targetId: String): Boolean {
 
 /** `video` 节点里是否存在 http(s) 可用的播放地址 */
 private fun hasPlayableAddress(video: JsonObject): Boolean {
-    for (key in PLAY_ADDRESS_KEYS) {
+    for (key in DouyinConstants.PLAY_ADDR_KEYS) {
         val urls = video.objectFrom(key)?.at("url_list").strings()
         if (urls.isNotEmpty()) return true
     }
@@ -250,18 +250,6 @@ private fun hasPlayableAddress(video: JsonObject): Boolean {
     }
     return false
 }
-
-/** 与 [DouyinMapper] 的候选 key 保持一致 */
-private val PLAY_ADDRESS_KEYS = listOf(
-    "play_addr",
-    "playAddr",
-    "play_addr_h264",
-    "playAddrH264",
-    "play_addr_265",
-    "playAddrH265",
-    "play_addr_bytevc1",
-    "playAddrBytevc1",
-)
 
 /** 单条响应正文的长度上限：超过这个量级的一定不是详情接口（多半是推荐流/注释） */
 private const val MAX_RESPONSE_CHARS = 2_000_000

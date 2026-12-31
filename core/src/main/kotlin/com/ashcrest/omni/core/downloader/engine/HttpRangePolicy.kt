@@ -1,5 +1,6 @@
 package com.ashcrest.omni.core.downloader.engine
 
+import com.ashcrest.omni.core.downloader.DownloadLimits
 import java.io.IOException
 import okhttp3.Response
 
@@ -231,7 +232,7 @@ object ChunkPlanner {
      * 设置页「单文件分片」的最高档就是 16，`DownloadManager.resolveThreads`
      * 直接引用这个常量，避免「UI 显示 16 片、实际只切 8 片」的两套上限。
      */
-    const val MAX_PARTS = 16
+    const val MAX_PARTS = DownloadLimits.MAX_THREADS_PER_FILE
 
     data class Part(val index: Int, val start: Long, val end: Long) {
         val length: Long get() = end - start + 1

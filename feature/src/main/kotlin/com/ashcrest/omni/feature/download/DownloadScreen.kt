@@ -6,7 +6,6 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -820,12 +819,14 @@ private fun TaskCard(
             // 左：封面
             startAction = {
                 MediaThumbnail(
-                    url = entity.cover,
+                    model = entity.cover,
                     size = 52.dp,
                     cornerRadius = 12.dp,
                     contentDescription = entity.title,
-                    modifier = Modifier.clickable(enabled = canPreview) {
-                        openWithSystem(context, entity.outputUri)
+                    onClick = if (canPreview) {
+                        { openWithSystem(context, entity.outputUri) }
+                    } else {
+                        null
                     },
                 )
             },

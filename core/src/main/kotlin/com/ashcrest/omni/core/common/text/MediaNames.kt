@@ -23,6 +23,8 @@ object MediaNames {
         '\n', '\r', '\t', '\u0000',
     )
 
+    private val UNDERSCORE_RUN = Regex("_{2,}")
+
     /** 平台名兜底：文案为空时用它 */
     private const val FALLBACK = "Omni作品"
 
@@ -47,7 +49,7 @@ object MediaNames {
         }
             .trim()
             .trim('.', ' ')
-            .replace(Regex("_{2,}"), "_")
+            .replace(UNDERSCORE_RUN, "_")
 
         if (cleaned.isBlank()) return FALLBACK
         return truncateByUtf8Bytes(cleaned, MAX_BASE_BYTES)
@@ -144,7 +146,7 @@ object MediaNames {
      */
     fun extensionFor(mime: String?, fallback: String): String {
         val value = mime?.substringBefore(';')?.trim()?.lowercase()
-        if (value.isNullOrEmpty() || value in GENERIC_MIME_TYPES) return fallback
+        if (value.isNullOrEmpty() || isGenericMime(value)) return fallback
         return when {
             // 音频必须先判：`audio/mp4` 是 m4a，不能因为包含 "mp4" 就当成视频
             value.contains("audio/mp4") || value.contains("audio/x-m4a") -> "m4a"
@@ -191,6 +193,12 @@ object MediaNames {
         "application/unknown",
         "application/x-unknown",
     )
+
+    /** MIME 是否为空或只是「通用二进制」——无法据此判断真实格式。 */
+    fun isGenericMime(mime: String?): Boolean {
+        val value = mime?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        return value.isEmpty() || value in GENERIC_MIME_TYPES
+    }
 
     /** 取文件名里的扩展名（不含点）；没有扩展名返回空串 */
     fun extensionOf(fileName: String): String {

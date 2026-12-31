@@ -65,11 +65,17 @@ class ShellViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
+    /**
+     * 单一 DataStore 上游：此前每个字段各自 `stateIn` 会建立 ~11 条
+     * 独立收集链，每次设置变更都被重复映射 11 次。这里只收集一次，
+     * 各字段从同一份快照派生。
+     */
     private val settings = settingsRepository.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val themeMode: StateFlow<OmniThemeMode> = settings
         .map {
-            when (it.themeMode) {
+            when (it?.themeMode ?: ThemeMode.SYSTEM) {
                 ThemeMode.LIGHT -> OmniThemeMode.LIGHT
                 ThemeMode.DARK -> OmniThemeMode.DARK
                 ThemeMode.SYSTEM -> OmniThemeMode.SYSTEM
@@ -78,37 +84,37 @@ class ShellViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, OmniThemeMode.SYSTEM)
 
     val useMonet: StateFlow<Boolean> = settings
-        .map { it.useMonet }
+        .map { it?.useMonet ?: false }
         // 首帧兜底也必须是 false：与 OmniSettings 默认值一致，
         // 否则冷启动会先闪一帧动态配色再切回静态配色
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val accentIndex: StateFlow<Int> = settings
-        .map { it.monetAccent }
+        .map { it?.monetAccent ?: 0 }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
 
     val paletteStyle: StateFlow<String> = settings
-        .map { it.monetPaletteStyle }
+        .map { it?.monetPaletteStyle ?: "TonalSpot" }
         .stateIn(viewModelScope, SharingStarted.Eagerly, "TonalSpot")
 
     val colorSpec: StateFlow<String> = settings
-        .map { it.monetColorSpec }
+        .map { it?.monetColorSpec ?: "Spec2025" }
         .stateIn(viewModelScope, SharingStarted.Eagerly, "Spec2025")
 
     val pureBlack: StateFlow<Boolean> = settings
-        .map { it.pureBlack }
+        .map { it?.pureBlack ?: false }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val blurEnabled: StateFlow<Boolean> = settings
-        .map { it.blurEnabled }
+        .map { it?.blurEnabled ?: true }
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     val uiScale: StateFlow<Float> = settings
-        .map { it.uiScale }
+        .map { it?.uiScale ?: 1f }
         .stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
 
     val edgeBackGesture: StateFlow<Boolean> = settings
-        .map { it.edgeBackGesture }
+        .map { it?.edgeBackGesture ?: true }
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     /**
@@ -127,7 +133,7 @@ class ShellViewModel @Inject constructor(
      * 用 `null` 表达「未知」，UI 侧自行兜底显示，写入逻辑则等到真值再动。
      */
     val predictiveBack: StateFlow<Boolean?> = settings
-        .map { it.predictiveBack }
+        .map { it?.predictiveBack }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /**
@@ -139,7 +145,7 @@ class ShellViewModel @Inject constructor(
      * 等读到真值再决定，代价只是首帧多等一次磁盘读。
      */
     val notificationAsked: StateFlow<Boolean?> = settings
-        .map { it.notificationAsked }
+        .map { it?.notificationAsked }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** 记下「已经弹过系统对话框」，避免下次冷启动重复申请 */

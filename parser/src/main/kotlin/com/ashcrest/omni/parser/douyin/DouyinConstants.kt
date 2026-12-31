@@ -30,6 +30,23 @@ internal object DouyinConstants {
         "iesdouyin.com",
     )
 
+    /**
+     * 视频直链所在的候选字段，**顺序即优先级**。
+     *
+     * 2024 之后新作品常见只给 `play_addr_h264` / `play_addr_265`（HEVC）；
+     * 老作品才是裸 `play_addr`。`bytevc1` 是抖音对 HEVC 的另一种叫法。
+     */
+    val PLAY_ADDR_KEYS = listOf(
+        "play_addr",
+        "playAddr",
+        "play_addr_h264",
+        "playAddrH264",
+        "play_addr_265",
+        "playAddrH265",
+        "play_addr_bytevc1",
+        "playAddrBytevc1",
+    )
+
     // ------------------------------------------------------------------ 接口
 
     /** 分享页（兜底）：拿 `window._ROUTER_DATA` */

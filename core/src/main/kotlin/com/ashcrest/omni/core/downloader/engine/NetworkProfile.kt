@@ -189,7 +189,7 @@ object SmartScheduling {
         companion object {
             fun of(bytes: Long): FileSizeTier = when {
                 bytes <= 0 -> SMALL // 大小未知时按中等处理，别走极端
-                bytes < 8L * 1024 * 1024 -> TINY
+                bytes < ChunkPlanner.MIN_PARALLEL_BYTES -> TINY
                 bytes < 64L * 1024 * 1024 -> SMALL
                 bytes < 512L * 1024 * 1024 -> MEDIUM
                 else -> LARGE

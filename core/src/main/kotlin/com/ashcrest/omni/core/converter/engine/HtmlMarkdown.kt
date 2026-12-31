@@ -22,6 +22,12 @@ internal object HtmlMarkdown {
     private val ordered = Regex("^\\s{0,3}(\\d{1,9})[.)]\\s+(.*)$")
     private val rule = Regex("^\\s{0,3}([-*_])(\\s*\\1){2,}\\s*$")
     private val fence = Regex("^\\s{0,3}(```|~~~)\\s*([\\w+-]*).*$")
+    private val inlineCode = Regex("`([^`]+)`")
+    private val boldStar = Regex("\\*\\*([^*]+)\\*\\*")
+    private val boldUnderscore = Regex("__([^_]+)__")
+    private val italic = Regex("\\*([^*]+)\\*")
+    private val link = Regex("\\[([^]]+)]\\(([^)]+)\\)")
+    private val paragraphBreak = Regex("\\n\\s*\\n")
 
     fun markdownToHtml(src: String): String {
         val lines = src.replace("\r\n", "\n").split('\n')
@@ -122,18 +128,18 @@ internal object HtmlMarkdown {
     /** 行内元素：粗体、斜体、行内代码、链接。先转义再替换，避免 HTML 注入。 */
     private fun inline(text: String): String {
         var s = escape(text)
-        s = s.replace(Regex("`([^`]+)`"), "<code>$1</code>")
-        s = s.replace(Regex("\\*\\*([^*]+)\\*\\*"), "<strong>$1</strong>")
-        s = s.replace(Regex("__([^_]+)__"), "<strong>$1</strong>")
-        s = s.replace(Regex("\\*([^*]+)\\*"), "<em>$1</em>")
-        s = s.replace(Regex("\\[([^]]+)]\\(([^)]+)\\)"), "<a href=\"$2\">$1</a>")
+        s = s.replace(inlineCode, "<code>$1</code>")
+        s = s.replace(boldStar, "<strong>$1</strong>")
+        s = s.replace(boldUnderscore, "<strong>$1</strong>")
+        s = s.replace(italic, "<em>$1</em>")
+        s = s.replace(link, "<a href=\"$2\">$1</a>")
         return s.replace("\n", "<br>\n")
     }
 
     fun textToMarkdown(src: String): String {
         // 纯文本按空行分段，段落内的行用硬换行（两个空格 + 换行）保留原样
         return src.replace("\r\n", "\n")
-            .split(Regex("\n\\s*\n"))
+            .split(paragraphBreak)
             .filter { it.isNotBlank() }
             .joinToString("\n\n") { para -> para.trimEnd().lines().joinToString("  \n") { it } }
     }
@@ -171,9 +177,5 @@ $body
 
     // ------------------------------------------------------------------ 转义
 
-    fun escape(text: String): String = text
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("\"", "&quot;")
+    fun escape(text: String): String = TextEscaping.escapeXml(text)
 }

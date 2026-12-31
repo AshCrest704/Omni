@@ -1,6 +1,8 @@
 package com.ashcrest.omni.core.converter
 
 import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import com.ashcrest.omni.core.common.media.normalizeRenamedFileName
 import com.ashcrest.omni.core.common.media.renameStoredFile
 import com.ashcrest.omni.core.converter.engine.ArchiveConverterEngine
@@ -23,7 +25,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -79,17 +80,18 @@ class ConvertManager @Inject constructor(
      * UI 用它过滤可选项，**不要**让用户选到一个注定失败的目标。
      */
     fun canConvert(sourceKind: FormatKind, target: TargetFormat): Boolean =
-        when (target.engine) {
-            Engine.IMAGE -> imageConverter.supports(sourceKind, target)
-            Engine.MUXER -> muxerConverter.supports(sourceKind, target)
-            Engine.MEDIACODEC -> audioTranscoder.supports(sourceKind, target)
-            Engine.FFMPEG -> ffmpegConverter.supports(sourceKind, target)
-            Engine.DOC -> docConverter.supports(sourceKind, target)
-            Engine.DATA, Engine.SUBTITLE, Engine.FONT ->
-                textFormatConverter.supports(sourceKind, target)
-            Engine.ARCHIVE -> archiveConverterEngine.supports(sourceKind, target)
-            Engine.HEIF -> heifConverter.supports(sourceKind, target)
-        }
+        converterFor(target.engine).supports(sourceKind, target)
+
+    private fun converterFor(engine: Engine): IConverter = when (engine) {
+        Engine.IMAGE -> imageConverter
+        Engine.MUXER -> muxerConverter
+        Engine.MEDIACODEC -> audioTranscoder
+        Engine.FFMPEG -> ffmpegConverter
+        Engine.DOC -> docConverter
+        Engine.DATA, Engine.SUBTITLE, Engine.FONT -> textFormatConverter
+        Engine.ARCHIVE -> archiveConverterEngine
+        Engine.HEIF -> heifConverter
+    }
 
     /** 列出某源类型的全部可用目标 */
     /** 该目标格式是否支持把多个源文件合并成一个输出（目前：图片 → PDF）。 */
@@ -107,11 +109,6 @@ class ConvertManager @Inject constructor(
      */
     suspend fun enqueue(request: ConvertRequest): String {
         val now = System.currentTimeMillis()
-        val outputName = buildString {
-            append(request.sourceName.substringBeforeLast('.', request.sourceName))
-            append('.')
-            append(request.target.extension)
-        }
         val entity = ConvertTaskEntity(
             taskKey = request.taskKey,
             sourceUri = request.sourceUri,
@@ -123,7 +120,7 @@ class ConvertManager @Inject constructor(
             progress = 0,
             errorMessage = "",
             outputUri = "",
-            outputName = outputName,
+            outputName = request.defaultOutputName(),
             createdAt = now,
             updatedAt = now,
             finishedAt = 0,
@@ -166,16 +163,7 @@ class ConvertManager @Inject constructor(
                     now = System.currentTimeMillis(),
                 )
 
-                val converter: IConverter = when (request.target.engine) {
-                    Engine.IMAGE -> imageConverter
-                    Engine.MUXER -> muxerConverter
-                    Engine.MEDIACODEC -> audioTranscoder
-                    Engine.FFMPEG -> ffmpegConverter
-                    Engine.DATA, Engine.SUBTITLE, Engine.FONT -> textFormatConverter
-                    Engine.ARCHIVE -> archiveConverterEngine
-                    Engine.HEIF -> heifConverter
-                    Engine.DOC -> docConverter
-                }
+                val converter = converterFor(request.target.engine)
 
                 val result = converter.convert(request) { progress ->
                     if (progress is ConvertProgress.Running) {
@@ -266,7 +254,7 @@ class ConvertManager @Inject constructor(
 
         // 2. 需要删本地文件的话，先拿到产物 URI 再删记录
         if (deleteLocalFiles) {
-            dao.observeAll().first()
+            dao.findAll(keys.toList())
                 .filter { it.taskKey in keys && it.outputUri.isNotBlank() }
                 .forEach { entity -> deleteOutputFile(entity.outputUri) }
         }
@@ -316,11 +304,7 @@ class ConvertManager @Inject constructor(
             if (task.status != DownloadStatus.COMPLETED.name || task.outputUri.isBlank()) {
                 return@withContext false
             }
-            val currentName = task.outputName.ifBlank {
-                val ext = TargetFormat.fromKey(task.targetFormat)?.extension
-                    ?: task.sourceName.substringAfterLast('.', "")
-                task.sourceName.substringBeforeLast('.', task.sourceName) + "." + ext
-            }
+            val currentName = task.resolvedOutputName()
             val name = normalizeRenamedFileName(newDisplayName, currentName)
                 ?: return@withContext false
             if (name == currentName) return@withContext true
@@ -337,24 +321,28 @@ class ConvertManager @Inject constructor(
         }
 
 
-    /**
-     * 查询产物文件大小（字节）。
-     *
-     * ## 为什么只处理 `file://`
-     *
-     * MediaStore / SAF 产物的真实大小要 `ContentResolver.openAssetFileDescriptor`
-     * —— 那需要 `Context`，而 `ConvertManager` 目前不持有（专门为这一处注入
-     * `@ApplicationContext` 不值得）。
-     *
-     * 所以这里只处理 `file://` 与绝对路径；`content://` 返回 0，
-     * 记录页会**回落到源文件大小**。对「png → pdf」这类转换，
-     * 用户看到的是接近的大小（同一份内容），不影响可用性。
-     *
-     * 若后续要精确显示，把 `Context` 注入进来即可替换本函数。
-     */
+    /** 查询产物文件大小（字节）。取不到时返回 0，记录页回落源大小。 */
     private fun outputSizeOf(uriString: String): Long = runCatching {
-        val uri = android.net.Uri.parse(uriString)
-        if (uri.scheme == "content") return@runCatching 0L
-        java.io.File(uri.path ?: uriString).length()
+        val uri = Uri.parse(uriString)
+        when (uri.scheme) {
+            "content" -> {
+                val queried = context.contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else 0L
+                } ?: 0L
+                queried.takeIf { it > 0 } ?: runCatching {
+                    context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                        ?: 0L
+                }.getOrDefault(0L)
+            }
+
+            "file", null -> java.io.File(uri.path ?: uriString).length()
+            else -> 0L
+        }
     }.getOrDefault(0L)
 }

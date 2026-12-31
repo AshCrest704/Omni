@@ -1,6 +1,7 @@
 package com.ashcrest.omni.parser.youtube
 
 import com.ashcrest.omni.core.common.media.MediaType
+import com.ashcrest.omni.core.common.media.MediaExtras
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.network.HttpFetcher
@@ -201,7 +202,7 @@ class YoutubeParser @Inject constructor(
             userAgent = com.ashcrest.omni.core.network.PlatformHeaders.DESKTOP_UA,
             extras = buildList {
                 add("视频ID" to videoId)
-                if (bestAudio != null) add(AUDIO_TRACK_KEY to bestAudio.url)
+                if (bestAudio != null) add(MediaExtras.AUDIO_TRACK_KEY to bestAudio.url)
             },
             note = note,
         )
@@ -268,8 +269,6 @@ class YoutubeParser @Inject constructor(
     private companion object {
         const val INNERTUBE_API =
             "https://youtubei.googleapis.com/youtubei/v1/player?prettyPrint=false"
-
-        const val AUDIO_TRACK_KEY = "音频轨"
 
         /**
          * 客户端探针顺序。

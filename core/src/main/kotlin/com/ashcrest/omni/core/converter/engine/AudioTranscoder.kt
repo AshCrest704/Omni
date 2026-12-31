@@ -271,11 +271,11 @@ class AudioTranscoder @Inject constructor(
             val pcm = decodeAllPcm(extractor, inputFormat)
 
             val bufferInfo = MediaCodec.BufferInfo()
-            val outStream = tempFile.outputStream()
-            var offset = 0
-            var outputDone = false
+            tempFile.outputStream().use { outStream ->
+                var offset = 0
+                var outputDone = false
 
-            while (!outputDone) {
+                while (!outputDone) {
                 val inputIndex = encoder.dequeueInputBuffer(10_000)
                 if (inputIndex >= 0) {
                     val inputBuffer = encoder.getInputBuffer(inputIndex)
@@ -329,8 +329,7 @@ class AudioTranscoder @Inject constructor(
                     }
                 }
             }
-
-            outStream.close()
+            }
 
             onProgress(ConvertProgress.Running(0.95f, "写入文件"))
             val outputUri = publish(request, tempFile, outputName, request.target.mimeType)

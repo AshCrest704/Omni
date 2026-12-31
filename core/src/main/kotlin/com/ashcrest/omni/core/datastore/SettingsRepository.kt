@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.ashcrest.omni.core.downloader.DownloadLimits
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -79,10 +80,12 @@ class SettingsRepository @Inject constructor(
      * 下限放 -1 是给「无限制」留哨兵值 —— 旧的 `coerceIn(0, 6)` 会把它夹成 0，
      * 用户在下拉里选「无限制」会静默退回智能模式。
      */
-    suspend fun setConcurrency(value: Int) = put(Keys.CONCURRENCY, value.coerceIn(-1, 6))
+    suspend fun setConcurrency(value: Int) =
+        put(Keys.CONCURRENCY, value.coerceIn(DownloadLimits.UNLIMITED, DownloadLimits.MAX_CONCURRENT_TASKS))
 
     /** 单文件分片：`0` = 智能，1..16 为具体分片数 */
-    suspend fun setThreadsPerFile(value: Int) = put(Keys.THREADS, value.coerceIn(0, 16))
+    suspend fun setThreadsPerFile(value: Int) =
+        put(Keys.THREADS, value.coerceIn(0, DownloadLimits.MAX_THREADS_PER_FILE))
 
     suspend fun setPreferSystemDownloader(value: Boolean) = put(Keys.PREFER_SYSTEM, value)
 

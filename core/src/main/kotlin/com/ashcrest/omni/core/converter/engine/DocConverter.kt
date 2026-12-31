@@ -132,7 +132,7 @@ class DocConverter @Inject constructor(
                 val body = if (sourceExt == "md" || sourceExt == "markdown") {
                     HtmlMarkdown.markdownToHtml(text)
                 } else {
-                    text.split(Regex("\\n\\s*\\n")).filter { it.isNotBlank() }
+                    text.split(PARAGRAPH_BREAK).filter { it.isNotBlank() }
                         .joinToString("\n") { "<p>" + HtmlMarkdown.escape(it.trim()) + "</p>" }
                 }
                 StorageWriter.writeText(
@@ -384,7 +384,10 @@ class DocConverter @Inject constructor(
                 doc.close()
             }
         } catch (t: Throwable) {
-            runCatching { doc.close() }
+            try {
+                doc.close()
+            } catch (_: Throwable) {
+            }
             throw t
         }
     }
@@ -452,20 +455,12 @@ class DocConverter @Inject constructor(
         }
     }.getOrNull()
 
-    private fun copyUriToCache(uriString: String): File {
-        val uri = android.net.Uri.parse(uriString)
-        val file = File(context.cacheDir, "doc-src-${System.nanoTime()}.pdf")
-        try {
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                file.outputStream().use { input.copyTo(it) }
-            } ?: throw IOException("无法读取源文件")
-        } catch (t: Throwable) {
-            // 复制失败时清掉半成品，避免 cacheDir 残留 doc-src-*
-            runCatching { file.delete() }
-            throw t
-        }
-        return file
-    }
+    private fun copyUriToCache(uriString: String): File = CacheStaging.copyUriToCache(
+        context,
+        uriString,
+        "doc-src",
+        suffix = ".pdf",
+    )
 
     private fun buildOutputName(request: ConvertRequest, ext: String): String {
         val base = request.sourceName.substringBeforeLast('.').ifBlank { "document" }
@@ -475,5 +470,7 @@ class DocConverter @Inject constructor(
     private companion object {
         /** 文本转 PDF 的页数上限：防止超长文档把内存吃光 */
         const val MAX_PDF_PAGES = 500
+
+        val PARAGRAPH_BREAK = Regex("\\n\\s*\\n")
     }
 }

@@ -1,10 +1,5 @@
 package com.ashcrest.omni.feature.convert
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -14,36 +9,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.converter.resolvedOutputName
 import com.ashcrest.omni.core.database.ConvertTaskEntity
 import com.ashcrest.omni.core.database.DownloadStatus
 import com.ashcrest.omni.core.ui.component.showRenameResult
@@ -60,6 +47,7 @@ import com.ashcrest.omni.core.ui.component.EmptyPlaceholder
 import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
+import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
 import com.ashcrest.omni.core.ui.component.RenameDialog
 import com.ashcrest.omni.core.ui.component.ShareFile
@@ -77,7 +65,6 @@ import com.ashcrest.omni.core.ui.util.openWithSystem
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -90,8 +77,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Item
 import top.yukonga.miuix.kmp.icon.symbol.Share
-import top.yukonga.miuix.kmp.icon.symbol.Start
-import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -147,14 +132,6 @@ private fun ConvertRecordsContent(
     val allowProgressiveBlur = rememberAllowProgressiveBlur()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-
-    // ---- 多选 / 弹窗状态（与下载页共用 SelectionUiState）----
-    fun outputNameOf(task: ConvertTaskEntity): String {
-        if (task.outputName.isNotBlank()) return task.outputName
-        val ext = TargetFormat.fromKey(task.targetFormat)?.extension
-            ?: task.sourceName.substringAfterLast('.', "")
-        return task.sourceName.substringBeforeLast('.', task.sourceName) + "." + ext
-    }
 
     val selection = rememberSelectionUiState(
         onDelete = { keys, deleteLocalFiles ->
@@ -322,7 +299,13 @@ private fun ConvertRecordsContent(
                         icon = MiuixIcons.Symbol.Edit,
                         label = "重命名",
                         enabled = selectedKeys.size == 1,
-                        onClick = { selection.openRenameDialog(state.tasks.firstOrNull { it.taskKey == selectedKeys.keys.firstOrNull() }?.let(::outputNameOf)) },
+                        onClick = {
+                            selection.openRenameDialog(
+                                state.tasks
+                                    .firstOrNull { it.taskKey == selectedKeys.keys.firstOrNull() }
+                                    ?.resolvedOutputName(),
+                            )
+                        },
                     ),
                     SelectionAction(
                         icon = MiuixIcons.Symbol.Share,
@@ -425,11 +408,8 @@ private fun ConvertRecordCard(
     val targetExt = remember(target) {
         target?.extension?.lowercase() ?: task.targetFormat.lowercase()
     }
-    val resultName = remember(task.sourceName, targetExt, task.outputName) {
-        task.outputName.ifBlank {
-            val base = task.sourceName.substringBeforeLast('.').ifBlank { task.sourceName }
-            "$base.$targetExt"
-        }
+    val resultName = remember(task.sourceName, task.targetFormat, task.outputName) {
+        task.resolvedOutputName()
     }
     val resultIcon = remember(targetExt, target) {
         when {
@@ -480,87 +460,39 @@ private fun ConvertRecordCard(
                 //
                 // | 产物类型 | 显示 | 加载失败回落 |
                 // |---|---|---|
-                // | 图片 | 产物缩略图 | `Picture.xml` |
+                // | 图片（含 PDF→PNG/JPG/WebP/BMP） | 产物缩略图 | `Picture.xml` |
                 // | 视频 | 产物抽帧 + 播放角标 | `Video.xml` |
                 // | PDF 等文档 | 目标格式专属图标 | —— |
                 //
-                // `onError` 翻转 `previewFailed`：AsyncImage 加载失败时不会
-                // 自动消失，停留的是空白方块 —— 必须手动切换到回落图标。
-                val targetKind = target?.kind ?: FormatKind.UNKNOWN
-                val isImage = targetKind == FormatKind.IMAGE
-                val isVideo = targetKind == FormatKind.VIDEO
-                val isMedia = isImage || isVideo
+                // 媒体类型按**产物 MIME** 判断（`TargetFormat.mediaOutputKind`）：
+                // PDF→PNG 的目标大类是 DOCUMENT，但产物是图片，必须能显示缩略图；
+                // 图片→PDF 的目标大类是 IMAGE，但产物是 PDF，不能当图片加载。
+                val mediaKind = target?.mediaOutputKind
+                val isImage = mediaKind == FormatKind.IMAGE
+                val isVideo = mediaKind == FormatKind.VIDEO
                 // 产物 uri：转换成功才有值，失败 / 取消的记录直接走图标
                 val hasOutput = task.outputUri.isNotBlank() &&
                     status == DownloadStatus.COMPLETED
-                var previewFailed by remember(task.taskKey) { mutableStateOf(false) }
-
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        // ## 点击缩略图 → 系统应用打开
-                        //
-                        // 图片 → 相册全屏，视频/音频 → 播放器，文档 → 阅读器。
-                        // **多选态不触发**：那时点缩略图应当是勾选，由卡片统一处理。
-                        // 失败时 `openWithSystem` 会用 Toast 说明，不静默。
-                        .clickable(
-                            enabled = !selectionMode &&
-                                status == DownloadStatus.COMPLETED &&
-                                task.outputUri.isNotBlank(),
-                        ) {
-                            openWithSystem(context, task.outputUri)
-                        },
-                ) {
-                    if (isMedia && hasOutput && !previewFailed) {
-                        AsyncImage(
-                            model = task.outputUri,
-                            contentDescription = resultName,
-                            contentScale = ContentScale.Crop,
-                            onError = { previewFailed = true },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        if (isVideo) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.55f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = remember {
-                                        MiuixIcons.Symbol.Start.toImageVector(
-                                            weight = SymbolWeights.Light,
-                                            defaultSize = 12.dp,
-                                        )
-                                    },
-                                    contentDescription = "播放",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                            }
-                        }
-                    } else {
-                        // 非媒体产物（PDF / MP3 / HTML 等）→ 目标格式专属图标；
-                        // 图片产物加载失败 → Picture；视频产物失败 → Video。
-                        //
-                        // `tint = Unspecified`：素材库图标是完整彩色设计
-                        // （彩色方块底 + 格式字样），染色会丢掉全部标识；
-                        // `Icon` 默认 tint 是 `LocalContentColor`，必须显式指定。
-                        val fallback = when {
-                            isImage -> FileFormatIcons.picture
-                            isVideo -> FileFormatIcons.video
-                            else -> resultIcon
-                        }
-                        Icon(
-                            painter = painterResource(fallback),
-                            contentDescription = resultName,
-                            tint = Color.Unspecified,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                val fallback = when {
+                    isImage -> FileFormatIcons.picture
+                    isVideo -> FileFormatIcons.video
+                    else -> resultIcon
                 }
+
+                // 点击缩略图 → 系统应用打开（多选态由卡片统一处理）。
+                MediaThumbnail(
+                    model = if (hasOutput && mediaKind != null) task.outputUri else null,
+                    size = 52.dp,
+                    cornerRadius = 12.dp,
+                    contentDescription = resultName,
+                    fallbackIcon = fallback,
+                    videoBadge = isVideo,
+                    onClick = if (!selectionMode && hasOutput) {
+                        { openWithSystem(context, task.outputUri) }
+                    } else {
+                        null
+                    },
+                )
             },
             // 右：多选态显示勾选框，进场/退场动画与下载页同一套规格
             // （`GlassMotion` 的 fadeIn/fadeOut + 0.85 spring）。

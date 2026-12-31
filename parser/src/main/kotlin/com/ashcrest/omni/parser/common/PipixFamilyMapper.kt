@@ -9,6 +9,7 @@ import com.ashcrest.omni.parser.core.ParseSupport.int
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
 import com.ashcrest.omni.parser.core.ParseSupport.strings
+import com.ashcrest.omni.parser.core.ParseSupport.sortVariants
 import com.ashcrest.omni.core.common.media.QualityLabel
 import com.ashcrest.omni.parser.core.TrackVariant
 import kotlinx.serialization.json.JsonObject
@@ -23,12 +24,6 @@ data class PipixFamilyConfig(
     val coverFallbackKeys: List<String>,
     val https: (String) -> String,
 )
-
-private fun sortVariants(variants: List<TrackVariant>): List<TrackVariant> =
-    variants.distinctBy { it.url }.sortedWith(
-        compareByDescending<TrackVariant> { it.width.toLong() * it.height }
-            .thenByDescending { it.bitrate },
-    )
 
 private fun labelOf(width: Int, height: Int): String = QualityLabel.fromResolution(width, height)
 

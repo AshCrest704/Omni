@@ -282,7 +282,7 @@ class DownloadManager @Inject constructor(
         val value = settings.concurrency
         return when {
             value == UNLIMITED_CONCURRENCY -> MAX_CONCURRENCY
-            value > 0 -> value.coerceIn(1, 6)
+            value > 0 -> value.coerceIn(1, DownloadLimits.MAX_CONCURRENT_TASKS)
             else -> {
                 val profile = networkProbe.probe()
                 val pending = queued.size + activeCount
@@ -363,10 +363,12 @@ class DownloadManager @Inject constructor(
                         userAgent = task.userAgent,
                         threads = resolveThreads(settings, task),
                     ) { downloaded, total, speed ->
-                        // 内存态立刻更新（UI 无延迟）
-                        liveProgress.value = liveProgress.value + (
-                            task.taskKey to Progress(downloaded, total, speed)
-                            )
+                        // 内存态立刻更新（UI 无延迟）。
+                        // 多任务/多分片回调来自不同 IO 线程，必须用原子 update，
+                        // 否则读-改-写会丢失其他任务的进度。
+                        liveProgress.update { current ->
+                            current + (task.taskKey to Progress(downloaded, total, speed))
+                        }
                     }
 
                     when (result) {
@@ -521,7 +523,7 @@ class DownloadManager @Inject constructor(
                 }
             } finally {
                 running.remove(task.taskKey)
-                liveProgress.value = liveProgress.value - task.taskKey
+                liveProgress.update { it - task.taskKey }
                 _activeCount.value = running.size
                 // 空出一个槽位，继续调度
                 scheduleNext()
@@ -1013,7 +1015,7 @@ class DownloadManager @Inject constructor(
     }
 
     private fun sanitize(key: String): String =
-        key.replace(Regex("""[^a-zA-Z0-9_-]"""), "_").take(80)
+        key.replace(SANITIZE_KEY_REGEX, "_").take(80)
 
     /** 某任务的暂存文件：`<base>.part`、分片 `<base>.part.partN`、WebP→JPG 的 `<base>.jpg`。 */
     private fun tempFilesOf(taskKey: String): List<File> {
@@ -1052,6 +1054,9 @@ class DownloadManager @Inject constructor(
     }
 
     private companion object {
+        /** 任务 key 里的非法文件名字符（预编译，避免每次下载反复构造 Regex） */
+        val SANITIZE_KEY_REGEX = Regex("""[^a-zA-Z0-9_-]""")
+
         /** 常态化持久化间隔：5 秒 */
         const val PERSIST_INTERVAL_MS = 5_000L
 
@@ -1068,6 +1073,6 @@ class DownloadManager @Inject constructor(
          * 真开无限个任务会同时压垮连接池、堆内存和运营商的 QoS，
          * 16 已经超过单机网络能真正吃满的并行度，够用且安全。
          */
-        const val MAX_CONCURRENCY = 16
+        const val MAX_CONCURRENCY = DownloadLimits.MAX_RUNNING_TASKS
     }
 }

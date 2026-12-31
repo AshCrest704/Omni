@@ -11,6 +11,7 @@ import com.ashcrest.omni.parser.core.ParseSupport.long
 import com.ashcrest.omni.parser.core.ParseSupport.obj
 import com.ashcrest.omni.parser.core.ParseSupport.str
 import com.ashcrest.omni.parser.core.ParseSupport.strings
+import com.ashcrest.omni.parser.core.ParseSupport.sortVariants
 import com.ashcrest.omni.parser.core.TrackVariant
 import kotlinx.serialization.json.JsonObject
 
@@ -135,23 +136,6 @@ internal object DouyinMapper {
     // ------------------------------------------------------------------ 视频规格
 
     /**
-     * 视频直链所在的候选字段，**顺序即优先级**。
-     *
-     * 2024 之后新作品常见只给 `play_addr_h264` / `play_addr_265`（HEVC）；
-     * 老作品才是裸 `play_addr`。`bytevc1` 是抖音对 HEVC 的另一种叫法。
-     */
-    private val PLAY_ADDR_KEYS = listOf(
-        "play_addr",
-        "playAddr",
-        "play_addr_h264",
-        "playAddrH264",
-        "play_addr_265",
-        "playAddrH265",
-        "play_addr_bytevc1",
-        "playAddrBytevc1",
-    )
-
-    /**
      * 构造清晰度列表。
      *
      * 来源优先级：
@@ -210,7 +194,7 @@ internal object DouyinMapper {
         // 于是一条轨都拿不到 —— 这是「没有可下载的资源」的第二个成因。
         // 把所有 play_addr* 一起收集。
         if (out.isEmpty()) {
-            for (key in PLAY_ADDR_KEYS) {
+            for (key in DouyinConstants.PLAY_ADDR_KEYS) {
                 val addr = video.objectFrom(key) ?: continue
                 val urls = playAddresses(addr)
                 if (urls.isEmpty()) continue
@@ -250,18 +234,6 @@ internal object DouyinMapper {
 
         return sortVariants(out)
     }
-
-    /**
-     * 按清晰度排序：先分辨率面积，再码率。
-     *
-     * 面积用 `width * height` 而不是短边：同为 1080P 时，
-     * 1920×1080 与 1440×1080 需要区分，后者面积更小应该排后面。
-     */
-    fun sortVariants(variants: List<TrackVariant>): List<TrackVariant> =
-        variants.distinctBy { it.url }.sortedWith(
-            compareByDescending<TrackVariant> { it.width.toLong() * it.height }
-                .thenByDescending { it.bitrate },
-        )
 
     /**
      * 提取一个节点里的全部候选地址，并做去水印改写。

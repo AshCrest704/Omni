@@ -141,16 +141,22 @@ object ParseSupport {
     fun sanitizeJson(raw: String): String {
         var s = raw
         // 裸 undefined（不在字符串里）→ null
-        s = s.replace(Regex(""":\s*undefined\b"""), ":null")
-        s = s.replace(Regex("""\[\s*undefined\b"""), "[null")
+        s = s.replace(UNDEFINED_VALUE, ":null")
+        s = s.replace(UNDEFINED_ARRAY, "[null")
         // 函数体 → null
-        s = s.replace(Regex(""":\s*function\s*\([^)]*\)\s*\{"""), ":null")
+        s = s.replace(FUNCTION_VALUE, ":null")
         // 快手 APOLLO_STATE 的 `;(:());` 残渣
-        s = s.replace(Regex(""";\s*\(\s*:\s*\(\s*\)\s*\)\s*;"""), "")
+        s = s.replace(APOLLO_RESIDUE, "")
         // 尾逗号
-        s = s.replace(Regex(""",\s*([}\]])"""), "$1")
+        s = s.replace(TRAILING_COMMA, "$1")
         return s
     }
+
+    private val UNDEFINED_VALUE = Regex(""":\s*undefined\b""")
+    private val UNDEFINED_ARRAY = Regex("""\[\s*undefined\b""")
+    private val FUNCTION_VALUE = Regex(""":\s*function\s*\([^)]*\)\s*\{""")
+    private val APOLLO_RESIDUE = Regex(""";\s*\(\s*:\s*\(\s*\)\s*\)\s*;""")
+    private val TRAILING_COMMA = Regex(""",\s*([}\]])""")
 
     /**
      * 安全取 JSON 路径，任一层缺失返回 null，绝不抛异常。
@@ -280,6 +286,17 @@ object ParseSupport {
 
     /** 抖音 / 快手等通用短链 `/s/xxxxxx` 正则。 */
     val SHORT_SLUG_REGEX: Regex = Regex("""/s/([a-zA-Z0-9]{6,})""")
+
+    /**
+     * 按分辨率面积、再按码率降序排列轨道档位。
+     *
+     * 各平台（BaseParser / 皮皮系 / 抖音）此前各写一份相同实现，统一收在这里。
+     */
+    fun sortVariants(variants: List<TrackVariant>): List<TrackVariant> =
+        variants.distinctBy { it.url }.sortedWith(
+            compareByDescending<TrackVariant> { it.width.toLong() * it.height }
+                .thenByDescending { it.bitrate },
+        )
 
     /** 无媒体可下载的统一错误文案（按平台名词参数化）。 */
     fun noMediaMessage(noun: String): String = "该${noun}没有可下载的内容"

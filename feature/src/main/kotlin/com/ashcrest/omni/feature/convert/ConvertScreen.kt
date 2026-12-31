@@ -10,8 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,29 +26,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.common.text.Formats
 import com.ashcrest.omni.core.converter.FormatKind
@@ -61,6 +52,7 @@ import com.ashcrest.omni.core.ui.component.GroupGutter
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
 import com.ashcrest.omni.core.ui.component.PageBottomSpacer
+import com.ashcrest.omni.core.ui.component.MediaThumbnail
 import com.ashcrest.omni.core.ui.component.overScrollVertical
 import com.ashcrest.omni.core.ui.component.rememberAllowProgressiveBlur
 import com.ashcrest.omni.core.ui.component.rememberIsContentScrolled
@@ -89,7 +81,6 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.Image
-import top.yukonga.miuix.kmp.icon.symbol.Start
 import top.yukonga.miuix.kmp.icon.symbol.Video
 import top.yukonga.miuix.kmp.icon.symbol.ViewWatchOnWrist
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
@@ -754,12 +745,8 @@ private fun SourceThumbnail(
     source: ConvertViewModel.SourceFile,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(12.dp)
     val context = LocalContext.current
     val isMedia = source.kind == FormatKind.IMAGE || source.kind == FormatKind.VIDEO
-
-    // 加载失败标记：key 绑定 uri，换文件时自动重置
-    var previewFailed by remember(source.uri) { mutableStateOf(false) }
 
     // 回退图标：**源扩展名专属图标优先**（`.pdf` → 素材库 `PDF.xml`），
     // 没有专属图标才按大类退 picture / video / music / unknown。
@@ -776,67 +763,15 @@ private fun SourceThumbnail(
         }
     }
 
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainer)
-            // 所有格式的源文件都可以点击，用系统应用打开预览
-            .clickable { openWithSystem(context, source.uri) },
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            // ---- 图片 ----
-            isMedia && !previewFailed && source.kind == FormatKind.IMAGE -> {
-                AsyncImage(
-                    model = source.uri,
-                    contentDescription = source.name,
-                    contentScale = ContentScale.Crop,
-                    onError = { previewFailed = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            // ---- 视频：抽帧 + 播放角标 ----
-            isMedia && !previewFailed -> {
-                AsyncImage(
-                    model = source.uri,
-                    contentDescription = source.name,
-                    contentScale = ContentScale.Crop,
-                    onError = { previewFailed = true },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.55f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = remember {
-                            MiuixIcons.Symbol.Start.toImageVector(
-                                weight = SymbolWeights.Light,
-                                defaultSize = 14.dp,
-                            )
-                        },
-                        contentDescription = "播放",
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-
-            // ---- 回退：素材库原始彩色图标 ----
-            // `tint = Unspecified`：默认 tint 会把彩色图标染成黑色实心，
-            // 只有 Unspecified 才保留 vector 自带的 fillColor。
-            else -> {
-                Icon(
-                    painter = painterResource(fallbackIcon),
-                    contentDescription = source.kind.safeLabel,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-    }
+    MediaThumbnail(
+        model = if (isMedia) source.uri else null,
+        modifier = modifier,
+        cornerRadius = 12.dp,
+        contentDescription = source.name,
+        placeholderColor = MiuixTheme.colorScheme.surfaceContainer,
+        fallbackIcon = fallbackIcon,
+        videoBadge = source.kind == FormatKind.VIDEO,
+        // 所有格式的源文件都可以点击，用系统应用打开预览
+        onClick = { openWithSystem(context, source.uri) },
+    )
 }

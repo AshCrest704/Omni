@@ -1,7 +1,6 @@
 package com.ashcrest.omni.core.converter.engine
 
 import android.content.Context
-import androidx.core.net.toUri
 import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
@@ -61,7 +60,12 @@ class ArchiveConverterEngine @Inject constructor(
             throw IOException("源文件已经是 ${toExt.uppercase()} 格式，无需重复压缩")
         }
 
-        val srcFile = copyToCache(request.sourceUri)
+        val srcFile = CacheStaging.copyUriToCache(
+            context,
+            request.sourceUri,
+            "arc-src",
+            errorMessage = "无法读取压缩包",
+        )
         // 临时解包目录：应用 cache 下，随转换结束删除
         val workDir = File(context.cacheDir, "arc-${System.nanoTime()}")
         val tempOut = File(context.cacheDir, "arc-out-${System.nanoTime()}.$toExt")
@@ -103,21 +107,6 @@ class ArchiveConverterEngine @Inject constructor(
             // 递归清理临时解包目录
             ignoreFailure { workDir.deleteRecursively() }
         }
-    }
-
-    private fun copyToCache(uriString: String): File {
-        val uri = uriString.toUri()
-        val file = File(context.cacheDir, "arc-src-${System.nanoTime()}")
-        try {
-            context.contentResolver.openInputStream(uri)?.use { ins ->
-                file.outputStream().use { ins.copyTo(it) }
-            } ?: throw IOException("无法读取压缩包")
-        } catch (t: Throwable) {
-            // 复制失败时清掉半成品，避免 cacheDir 残留 arc-src-*
-            runCatching { file.delete() }
-            throw t
-        }
-        return file
     }
 
     private fun buildOutputName(request: ConvertRequest): String {

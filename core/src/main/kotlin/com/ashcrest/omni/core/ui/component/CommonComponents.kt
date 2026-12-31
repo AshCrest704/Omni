@@ -1,24 +1,32 @@
 package com.ashcrest.omni.core.ui.component
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -28,6 +36,10 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Start
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -74,33 +86,87 @@ fun SettingsGroup(
 /**
  * 通用媒体缩略图。
  *
- * - `40.dp` 图标盒子 + `8.dp` 圆角，与 Miuix 的 provider/application 行规格一致
- * - 用 `RoundedCornerShape` 而不是 squircle：缩略图是图片，不是交互面，
- *   圆角矩形与模糊遮罩的几何更匹配（squircle 用在交互面上）
- * - 占位色用 `surfaceContainerHigh`，避免加载时出现纯黑块
+ * 下载页封面、首页封面、转换源文件与转换记录共用同一实现，统一处理：
+ * - 远程 URL 与本地 `content://` / `file://` 模型；
+ * - 加载失败自动回落到 [fallbackIcon]（保留素材库彩色图标原色）；
+ * - 视频播放角标；
+ * - 可选的点击预览。
  */
 @Composable
 fun MediaThumbnail(
-    url: String,
+    model: Any?,
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     cornerRadius: Dp = 8.dp,
     contentDescription: String? = null,
+    placeholderColor: Color = MiuixTheme.colorScheme.surfaceContainerHigh,
+    fallbackIcon: Int? = null,
+    videoBadge: Boolean = false,
+    onClick: (() -> Unit)? = null,
 ) {
+    val hasModel = when (model) {
+        null -> false
+        is String -> model.isNotBlank()
+        else -> true
+    }
+    var failed by remember(model) { mutableStateOf(false) }
+
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(cornerRadius))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+            .background(placeholderColor)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        if (url.isNotBlank()) {
+        if (hasModel && !failed) {
             AsyncImage(
-                model = url,
+                model = model,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(size),
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (videoBadge) {
+                VideoBadge()
+            }
+        } else if (fallbackIcon != null) {
+            MiuixIcon(
+                painter = painterResource(fallbackIcon),
+                contentDescription = contentDescription,
+                tint = Color.Unspecified,
+                modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+@Composable
+private fun VideoBadge() {
+    Box(
+        modifier = Modifier
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        MiuixIcon(
+            imageVector = remember {
+                MiuixIcons.Symbol.Start.toImageVector(
+                    weight = SymbolWeights.Light,
+                    defaultSize = 12.dp,
+                )
+            },
+            contentDescription = "播放",
+            tint = Color.White,
+            modifier = Modifier.size(12.dp),
+        )
     }
 }
 
@@ -190,3 +256,4 @@ fun EmptyPlaceholder(
 
 /** 空状态 Miuix 图标（VariableSymbol）的绘制尺寸。 */
 private val EmptyIconSize: Dp = 72.dp
+

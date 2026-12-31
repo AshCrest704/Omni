@@ -129,6 +129,9 @@ interface ConvertTaskDao {
     @Query("SELECT * FROM convert_tasks WHERE taskKey = :key")
     suspend fun find(key: String): ConvertTaskEntity?
 
+    @Query("SELECT * FROM convert_tasks WHERE taskKey IN (:keys)")
+    suspend fun findAll(keys: List<String>): List<ConvertTaskEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(task: ConvertTaskEntity)
 

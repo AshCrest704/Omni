@@ -1,6 +1,7 @@
 package com.ashcrest.omni.core.downloader
 
 import com.ashcrest.omni.core.common.media.MediaType
+import com.ashcrest.omni.core.common.media.MediaExtras
 import com.ashcrest.omni.core.common.media.OmniPaths
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.text.MediaNames
@@ -272,5 +273,5 @@ object DownloadPlanner {
     }
 
     /** 与 DownloadManager 约定的 extras key */
-    const val AUDIO_TRACK_KEY = "音频轨"
+    const val AUDIO_TRACK_KEY = MediaExtras.AUDIO_TRACK_KEY
 }

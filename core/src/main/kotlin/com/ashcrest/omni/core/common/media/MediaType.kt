@@ -26,3 +26,14 @@ enum class MediaType {
             UNKNOWN -> "未知"
         }
 }
+
+/**
+ * 解析器与下载器约定的 `MediaInfo.extras` key。
+ *
+ * 生产方（解析器）与消费方（DownloadPlanner / HomeViewModel）必须使用同一份常量，
+ * 避免字符串字面量不一致导致音轨静默丢失。
+ */
+object MediaExtras {
+    /** DASH / YouTube 分离音轨的直链 */
+    const val AUDIO_TRACK_KEY = "音频轨"
+}

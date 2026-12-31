@@ -1,6 +1,7 @@
 package com.ashcrest.omni.parser.bilibili
 
 import com.ashcrest.omni.core.common.media.QualityLabel
+import com.ashcrest.omni.core.common.media.MediaExtras
 import com.ashcrest.omni.core.common.platform.Platform
 import com.ashcrest.omni.core.common.result.AppError
 import com.ashcrest.omni.core.common.url.Urls
@@ -212,7 +213,7 @@ class BilibiliParser @Inject constructor(
                     add("BV号" to bvid)
                     add("分P" to pageIndex.toString())
                     if (bestAudio != null) {
-                        add(AUDIO_TRACK_KEY to bestAudio.url)
+                        add(MediaExtras.AUDIO_TRACK_KEY to bestAudio.url)
                         add(AUDIO_QUALITY_KEY to bestAudio.label)
                     }
                 },
@@ -373,7 +374,6 @@ class BilibiliParser @Inject constructor(
 
         const val DASH_NOTE = "该视频为 DASH 音视频分离，需分别保存视频轨与音频轨"
 
-        const val AUDIO_TRACK_KEY = "音频轨"
         const val AUDIO_QUALITY_KEY = "音质"
 
         val BV_IN_PATH = Regex("""/video/(BV[1-9A-HJ-NP-Za-km-z]{10})""")

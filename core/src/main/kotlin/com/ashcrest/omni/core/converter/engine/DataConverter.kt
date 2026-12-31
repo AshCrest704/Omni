@@ -780,11 +780,7 @@ object DataConverter {
             }
         }
 
-        private fun escape(s: String): String = s
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-            .replace("\"", "&quot;")
+        private fun escape(s: String): String = TextEscaping.escapeXml(s)
     }
 
     // ================================================================== CSV / TSV

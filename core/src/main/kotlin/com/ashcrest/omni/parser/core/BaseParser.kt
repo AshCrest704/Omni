@@ -86,10 +86,7 @@ abstract class BaseParser(
      * 1920×1080 会排在 1440×1080 之前。
      */
     protected fun sortVariants(variants: List<TrackVariant>): List<TrackVariant> =
-        variants.distinctBy { it.url }.sortedWith(
-            compareByDescending<TrackVariant> { it.width.toLong() * it.height }
-                .thenByDescending { it.bitrate },
-        )
+        ParseSupport.sortVariants(variants)
 
     /** 用分辨率构造档位标签 */
     protected fun labelOf(width: Int, height: Int, fps: Int = 0): String {

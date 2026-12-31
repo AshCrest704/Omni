@@ -1,7 +1,6 @@
 package com.ashcrest.omni.core.converter.engine
 
 import android.content.Context
-import androidx.core.net.toUri
 import com.ashcrest.omni.core.common.result.ignoreFailure
 import com.ashcrest.omni.core.converter.ConvertProgress
 import com.ashcrest.omni.core.converter.ConvertRequest
@@ -55,7 +54,7 @@ class TextFormatConverter @Inject constructor(
 
         val srcExt = request.sourceName.substringAfterLast('.', "").lowercase()
         val toExt = request.target.extension
-        val srcFile = copyToCache(request.sourceUri)
+        val srcFile = CacheStaging.copyUriToCache(context, request.sourceUri, "src")
         val outputName = request.defaultOutputName()
         val tempOut = File(context.cacheDir, "conv-${System.nanoTime()}.$toExt")
 
@@ -99,23 +98,6 @@ class TextFormatConverter @Inject constructor(
             ignoreFailure { srcFile.delete() }
             ignoreFailure { tempOut.delete() }
         }
-    }
-
-    /** SAF uri → 缓存文件（各转换器只接受 File） */
-    private fun copyToCache(uriString: String): File {
-        val uri = uriString.toUri()
-        val file = File(context.cacheDir, "src-${System.nanoTime()}")
-        try {
-            context.contentResolver.openInputStream(uri)?.use { ins ->
-                file.outputStream().use { ins.copyTo(it) }
-            } ?: throw IOException("无法读取源文件")
-        } catch (t: Throwable) {
-            // 复制失败（读权限失效/中断/磁盘满）时不留半成品缓存；此前这个函数在
-            // 外层 try 之前调用，失败后文件会一直留在 cacheDir
-            runCatching { file.delete() }
-            throw t
-        }
-        return file
     }
 
     private fun stageLabel(target: TargetFormat): String = when (target.engine) {

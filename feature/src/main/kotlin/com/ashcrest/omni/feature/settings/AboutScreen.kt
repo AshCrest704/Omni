@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,6 +95,8 @@ import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 关于页。
@@ -229,7 +232,9 @@ private fun AboutContent(
     // 按目标显示尺寸（px）渲染位图，避免二次缩放糊边。
     val context = LocalContext.current
     val iconSizePx = with(LocalDensity.current) { AppIconSize.roundToPx() }
-    val appIcon = remember(context, iconSizePx) { loadAppIcon(context, iconSizePx) }
+    val appIcon by produceState<ImageBitmap?>(initialValue = null, context, iconSizePx) {
+        value = withContext(Dispatchers.IO) { loadAppIcon(context, iconSizePx) }
+    }
 
     // 玻璃字的三段混色：深浅两套，取自 Miuix 示例的 logoBlend 取值。
     val logoBlend = remember(isInDark) {
@@ -288,9 +293,10 @@ private fun AboutContent(
                                 cornerRadius = AppIconCornerRadius,
                             ),
                     ) {
-                        if (appIcon != null) {
+                        val icon = appIcon
+                        if (icon != null) {
                             Image(
-                                bitmap = appIcon,
+                                bitmap = icon,
                                 contentDescription = "Omni 图标",
                                 modifier = Modifier.size(AppIconSize),
                             )

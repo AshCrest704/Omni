@@ -1,17 +1,14 @@
 package com.ashcrest.omni.core.converter.engine
 
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.MediaStore
-import androidx.core.net.toUri
-import androidx.documentfile.provider.DocumentFile
 import com.ashcrest.omni.core.common.media.ConvertPaths
-import com.ashcrest.omni.core.common.result.ignoreFailure
+import com.ashcrest.omni.core.common.media.MediaStoreOutput
 import com.ashcrest.omni.core.common.text.MediaNames
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import timber.log.Timber
 
 /**
@@ -58,17 +55,12 @@ object StorageWriter {
      * 极少数 ROM 的 MediaProvider 会把 Downloads 的 `RELATIVE_PATH`
      * 强校验成必须以下载目录开头。为了不因为一次 insert 失败就丢掉
      * 整个转换结果，主路径失败时自动降级到这里。
-     * UI 文案仍按 [RELATIVE_DIR] 展示（见 [ConvertPaths.displayPath]）。
      */
     private val FALLBACK_RELATIVE_DIR = ConvertPaths.FALLBACK_RELATIVE_DIR
 
     // ------------------------------------------------------------------ Bitmap
 
-    /**
-     * 写 Bitmap。
-     *
-     * @return 产物 URI
-     */
+    /** 写 Bitmap，返回产物 URI。 */
     fun writeBitmap(
         context: Context,
         treeUri: String,
@@ -79,38 +71,31 @@ object StorageWriter {
         quality: Int,
     ): Uri {
         val safeName = MediaNames.truncateByUtf8Bytes(displayName, 200)
+        val write: (OutputStream) -> Unit = { out ->
+            if (!bitmap.compress(format, quality, out)) {
+                throw IOException("图片编码失败")
+            }
+        }
 
         if (treeUri.isNotBlank()) {
-            val written = writeBitmapToTree(
-                context, treeUri, safeName, mimeType, bitmap, format, quality,
-            )
+            val written = MediaStoreOutput.writeToTree(context, treeUri, safeName, mimeType, write)
             if (written != null) return written
             Timber.w("自定义目录写入失败，回落到系统默认目录")
         }
 
-        return writeBitmapToMediaStore(context, safeName, mimeType, bitmap, format, quality)
-    }
-
-    private fun writeBitmapToMediaStore(
-        context: Context,
-        displayName: String,
-        mimeType: String,
-        bitmap: Bitmap,
-        format: Bitmap.CompressFormat,
-        quality: Int,
-    ): Uri = insertIntoDownloads(context, displayName, mimeType) { out ->
-        if (!bitmap.compress(format, quality, out)) {
-            throw IOException("图片编码失败")
-        }
+        return MediaStoreOutput.writeToDownloads(
+            context = context,
+            displayName = safeName,
+            mimeType = mimeType,
+            primaryDir = RELATIVE_DIR,
+            fallbackDir = FALLBACK_RELATIVE_DIR,
+            write = write,
+        )
     }
 
     // ------------------------------------------------------------------ 文件
 
-    /**
-     * 把临时文件搬进转换输出目录。
-     *
-     * @return 产物 URI
-     */
+    /** 把临时文件搬进转换输出目录，返回产物 URI。 */
     fun writeFile(
         context: Context,
         treeUri: String,
@@ -119,24 +104,29 @@ object StorageWriter {
         mimeType: String,
     ): Uri {
         val safeName = MediaNames.truncateByUtf8Bytes(displayName, 200)
+        val write: (OutputStream) -> Unit = { out ->
+            temp.inputStream().use { input ->
+                input.copyTo(out, MediaStoreOutput.BUFFER_SIZE)
+            }
+        }
 
         if (treeUri.isNotBlank()) {
-            val written = writeFileToTree(context, treeUri, temp, safeName, mimeType)
+            val written = MediaStoreOutput.writeToTree(context, treeUri, safeName, mimeType, write)
             if (written != null) return written
             Timber.w("自定义目录写入失败，回落到系统默认目录")
         }
 
-        return insertIntoDownloads(context, safeName, mimeType) { out ->
-            temp.inputStream().use { input -> input.copyTo(out, 128 * 1024) }
-        }
+        return MediaStoreOutput.writeToDownloads(
+            context = context,
+            displayName = safeName,
+            mimeType = mimeType,
+            primaryDir = RELATIVE_DIR,
+            fallbackDir = FALLBACK_RELATIVE_DIR,
+            write = write,
+        )
     }
 
-    /**
-     * 写一个纯文本文件（.txt / .md / .html）。
-     *
-     * 与 [writeFile] 分开是因为**不需要临时文件**：
-     * 文本已经在内存里，直接写流即可。
-     */
+    /** 写一个纯文本文件（.txt / .md / .html）。 */
     fun writeText(
         context: Context,
         treeUri: String,
@@ -146,21 +136,22 @@ object StorageWriter {
     ): Uri {
         val safeName = MediaNames.truncateByUtf8Bytes(displayName, 200)
         val bytes = text.toByteArray(Charsets.UTF_8)
+        val write: (OutputStream) -> Unit = { it.write(bytes) }
 
         if (treeUri.isNotBlank()) {
-            val written = runCatching {
-                val tree = android.net.Uri.parse(treeUri)
-                val doc = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, tree)
-                    ?: return@runCatching null
-                val file = doc.createFile(mimeType, safeName) ?: return@runCatching null
-                context.contentResolver.openOutputStream(file.uri)?.use { it.write(bytes) }
-                file.uri
-            }.getOrNull()
+            val written = MediaStoreOutput.writeToTree(context, treeUri, safeName, mimeType, write)
             if (written != null) return written
             Timber.w("自定义目录写入失败，回落到系统默认目录")
         }
 
-        return insertIntoDownloads(context, safeName, mimeType) { out -> out.write(bytes) }
+        return MediaStoreOutput.writeToDownloads(
+            context = context,
+            displayName = safeName,
+            mimeType = mimeType,
+            primaryDir = RELATIVE_DIR,
+            fallbackDir = FALLBACK_RELATIVE_DIR,
+            write = write,
+        )
     }
 
     /**
@@ -173,143 +164,25 @@ object StorageWriter {
         context: Context,
         treeUri: String,
         displayName: String,
-        write: (java.io.OutputStream) -> Unit,
+        write: (OutputStream) -> Unit,
     ): Uri {
         val safeName = MediaNames.truncateByUtf8Bytes(displayName, 200)
-        return insertIntoDownloads(context, safeName, "application/pdf", write)
+
+        if (treeUri.isNotBlank()) {
+            val written = MediaStoreOutput.writeToTree(
+                context, treeUri, safeName, "application/pdf", write,
+            )
+            if (written != null) return written
+            Timber.w("自定义目录写入失败，回落到系统默认目录")
+        }
+
+        return MediaStoreOutput.writeToDownloads(
+            context = context,
+            displayName = safeName,
+            mimeType = "application/pdf",
+            primaryDir = RELATIVE_DIR,
+            fallbackDir = FALLBACK_RELATIVE_DIR,
+            write = write,
+        )
     }
-
-    // ------------------------------------------------------------------ MediaStore
-
-    /**
-     * 往 `MediaStore.Downloads` 插一条记录并写入内容。
-     *
-     * 先试主路径 `Omni/格式转换`，被拒时降级到
-     * `Download/Omni/格式转换`。两条都失败才抛异常。
-     */
-    private fun insertIntoDownloads(
-        context: Context,
-        displayName: String,
-        mimeType: String,
-        write: (java.io.OutputStream) -> Unit,
-    ): Uri {
-        val primary = runCatching {
-            insertWithRelativePath(context, RELATIVE_DIR, displayName, mimeType, write)
-        }
-
-        primary.getOrNull()?.let { return it }
-
-        val error = primary.exceptionOrNull()
-        // insert 被拒（IllegalArgumentException）或写入失败都值得再试一次
-        Timber.w(error, "写入 %s 失败，降级到 %s", RELATIVE_DIR, FALLBACK_RELATIVE_DIR)
-
-        return runCatching {
-            insertWithRelativePath(context, FALLBACK_RELATIVE_DIR, displayName, mimeType, write)
-        }.getOrElse { fallbackError ->
-            fallbackError.addSuppressed(error ?: IllegalStateException("未知写入错误"))
-            throw fallbackError
-        }
-    }
-
-    private fun insertWithRelativePath(
-        context: Context,
-        relativeDir: String,
-        displayName: String,
-        mimeType: String,
-        write: (java.io.OutputStream) -> Unit,
-    ): Uri {
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, relativeDir)
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val uri = context.contentResolver.insert(collection, values)
-            ?: throw IOException("无法在 $relativeDir 创建文件")
-
-        try {
-            context.contentResolver.openOutputStream(uri)?.use(write)
-                ?: throw IOException("无法写入文件")
-        } catch (t: Throwable) {
-            // 失败必须回滚，否则下载目录会留下 0 字节的幽灵文件
-            ignoreFailure { context.contentResolver.delete(uri, null, null) }
-            throw t
-        }
-
-        values.clear()
-        values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-        context.contentResolver.update(uri, values, null, null)
-        return uri
-    }
-
-    // ------------------------------------------------------------------ SAF
-
-    private fun writeBitmapToTree(
-        context: Context,
-        treeUri: String,
-        displayName: String,
-        mimeType: String,
-        bitmap: Bitmap,
-        format: Bitmap.CompressFormat,
-        quality: Int,
-    ): Uri? = runCatching {
-        val root = DocumentFile.fromTreeUri(context, treeUri.toUri()) ?: return null
-        if (!root.canWrite()) return null
-
-        val target = uniqueChild(root, mimeType, displayName)
-        context.contentResolver.openOutputStream(target.uri)?.use { out ->
-            bitmap.compress(format, quality, out)
-        } ?: return null
-        target.uri
-    }.getOrNull()
-
-    private fun writeFileToTree(
-        context: Context,
-        treeUri: String,
-        temp: File,
-        displayName: String,
-        mimeType: String,
-    ): Uri? = runCatching {
-        val root = DocumentFile.fromTreeUri(context, treeUri.toUri()) ?: return null
-        if (!root.canWrite()) return null
-
-        val target = uniqueChild(root, mimeType, displayName)
-        context.contentResolver.openOutputStream(target.uri)?.use { out ->
-            temp.inputStream().use { input -> input.copyTo(out, 128 * 1024) }
-        } ?: return null
-        target.uri
-    }.getOrNull()
-
-    /**
-     * 在 SAF 目录里找一个不冲突的文件名并创建。
-     *
-     * 同名时依次尝试 `name-2.ext`、`name-3.ext`…，最多 999 次
-     * （再多说明目录里有上千个同名文件，属于异常情况）。
-     */
-    private fun uniqueChild(
-        parent: DocumentFile,
-        mimeType: String,
-        displayName: String,
-    ): DocumentFile {
-        val base = displayName.substringBeforeLast('.', displayName)
-        val ext = displayName.substringAfterLast('.', "")
-
-        var candidate = displayName
-        var index = 2
-        while (parent.findFile(candidate) != null) {
-            candidate = if (ext.isNotEmpty()) "$base-$index.$ext" else "$base-$index"
-            index++
-            if (index > 1000) {
-                // 极端情况：加时间戳兜底
-                candidate = if (ext.isNotEmpty()) "$base-${System.currentTimeMillis()}.$ext"
-                else "$base-${System.currentTimeMillis()}"
-                break
-            }
-        }
-
-        return parent.createFile(mimeType, candidate)
-            ?: throw IOException("无法在所选目录创建文件，请检查该目录的写入权限")
-    }
-
 }
