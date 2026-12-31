@@ -15,6 +15,7 @@ import com.ashcrest.omni.core.converter.ConvertRequest
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.converter.defaultOutputName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -159,7 +160,7 @@ class HeifConverter @Inject constructor(
             }
 
             onProgress(ConvertProgress.Running(0.9f, "写入文件"))
-            val outputName = buildOutputName(request)
+            val outputName = request.defaultOutputName()
             val uri = StorageWriter.writeFile(
                 context = context,
                 treeUri = request.outputTreeUri,
@@ -342,10 +343,5 @@ class HeifConverter @Inject constructor(
         val wanted = (w.toLong() * h * 0.12).toInt().coerceIn(1_000_000, 40_000_000)
         val range = runCatching { caps?.bitrateRange }.getOrNull() ?: return wanted
         return wanted.coerceIn(range.lower.coerceAtLeast(1), range.upper)
-    }
-
-    private fun buildOutputName(request: ConvertRequest): String {
-        val base = request.sourceName.substringBeforeLast('.', request.sourceName)
-        return "$base.${request.target.extension}"
     }
 }

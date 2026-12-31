@@ -88,10 +88,7 @@ class ConvertViewModel @Inject constructor(
         val notice: String? = null,
         /** 提示的版本号：变化时 UI 重新弹出一次（notice 为同一句话也能再提示）。 */
         val noticeToken: Long = 0L,
-    ) {
-        /** 兼容旧调用点：第一个源文件。 */
-        val source: SourceFile? get() = sources.firstOrNull()
-    }
+    )
 
     private val _local = MutableStateFlow(UiState())
 
@@ -101,14 +98,6 @@ class ConvertViewModel @Inject constructor(
     ) { local, tasks ->
         local.copy(tasks = tasks)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UiState())
-
-    /**
-     * 选择源文件后调用。
-     *
-     * 从 `contentResolver` 读元信息；读不到时用文件名兜底推断类型。
-     */
-    fun onSourcePicked(context: android.content.Context, uri: Uri) =
-        onSourcesPicked(context, listOf(uri))
 
     /**
      * 多选源文件。

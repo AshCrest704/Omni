@@ -355,6 +355,16 @@ data class ConvertRequest(
 }
 
 /**
+ * 默认输出文件名：源文件名去掉扩展名，拼上目标扩展名。
+ *
+ * 默认命名规则各引擎一致，统一在此实现，避免每个引擎各写一份。
+ */
+internal fun ConvertRequest.defaultOutputName(): String {
+    val base = sourceName.substringBeforeLast('.', sourceName)
+    return "$base.${target.extension}"
+}
+
+/**
  * 转换进度回调。
  */
 sealed interface ConvertProgress {

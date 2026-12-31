@@ -13,6 +13,7 @@ import com.ashcrest.omni.core.converter.Engine
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.converter.defaultOutputName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -82,7 +83,7 @@ class AudioTranscoder @Inject constructor(
 
             extractor.selectTrack(audioTrack)
 
-            val outputName = buildOutputName(request)
+            val outputName = request.defaultOutputName()
 
             // WAV 走手写路径（不依赖编码器）
             if (request.target == TargetFormat.WAV) {
@@ -440,11 +441,6 @@ class AudioTranscoder @Inject constructor(
 
     private fun MediaFormat.getLongOrDefault(key: String, default: Long): Long =
         runCatching { getLong(key) }.getOrDefault(default)
-
-    private fun buildOutputName(request: ConvertRequest): String {
-        val base = request.sourceName.substringBeforeLast('.', request.sourceName)
-        return "$base.${request.target.extension}"
-    }
 
     /**
      * 把临时文件搬到转换输出目录。

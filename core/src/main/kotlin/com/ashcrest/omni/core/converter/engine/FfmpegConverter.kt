@@ -7,6 +7,7 @@ import com.ashcrest.omni.core.converter.Engine
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.converter.defaultOutputName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import javax.inject.Inject
@@ -71,7 +72,7 @@ class FfmpegConverter @Inject constructor(
         val inputPath = runner.toSafPath(request.sourceUri)
             ?: throw IOException("无法读取源文件，请重新选择")
 
-        val outputName = buildOutputName(request)
+        val outputName = request.defaultOutputName()
         val tempOutput = runner.tempOutput(request.target.extension)
 
         try {
@@ -595,10 +596,5 @@ class FfmpegConverter @Inject constructor(
         target.kind == FormatKind.AUDIO -> "音频转码"
         target.kind == FormatKind.IMAGE -> "图片转换"
         else -> "视频转码"
-    }
-
-    private fun buildOutputName(request: ConvertRequest): String {
-        val base = request.sourceName.substringBeforeLast('.', request.sourceName)
-        return "$base.${request.target.extension}"
     }
 }

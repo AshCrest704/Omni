@@ -9,6 +9,7 @@ import com.ashcrest.omni.core.converter.Engine
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.converter.defaultOutputName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -55,7 +56,7 @@ class TextFormatConverter @Inject constructor(
         val srcExt = request.sourceName.substringAfterLast('.', "").lowercase()
         val toExt = request.target.extension
         val srcFile = copyToCache(request.sourceUri)
-        val outputName = buildOutputName(request)
+        val outputName = request.defaultOutputName()
         val tempOut = File(context.cacheDir, "conv-${System.nanoTime()}.$toExt")
 
         try {
@@ -122,10 +123,5 @@ class TextFormatConverter @Inject constructor(
         Engine.SUBTITLE -> "转换字幕"
         Engine.FONT -> "转换字体"
         else -> "转换中"
-    }
-
-    private fun buildOutputName(request: ConvertRequest): String {
-        val base = request.sourceName.substringBeforeLast('.', request.sourceName)
-        return "$base.${request.target.extension}"
     }
 }

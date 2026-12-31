@@ -13,6 +13,7 @@ import com.ashcrest.omni.core.converter.Engine
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.converter.defaultOutputName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
@@ -75,7 +76,7 @@ class MuxerConverter @Inject constructor(
                 )
             }
 
-            val outputName = buildOutputName(request)
+            val outputName = request.defaultOutputName()
             tempFile = File.createTempFile("omni_mux_", ".${request.target.extension}", context.cacheDir)
 
             muxer = MediaMuxer(tempFile.absolutePath, muxerFormatFor(request.target))
@@ -189,16 +190,5 @@ class MuxerConverter @Inject constructor(
         TargetFormat.MKV -> MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
         TargetFormat.TS -> MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
         else -> MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
-    }
-
-    /**
-     * 产物文件名。
-     *
-     * 落盘细节（`RELATIVE_PATH` 语义、自定义 SAF 目录、失败回退）
-     * 统一在 [StorageWriter] 处理，这里不再重复一份 MediaStore 逻辑。
-     */
-    private fun buildOutputName(request: ConvertRequest): String {
-        val base = request.sourceName.substringBeforeLast('.', request.sourceName)
-        return "$base.${request.target.extension}"
     }
 }

@@ -11,6 +11,7 @@ import com.ashcrest.omni.core.converter.ConvertRequest
 import com.ashcrest.omni.core.converter.FormatKind
 import com.ashcrest.omni.core.converter.IConverter
 import com.ashcrest.omni.core.converter.TargetFormat
+import com.ashcrest.omni.core.converter.defaultOutputName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import javax.inject.Inject
@@ -73,7 +74,7 @@ class ImageConverter @Inject constructor(
                 else -> 92
             }
 
-            val outputName = buildOutputName(request)
+            val outputName = request.defaultOutputName()
             val outputUri = StorageWriter.writeBitmap(
                 context = context,
                 treeUri = request.outputTreeUri,
@@ -170,11 +171,6 @@ class ImageConverter @Inject constructor(
         canvas.drawBitmap(source, 0f, 0f, null)
         source.recycle()
         return flattened
-    }
-
-    private fun buildOutputName(request: ConvertRequest): String {
-        val base = request.sourceName.substringBeforeLast('.', request.sourceName)
-        return "$base.${request.target.extension}"
     }
 
     /**
