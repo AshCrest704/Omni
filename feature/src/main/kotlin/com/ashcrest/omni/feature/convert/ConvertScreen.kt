@@ -577,6 +577,7 @@ private fun SourceCard(
                 },
                 label = "sourceCardContent",
             ) { count ->
+            Column(modifier = Modifier.fillMaxWidth()) {
             if (count == 0) {
                 Text(
                     text = "选择一个或多个要转换的文件",
@@ -700,8 +701,10 @@ private fun SourceCard(
                 }
             }
             }
+            }
 
-            Spacer(Modifier.height(12.dp))
+            if (sources.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
                 // 已选文件后，三个入口变成「重新选择」的一排
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -720,6 +723,7 @@ private fun SourceCard(
                         }
                     }
                 }
+            }
             }
         }
     }
