@@ -23,32 +23,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import com.ashcrest.omni.core.datastore.SettingsRepository
-import com.ashcrest.omni.core.ui.component.BottomBarStyle
 import com.ashcrest.omni.core.ui.component.LocalSidebarStartInset
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarCenterObstructionStart
 import com.ashcrest.omni.core.ui.component.LocalTopAppBarTitleAlpha
 import com.ashcrest.omni.core.ui.component.LocalTopBarStartInset
 import com.ashcrest.omni.core.ui.component.TopLayerHostScope
-import com.ashcrest.omni.core.ui.component.liquid.IosLiquidGlassNavigationBar
 import com.ashcrest.omni.core.ui.component.rememberTabPagerState
 import com.ashcrest.omni.feature.convert.ConvertScreen
 import com.ashcrest.omni.feature.home.HomeScreen
 import com.ashcrest.omni.feature.settings.SettingsScreen
-import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -64,23 +50,6 @@ import top.yukonga.miuix.kmp.icon.symbol.ShortVideo
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-/**
- * 底栏样式的独立 ViewModel。
- *
- * 为什么不塞进 `ShellViewModel`（`MainActivity.kt`）：
- * 那个类只负责主题参数，且 `MainActivity.kt` 归另一个任务所有；
- * 底栏样式是 `MainShell` 自己的关注点，就近持有更内聚。
- */
-@HiltViewModel
-class BottomBarStyleViewModel @Inject constructor(
-    settingsRepository: SettingsRepository,
-) : ViewModel() {
-
-    val bottomBarStyle: StateFlow<BottomBarStyle> = settingsRepository.settings
-        .map { BottomBarStyle.fromStorage(it.bottomBarStyle) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, BottomBarStyle.DEFAULT)
-}
 
 /** 宽屏断点：窗口宽度达到此值改用侧边导航栏（平板 / 横屏手机 / 展开态折叠屏）。 */
 private val WideScreenMinWidthDp = 600
@@ -102,37 +71,12 @@ private val BottomBarHorizontalInset = 24.dp
 private const val BottomBarReferenceTabCount = 4
 
 /**
- * 宽屏（横屏 / 平板）时 iOS 悬浮底栏的**水平内缩量**。
- *
- * ## 为什么是 padding 而不是限制宽度
- *
- * 底栏容器必须**保持全宽**，因为它的内部有
- * `windowInsetsPadding(displayCutout ∪ navigationBars, only(Horizontal))`
- * 来做挖孔让位 —— 那个计算的基准是**容器自己的左缘**。
- * 一旦用 `widthIn` 把容器收窄并居中，容器左缘就离开了屏幕左缘，
- * 内部 inset 让位失效，挖孔区域仍被玻璃采样区覆盖
- * （iOS 风格横屏左侧有一块 UI 的成因）。
- *
- * 用 `padding(horizontal = …)` 则不同：容器的坐标原点语义不变，
- * 内部 inset 让位仍以屏幕左缘为基准，只是内容左右各缩进一段。
- *
- * ## 取值
- *
- * 72dp 在典型横屏（约 900dp 宽）下让胶囊占屏宽约 84%，
- * 横向留白够、悬浮感明显，同时每个 Tab 仍有充足的触摸宽度。
- */
-private val WideIosBottomBarHorizontalInset = 72.dp
-
-
-/**
  * 一级页外壳：3 个 Tab + 悬浮玻璃底栏。
  *
  * ## 宽度自适应（600dp 断点）
  *
- * - **窄屏**：保留悬浮玻璃底栏，样式由设置里的 `BottomBarStyle` 决定
- *   （[BottomBarStyle.DEFAULT] HyperOS 玻璃 / [BottomBarStyle.IOS] 液态玻璃）。
- * - **宽屏**：改用 [GlassNavigationRail] 侧边栏，**没有 iOS 风格分支** ——
- *   Rail 只有 Glass 一种形态。底栏不再组合。
+ * - **窄屏**：保留 HyperOS / Miuix 悬浮玻璃底栏（`GlassNavigationBar`）。
+ * - **宽屏**：改用 [GlassNavigationRail] 侧边栏，底栏不再组合。
  *
  * 宽屏下 Rail 面板按 [GlassNavigationRailState.progress] 展开/收起，
  * 因此 Rail 展开/收起时页面不会被遮挡，也不会因为逐帧读 progress 而重组。
@@ -149,13 +93,9 @@ private val WideIosBottomBarHorizontalInset = 72.dp
  * 外层 `Box` 只负责对齐与宽度，**不画矩形背景、不做 clip** ——
  * 否则悬浮底栏两侧会出现一整条色带，破坏「内容从底栏下方流过」的观感。
  *
- * ## 两种底栏的横向留白不同（关键）
+ * ## 底栏横向留白
  *
- * - HyperOS 版（`GlassNavigationBar`）自身贴满宽度，靠**外层** `padding(horizontal = 24.dp)`
- *   收窄出悬浮感。
- * - iOS 版（[IosLiquidGlassNavigationBar]）**内部**已按
- *   `preferredHorizontalPadding`（有标签 44dp / 无标签 60dp）自适应留白，
- *   外层再加 24dp 会双重收窄、胶囊过窄。所以两者各自传自己的 modifier。
+ * `GlassNavigationBar` 自身贴满宽度，靠**外层** `padding(horizontal = …)` 收窄出悬浮感。
  */
 @Composable
 fun MainShell(
@@ -235,16 +175,12 @@ private fun MainShellContent(
     // 保证「立即选中 + 动画期锁定 + 手势跟随」三处手感完全一致。
     val tabState = rememberTabPagerState(pagerState)
 
-    val bottomBarStyle by hiltViewModel<BottomBarStyleViewModel>()
-        .bottomBarStyle.collectAsStateWithLifecycle()
-
     // 宽屏判定：用 `LocalConfiguration.screenWidthDp` 而不是「约束宽度按 LocalDensity 换算」——
     // 设置里的「界面缩放」会改 LocalDensity，换算出的 dp 会让 600dp 断点随缩放漂移；
     // screenWidthDp 是系统窗口宽度，缩放、旋转、分屏下都是稳定值。
     val isWideScreen = LocalConfiguration.current.screenWidthDp >= WideScreenMinWidthDp
 
-    // 只有 HyperOS 风格在宽屏时用侧边栏；iOS 风格一律用悬浮底栏（含横屏）。
-    val useNavigationRail = isWideScreen && bottomBarStyle != BottomBarStyle.IOS
+    val useNavigationRail = isWideScreen
 
     // 侧边栏状态；不用侧边栏时不创建（null），避免白持有一份 morph 动画状态。
     // `rememberGlassNavigationRailState` 内部是 rememberSaveable：转屏 / 进程恢复后保持展开态。
@@ -253,10 +189,6 @@ private fun MainShellContent(
     } else {
         null
     }
-
-    // 深浅判断只看当前主题的 surface 亮度，**不依赖 Monet 是否开启** ——
-    // Monet 关掉后 isDynamicColor 恒 false，用它判断会永远走浅色分支。
-    val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
 
     val backdrop = rememberLayerBackdrop()
 
@@ -388,9 +320,6 @@ private fun MainShellContent(
             // 用侧边栏时不给底栏：导航改由覆盖在内容之上的 GlassNavigationRail 承担。
             // 反之（含横屏选 iOS 底栏）走底栏分支，样式跟随设置。
             if (!useNavigationRail) {
-                // 内容居中对齐：宽屏时 iOS 胶囊会被 `widthIn` 收窄，
-                // 若用默认的 TopStart 对齐会贴在左边 —— 居中才是 iOS 的悬浮观感。
-                // 对 HyperOS 版没影响：它外层用 padding 收窄、自身 fillMaxWidth 撑满。
                 BoxWithConstraints(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.BottomCenter,
@@ -406,55 +335,19 @@ private fun MainShellContent(
                     val bottomBarHorizontalInset =
                         ((maxWidth - referenceWidth * bottomBarWidthFraction) / 2)
                             .coerceAtLeast(BottomBarHorizontalInset)
-                    when (bottomBarStyle) {
-                        BottomBarStyle.DEFAULT -> GlassNavigationBar(
-                            items = navItems,
-                            selectedIndex = tabState.selectedPage,
-                            onSelect = { index -> tabState.animateToPage(index) },
-                            backdrop = if (blurEnabled) backdrop else null,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                // 左右留白按 Tab 数同比放大：底栏总宽 = 基准宽度 × (Tab 数 / 4)，
-                                // 保证单个导航项的宽度不因减 Tab 变宽。
-                                // 只收窄外层容器，不缩小单个导航项的触摸目标
-                                // （`GlassNavigationBar` 内部按可用宽度均分，项仍够大）。
-                                .padding(horizontal = bottomBarHorizontalInset),
-                        )
-
-                        BottomBarStyle.IOS -> IosLiquidGlassNavigationBar(
-                            items = navItems,
-                            selectedIndex = tabState.selectedPage,
-                            onSelect = { index -> tabState.animateToPage(index) },
-                            backdrop = backdrop,
-                            isBlurActive = blurEnabled,
-                            isDark = isDark,
-                            showLabels = true,
-                            // iOS 液态玻璃底栏内部按可用宽度自适应收窄；
-                            // 传入与 HyperOS 版相同的比例，让胶囊总长也同比缩短。
-                            contentWidthFraction = bottomBarWidthFraction,
-                            // ## 宽屏宽度
-                            //
-                            // iOS 的悬浮导航在宽屏上拉满整条会变成「一条栏」，
-                            // 失去悬浮感 → 用 `widthIn(max = 440.dp)` 封顶。
-                            // ## 宽度与缺口让位
-                            //
-                            // iOS 底栏**不传 modifier**，组件内部
-                            // `Column(modifier.fillMaxWidth())` 自己占满全宽，
-                            // 然后靠内部 `windowInsetsPadding(displayCutout ∪ navigationBars,
-                            // only(Horizontal))` 让出两侧缺口。
-                            //
-                            // 容器保持全宽让内部 inset 以屏幕左缘为基准；宽屏收窄用外层水平 padding。
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    horizontal = if (isWideScreen) {
-                                        WideIosBottomBarHorizontalInset
-                                    } else {
-                                        0.dp
-                                    },
-                                ),
-                        )
-                    }
+                    GlassNavigationBar(
+                        items = navItems,
+                        selectedIndex = tabState.selectedPage,
+                        onSelect = { index -> tabState.animateToPage(index) },
+                        backdrop = if (blurEnabled) backdrop else null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            // 左右留白按 Tab 数同比放大：底栏总宽 = 基准宽度 × (Tab 数 / 4)，
+                            // 保证单个导航项的宽度不因减 Tab 变宽。
+                            // 只收窄外层容器，不缩小单个导航项的触摸目标
+                            // （`GlassNavigationBar` 内部按可用宽度均分，项仍够大）。
+                            .padding(horizontal = bottomBarHorizontalInset),
+                    )
                 }
             }
         },

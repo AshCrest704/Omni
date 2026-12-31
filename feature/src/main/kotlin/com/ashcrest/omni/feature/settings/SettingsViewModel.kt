@@ -170,9 +170,6 @@ class SettingsViewModel @Inject constructor(
     fun setEdgeBackGesture(value: Boolean) =
         launch { settingsRepository.setEdgeBackGesture(value) }
 
-    fun setBottomBarStyle(value: String) =
-        launch { settingsRepository.setBottomBarStyle(value) }
-
     // ---- 转换 ----
 
     fun setConvertOutputTreeUri(uri: String) =

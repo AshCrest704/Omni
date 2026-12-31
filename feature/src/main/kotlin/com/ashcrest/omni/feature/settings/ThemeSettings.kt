@@ -76,13 +76,6 @@ private const val MIN_UI_SCALE = 0.8f
 /** 界面缩放上限 */
 private const val MAX_UI_SCALE = 1.3f
 
-/** 悬浮底栏样式落盘值；与 core/ui 的 BottomBarStyle.DEFAULT.storage 对齐 */
-private const val BOTTOM_BAR_DEFAULT = "Glass"
-private const val BOTTOM_BAR_IOS = "iOS"
-
-private val BottomBarItems = listOf("默认", "iOS")
-private val BottomBarValues = listOf(BOTTOM_BAR_DEFAULT, BOTTOM_BAR_IOS)
-
 /** Monet 强调色：9 项（跟随壁纸 + 8 个种子色），顺序即落盘索引 */
 private val AccentOptions: List<MonetAccent> = MonetAccent.entries
 private val AccentItems: List<String> = AccentOptions.map { it.label }
@@ -129,7 +122,6 @@ private fun paletteStyleLabel(style: ThemePaletteStyle): String = when (style) {
  *    - 模糊
  *    - 界面缩放（行尾显示当前百分比）
  * 4. 分类：导航
- *    - 悬浮底栏
  *    - 预测性返回手势
  *    - 横移返回手势
  *
@@ -185,13 +177,10 @@ fun ThemeSettingsScreen(
         showScaleDialog = true
     }
 
-    // ---- 四个下拉行各自独立的锚点状态 ----
-    val bottomBarDropdown = rememberDropdownState()
+    // ---- 三个下拉行各自独立的锚点状态 ----
     val accentDropdown = rememberDropdownState()
     val paletteDropdown = rememberDropdownState()
     val colorSpecDropdown = rememberDropdownState()
-
-    val bottomBarIndex = BottomBarValues.indexOf(settings.bottomBarStyle).takeIf { it >= 0 } ?: 0
 
     // 落盘值可能是历史遗留/未知字符串，统一走 core/ui 的解析函数兜底
     val currentPaletteStyle = parsePaletteStyle(settings.monetPaletteStyle)
@@ -209,13 +198,6 @@ fun ThemeSettingsScreen(
         blurEnabled = settings.blurEnabled,
         popups = { backdrop ->
             // 下拉浮层必须留在录制层之外、且始终 composed（靠 show 参数跑离场动画）
-            DropdownPopup(
-                state = bottomBarDropdown,
-                backdrop = backdrop,
-                items = BottomBarItems,
-                selectedIndex = bottomBarIndex,
-                onSelect = { index -> viewModel.setBottomBarStyle(BottomBarValues[index]) },
-            )
             DropdownPopup(
                 state = accentDropdown,
                 backdrop = backdrop,
@@ -407,17 +389,6 @@ fun ThemeSettingsScreen(
         // ---- 4. 分类：导航 ----
         item(key = "navigation") {
             SettingsGroup(title = "导航") {
-                DropdownSettingRow(
-                    title = "悬浮底栏",
-                    value = BottomBarItems[bottomBarIndex],
-                    state = bottomBarDropdown,
-                    summary = if (bottomBarIndex == 0) {
-                        "Xiaomi HyperOS 风格底栏"
-                    } else {
-                        "iOS 风格底栏"
-                    },
-                )
-
                 SwitchPreference(
                     title = "预测性返回手势",
                     summary = "启用对预测性返回手势的支持",

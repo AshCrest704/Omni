@@ -16,16 +16,18 @@ crate-type = ["cdylib", "rlib"]
 # 否则旧 Kotlin 调用新 so 会拿到看不懂的返回 —— 版本不匹配时 Kotlin 直接拒绝加载。
 [profile.release]
 opt-level = "z"     # 体积优先（APK 体积敏感；热路径热点不在 Rust 内部循环）
-lto = true
+lto = "fat"
 codegen-units = 1
-strip = true
+strip = "symbols"
 
 [profile.dev]
 opt-level = 0
 
 [dependencies]
 # JNI 绑定：只提供类型与函数表，不带运行时。
-jni = "0.21"
+# default-features = false 去掉 invocation（JavaVM 附着 / 反向调用 Java），
+# 本项目只从 Java 侧经 JNI 进入，不需要它。
+jni = { version = "0.21", default-features = false }
 # SHA-256：纯 Rust 实现（阶段 1 用它验证跨语言数据通路与流式文件读取）。
 sha2 = "0.10"
 # ZIP 解码：只启用 deflate（Android 侧不涉及 bzip2/lzma/zstd），

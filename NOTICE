@@ -136,8 +136,8 @@ GNU libiconv。该协议文件是 FFmpegKit 的通用打包产物，不代表本
 
 - 地址：https://github.com/YuKongA/Mishka
 - 仓库 LICENSE：**GPL-3.0**（GNU GPL v3 全文，35,149 字节）
-- 本项目对 Mishka 的使用方式：**仅作设计参考**，包括 iOS 液态玻璃底栏的交互形态、
-  `TopLayer` 的浮层提交模式、「滚动后才浮起」的顶栏阈值语义、关于页/主题页的版式思路。
+- 本项目对 Mishka 的使用方式：**仅作设计参考**，包括 `TopLayer` 的浮层提交模式、
+  「滚动后才浮起」的顶栏阈值语义、关于页/主题页的版式思路。
   这些是思路与阈值层面的参考，**没有复制 Mishka 仓库中 GPL-3.0 的代码**。
 
 **关于液态玻璃实现的实际来源**：本项目 `core/.../ui/component/liquid/` 下的文件
@@ -183,13 +183,6 @@ Apache-2.0 文件头，按仓库整体协议应视为 GPL-3.0；而 Miuix 官方
   - 关于页整体结构（`example/shared/src/commonMain/kotlin/AboutPage.kt`）—— 「动态背景 +
     随滚动淡出/缩放的 logo 层 + 盖在上面的列表」三层结构、滚动进度分档（版本号 0.05、名称 0.20）
     的阈值划分同源。`AboutScreen.kt` 文件头已自行标注该参照关系。
-
-### Kyant0/AndroidLiquidGlass — Apache-2.0（液态玻璃原始实现）
-
-- 地址：https://github.com/Kyant0/AndroidLiquidGlass
-- 协议：**Apache-2.0**
-- 说明：上述液态玻璃文件的原始实现来源，经 Mishka 的 Apache-2.0 分支间接引入，
-  文件头保留 `Adapted from Kyant0/AndroidLiquidGlass` 标注。
 
 ### OmniDownloader — MIT（方案参考）
 

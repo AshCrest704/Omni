@@ -66,7 +66,6 @@ class SettingsRepository @Inject constructor(
 
             predictiveBack = prefs[Keys.PREDICTIVE_BACK] ?: true,
             edgeBackGesture = prefs[Keys.EDGE_BACK] ?: true,
-            bottomBarStyle = prefs[Keys.BOTTOM_BAR] ?: "Glass",
 
             convertOutputTreeUri = prefs[Keys.CONVERT_TREE] ?: "",
         )
@@ -145,8 +144,6 @@ class SettingsRepository @Inject constructor(
     suspend fun setEdgeBackGesture(value: Boolean) = put(Keys.EDGE_BACK, value)
 
 
-    suspend fun setBottomBarStyle(value: String) = put(Keys.BOTTOM_BAR, value)
-
     // ---- 转换 ----
 
     suspend fun setConvertOutputTreeUri(uri: String) = put(Keys.CONVERT_TREE, uri)
@@ -185,7 +182,6 @@ class SettingsRepository @Inject constructor(
 
         val PREDICTIVE_BACK = booleanPreferencesKey("predictive_back")
         val EDGE_BACK = booleanPreferencesKey("edge_back_gesture")
-        val BOTTOM_BAR = stringPreferencesKey("bottom_bar_style")
 
         val CONVERT_TREE = stringPreferencesKey("convert_tree_uri")
     }

@@ -83,7 +83,6 @@ data class OmniSettings(
     // ---- 交互 ----
     val predictiveBack: Boolean = true,
     val edgeBackGesture: Boolean = true,
-    val bottomBarStyle: String = "Glass",
 
     // ---- 转换 ----
     /** 转换产物目录（SAF tree uri）；空串 = 与源文件同目录 */

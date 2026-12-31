@@ -78,7 +78,7 @@
 ### 5. 界面
 
 - **HyperOS 风格**：基于 [Miuix](https://github.com/compose-miuix-ui/miuix) 构建
-- **两种悬浮底栏**：HyperOS 玻璃（默认）/ iOS 液态玻璃
+- **悬浮底栏**：HyperOS / Miuix 玻璃（`GlassNavigationBar`）
 - **宽屏适配**：平板与横屏自动切换侧边导航栏
 - **深浅模式**：跟随系统 / 浅色 / 深色；深色下可开启纯黑背景
 - **Monet 动态色彩**：可选，从壁纸取色，支持自定义强调色、调色板风格与色彩规范（默认关闭）
@@ -169,7 +169,6 @@ Omni 是开源项目，欢迎通过 Issue 反馈问题、提出建议，也欢�
 界面与交互还参考了以下项目（非运行时依赖）：
 
 - [Mishka](https://github.com/YuKongA/Mishka)（GPL-3.0）—— 仅借鉴交互与布局思路，未复制其 GPL 代码
-- [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Apache-2.0）—— iOS 液态玻璃效果
 - [OmniDownloader](https://github.com/baishu136/OmniDownloader)（MIT）—— 抖音 WebView 捕获方案
 - Eta / Melox（GPL-3.0）—— 页面骨架参考
 
