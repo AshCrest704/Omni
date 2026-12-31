@@ -608,6 +608,7 @@ private val RuntimeLibraries = listOf(
 private val ReferenceProjects = listOf(
     LicenseItem("Miuix 官方示例", "Apache-2.0", "OS3 背景效果与页面结构", "https://github.com/compose-miuix-ui/miuix"),
     LicenseItem("Mishka", "GPL-3.0", "设计参考（未复制其 GPL 代码）", "https://github.com/YuKongA/Mishka"),
+    LicenseItem("AndroidLiquidGlass", "Apache-2.0", "液态玻璃绘制实现", "https://github.com/Kyant0/AndroidLiquidGlass"),
     LicenseItem("OmniDownloader", "MIT", "抖音 WebView 捕获方案", "https://github.com/baishu136/OmniDownloader"),
 )
 
