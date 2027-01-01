@@ -530,7 +530,7 @@ private fun SourceCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "已选择 ${sources.size} 个文件",
+                        text = "已选择 ${sources.size} 个文件，共 ${Formats.bytes(sources.sumOf { it.size })}",
                         style = MiuixTheme.textStyles.body1,
                         color = MiuixTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
@@ -545,7 +545,7 @@ private fun SourceCard(
                     ) {
                         Text(
                             text = "添加",
-                            style = MiuixTheme.textStyles.footnote1,
+                            style = MiuixTheme.textStyles.body2,
                         )
                     }
                 }
@@ -631,6 +631,7 @@ private fun SourceCard(
                                     }
                                 }
                             }
+                            Spacer(Modifier.width(12.dp))
                             SmallPillButton(text = "删除", onClick = { onRemove(source.uri) })
                         }
                     }
@@ -744,7 +745,7 @@ private fun SmallPillButton(text: String, onClick: () -> Unit) {
         minHeight = 36.dp,
         insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(text = text, style = MiuixTheme.textStyles.footnote1)
+        Text(text = text, style = MiuixTheme.textStyles.body2)
     }
 }
 
