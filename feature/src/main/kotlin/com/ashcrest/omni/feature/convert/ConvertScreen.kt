@@ -9,11 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.togetherWith
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -349,6 +344,7 @@ fun ConvertScreen(
                             launchPicker(kind.toSourceKind())
                         }
                     },
+                    onRemove = viewModel::removeSource,
                 )
             }
 
@@ -397,24 +393,6 @@ fun ConvertScreen(
                                 onCheckedChange = { viewModel.setMergeEnabled(it) },
                             )
                         }
-                    }
-                }
-
-                // 无损优先：不牺牲画质/音质的前提下避免二次有损编码。
-                item(key = "lossless") {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = GroupGutter)
-                            .padding(bottom = GroupGutter),
-                        cornerRadius = CardDefaults.CornerRadius,
-                    ) {
-                        CheckboxPreference(
-                            title = "无损优先",
-                            summary = "优先 remux / 无损编码，避免不必要的二次压缩",
-                            checked = state.losslessEnabled,
-                            onCheckedChange = viewModel::setLosslessEnabled,
-                        )
                     }
                 }
 
@@ -531,11 +509,11 @@ private fun SourceCard(
     sources: List<ConvertViewModel.SourceFile>,
     onPick: (SourceKind) -> Unit,
     onAppend: () -> Unit,
+    onRemove: (String) -> Unit,
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(tween(220))
             .padding(horizontal = GroupGutter)
             // pageTopPadding 只给到顶栏高度；首张卡片的 12.dp 顶部间距由自己负责
             // （对齐 Miuix groupedCardItems 的 outerTopPadding = 12.dp）。
@@ -561,24 +539,19 @@ private fun SourceCard(
                         onClick = onAppend,
                         colors = ButtonDefaults.buttonColors(),
                         cornerRadius = 999.dp,
+                        minWidth = 44.dp,
+                        minHeight = 28.dp,
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                     ) {
                         Text(
-                            text = "继续添加",
-                            style = MiuixTheme.textStyles.button,
+                            text = "添加",
+                            style = MiuixTheme.textStyles.footnote2,
                         )
                     }
                 }
             }
-            AnimatedContent(
-                targetState = sources.size,
-                transitionSpec = {
-                    (fadeIn(tween(220)) togetherWith fadeOut(tween(150)))
-                        .using(SizeTransform(clip = false))
-                },
-                label = "sourceCardContent",
-            ) { count ->
             Column(modifier = Modifier.fillMaxWidth()) {
-            if (count == 0) {
+            if (sources.isEmpty()) {
                 Text(
                     text = "选择一个或多个要转换的文件",
                     style = MiuixTheme.textStyles.body1,
@@ -627,79 +600,41 @@ private fun SourceCard(
                     }
                 }
             } else {
-                if (count == 1) {
-                    // ---- 单选：缩略图 + 信息（与之前一致）----
-                    val source = sources.first()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SourceThumbnail(
-                            source = source,
-                            modifier = Modifier.size(52.dp),
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = source.name,
-                                fontSize = MiuixTheme.textStyles.body1.fontSize,
-                                color = MiuixTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis,
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    sources.forEach { source ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SourceThumbnail(
+                                source = source,
+                                modifier = Modifier.size(if (sources.size == 1) 52.dp else 44.dp),
                             )
-                            Spacer(Modifier.height(3.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                CompactTag(text = source.kind.label)
-                                if (source.size > 0) {
-                                    CompactTag(text = Formats.bytes(source.size))
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    // ---- 多选：汇总 + 逐文件行（同一种数据类型，一起转换）----
-                    val totalSize = sources.sumOf { it.size }
-                    Text(
-                        text = buildString {
-                            append(sources.first().kind.safeLabel)
-                            if (totalSize > 0) append(" · 共 ${Formats.bytes(totalSize)}")
-                        },
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        sources.forEach { source ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                SourceThumbnail(
-                                    source = source,
-                                    modifier = Modifier.size(44.dp),
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = source.name,
+                                    fontSize = if (sources.size == 1) {
+                                        MiuixTheme.textStyles.body1.fontSize
+                                    } else {
+                                        MiuixTheme.textStyles.body2.fontSize
+                                    },
+                                    color = MiuixTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.MiddleEllipsis,
                                 )
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = source.name,
-                                        fontSize = MiuixTheme.textStyles.body2.fontSize,
-                                        color = MiuixTheme.colorScheme.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.MiddleEllipsis,
-                                    )
-                                    Spacer(Modifier.height(2.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        CompactTag(text = source.kind.label)
-                                        if (source.size > 0) {
-                                            CompactTag(text = Formats.bytes(source.size))
-                                        }
+                                Spacer(Modifier.height(if (sources.size == 1) 3.dp else 2.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    CompactTag(text = source.kind.label)
+                                    if (source.size > 0) {
+                                        CompactTag(text = Formats.bytes(source.size))
                                     }
                                 }
                             }
+                            SmallPillButton(text = "删除", onClick = { onRemove(source.uri) })
                         }
                     }
                 }
-            }
             }
             }
 
@@ -714,11 +649,15 @@ private fun SourceCard(
                         Button(
                             onClick = { onPick(kind) },
                             colors = ButtonDefaults.buttonColors(),
+                            cornerRadius = 999.dp,
+                            minWidth = 44.dp,
+                            minHeight = 28.dp,
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
                                 text = kind.label,
-                                style = MiuixTheme.textStyles.button,
+                                style = MiuixTheme.textStyles.footnote2,
                             )
                         }
                     }
@@ -797,6 +736,20 @@ private fun CapabilityCard() {
             title = "字体转换",
             summary = "WOFF 与 TTF / OTF 无损互转；TTF ↔ OTF 需重建轮廓，暂不支持",
         )
+    }
+}
+
+@Composable
+private fun SmallPillButton(text: String, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(),
+        cornerRadius = 999.dp,
+        minWidth = 44.dp,
+        minHeight = 28.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Text(text = text, style = MiuixTheme.textStyles.footnote2)
     }
 }
 

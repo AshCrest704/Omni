@@ -84,8 +84,6 @@ class ConvertViewModel @Inject constructor(
         val supportsMerge: Boolean = false,
         /** 用户是否勾选了合并（仅在 [supportsMerge] 为 true 时有意义）。 */
         val mergeEnabled: Boolean = false,
-        /** 无损优先：能不改编码就不做有损重编码（图片 WebP 无损、视频/音频优先 remux）。 */
-        val losslessEnabled: Boolean = true,
         /** 一次性提示（例如「已忽略不同类型文件」），由 UI 用 Toast 展示后调 [clearNotice]。 */
         val notice: String? = null,
         /** 提示的版本号：变化时 UI 重新弹出一次（notice 为同一句话也能再提示）。 */
@@ -114,9 +112,29 @@ class ConvertViewModel @Inject constructor(
         appendSources(context, uris, replace = true)
     }
 
-    /** 在当前同类型源文件后继续追加选择，用于卡片右上角「继续添加」。 */
+    /** 在当前同类型源文件后继续追加选择，用于卡片右上角「添加」。 */
     fun onSourcesAppended(context: android.content.Context, uris: List<Uri>) {
         appendSources(context, uris, replace = false)
+    }
+
+    /** 移除一个源文件，并重新计算可选目标格式。 */
+    fun removeSource(uri: String) {
+        val prev = _local.value
+        val remaining = prev.sources.filterNot { it.uri == uri }
+        if (remaining.size == prev.sources.size) return
+        val targets = commonTargets(remaining)
+        val firstTarget = targets.firstOrNull()
+        _local.value = prev.copy(
+            sources = remaining,
+            availableTargets = targets,
+            selectedTarget = prev.selectedTarget?.takeIf { target ->
+                targets.any { it.key == target.key }
+            } ?: firstTarget,
+            supportsMerge = remaining.size > 1 &&
+                firstTarget != null && convertManager.canMerge(firstTarget),
+            mergeEnabled = prev.mergeEnabled && remaining.size > 1 &&
+                firstTarget != null && convertManager.canMerge(firstTarget),
+        )
     }
 
     private fun appendSources(context: android.content.Context, uris: List<Uri>, replace: Boolean) {
@@ -321,10 +339,6 @@ class ConvertViewModel @Inject constructor(
         _local.value = _local.value.copy(mergeEnabled = enabled && _local.value.supportsMerge)
     }
 
-    fun setLosslessEnabled(enabled: Boolean) {
-        _local.value = _local.value.copy(losslessEnabled = enabled)
-    }
-
     /**
      * 提交转换。
      *
@@ -351,7 +365,7 @@ class ConvertViewModel @Inject constructor(
                     sourceMime = first.mime,
                     sourceSize = first.size,
                     target = target,
-                    lossless = current.losslessEnabled,
+                    lossless = true,
                     extraSourceUris = sources.drop(1).map { it.uri },
                     outputTreeUri = settings.convertOutputTreeUri,
                 )
@@ -365,7 +379,7 @@ class ConvertViewModel @Inject constructor(
                         sourceMime = source.mime,
                         sourceSize = source.size,
                         target = target,
-                        lossless = current.losslessEnabled,
+                        lossless = true,
                         outputTreeUri = settings.convertOutputTreeUri,
                     )
                     convertManager.enqueue(request)

@@ -2,12 +2,10 @@ package com.ashcrest.omni.feature.home
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -290,23 +288,22 @@ fun HomeScreen(
 
                 // ---- 结果 ----
                 if (state.hasResults) {
-                    item(key = "result_title") {
-                        SmallTitle(text = "解析结果（${state.results.size}）")
-                    }
-
-                    items(state.results, key = { it.media.workId }) { item ->
-                        AnimatedResultItem(item) {
-                            ResultSection(
-                                item = item,
-                                qualityDropdown = qualityDropdown,
-                                onSelectVariant = { variantId ->
-                                    viewModel.selectVariant(item.media.workId, variantId)
-                                },
-                                onToggleContent = { kind ->
-                                    viewModel.toggleContent(item.media.workId, kind)
-                                },
-                                onDownload = { viewModel.downloadOne(item.media.workId) },
-                            )
+                    item(key = "results_group") {
+                        Column {
+                            SmallTitle(text = "解析结果（${state.results.size}）")
+                            state.results.forEach { item ->
+                                ResultSection(
+                                    item = item,
+                                    qualityDropdown = qualityDropdown,
+                                    onSelectVariant = { variantId ->
+                                        viewModel.selectVariant(item.media.workId, variantId)
+                                    },
+                                    onToggleContent = { kind ->
+                                        viewModel.toggleContent(item.media.workId, kind)
+                                    },
+                                    onDownload = { viewModel.downloadOne(item.media.workId) },
+                                )
+                            }
                         }
                     }
                     // 底部「全部下载」已删除：每个解析结果卡片里都有自己的下载按钮，
@@ -486,7 +483,6 @@ private fun InputCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(tween(220))
             .padding(horizontal = GroupGutter)
             // pageTopPadding 只给到顶栏高度；首张卡片的 12.dp 顶部间距由自己负责
             // （对齐 Miuix groupedCardItems 的 outerTopPadding = 12.dp）。
@@ -509,9 +505,7 @@ private fun InputCard(
 
             GlassTextField(
                 state = textState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(tween(220)),
+                modifier = Modifier.fillMaxWidth(),
                 label = "链接",
                 useLabelAsPlaceholder = true,
                 lineLimits = TextFieldLineLimits.MultiLine(
@@ -524,8 +518,8 @@ private fun InputCard(
             // 平台识别徽标
             AnimatedVisibility(
                 visible = state.detectedPlatform != Platform.UNKNOWN,
-                enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { -it / 2 },
-                exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 2 },
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
             ) {
                 Column {
                     Spacer(Modifier.height(8.dp))
@@ -603,23 +597,6 @@ private fun ErrorCard(message: String) {
     }
 }
 
-@Composable
-private fun AnimatedResultItem(item: HomeViewModel.ResultItem, content: @Composable () -> Unit) {
-    val presented = remember(item.media.workId) {
-        androidx.compose.animation.core.MutableTransitionState(false)
-    }
-    LaunchedEffect(Unit) { presented.targetState = true }
-    AnimatedVisibility(
-        visibleState = presented,
-        enter = fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 8 },
-        exit = fadeOut(tween(150)) + slideOutVertically(tween(150)) { -it / 8 },
-    ) {
-        androidx.compose.foundation.layout.Box(modifier = Modifier.animateContentSize(tween(180))) {
-            content()
-        }
-    }
-}
-
 /**
  * 单个作品的完整结果区。
  *
@@ -629,6 +606,7 @@ private fun AnimatedResultItem(item: HomeViewModel.ResultItem, content: @Composa
  *
  * @param qualityDropdown 屏幕级的清晰度下拉状态（面板本体在 [HomeScreen] 的 Box 里）
  */
+
 @Composable
 private fun ResultSection(
     item: HomeViewModel.ResultItem,

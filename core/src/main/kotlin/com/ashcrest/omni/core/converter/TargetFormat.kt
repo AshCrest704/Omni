@@ -367,7 +367,7 @@ data class ConvertRequest(
     /** 质量档位 1..100，影响 CRF/质量参数 */
     val quality: Int = 80,
     /**
-     * 无损优先：图片 WebP 使用无损编码；视频/音频在容器与编码允许时
+     * 固定无损优先：图片 WebP 使用无损编码；视频/音频在容器与编码允许时
      * 保持原始码流（remux / copy），不做有损重编码。
      */
     val lossless: Boolean = true,

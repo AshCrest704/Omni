@@ -216,9 +216,11 @@ class HomeViewModel @Inject constructor(
             _state.value = current.copy(error = "请先粘贴作品链接")
             return
         }
+        if (current.isParsing && current.results.isNotEmpty()) return
 
         parseJob?.cancel()
-        _state.value = current.copy(isParsing = true, error = null, results = emptyList())
+        // 已有结果时保留旧结果直到新结果就绪，避免点击解析时结果列表被清空后重新入场闪烁。
+        _state.value = current.copy(isParsing = true, error = null)
 
         parseJob = viewModelScope.launch {
             val settings = settingsRepository.settings.first()
