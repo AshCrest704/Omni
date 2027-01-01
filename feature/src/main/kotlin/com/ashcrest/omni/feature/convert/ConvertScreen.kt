@@ -539,13 +539,13 @@ private fun SourceCard(
                         onClick = onAppend,
                         colors = ButtonDefaults.buttonColors(),
                         cornerRadius = 999.dp,
-                        minWidth = 44.dp,
-                        minHeight = 28.dp,
-                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        minWidth = 64.dp,
+                        minHeight = 36.dp,
+                        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text(
                             text = "添加",
-                            style = MiuixTheme.textStyles.footnote2,
+                            style = MiuixTheme.textStyles.footnote1,
                         )
                     }
                 }
@@ -649,15 +649,10 @@ private fun SourceCard(
                         Button(
                             onClick = { onPick(kind) },
                             colors = ButtonDefaults.buttonColors(),
-                            cornerRadius = 999.dp,
-                            minWidth = 44.dp,
-                            minHeight = 28.dp,
-                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             modifier = Modifier.weight(1f),
                         ) {
                             Text(
                                 text = kind.label,
-                                style = MiuixTheme.textStyles.footnote2,
                             )
                         }
                     }
@@ -745,11 +740,11 @@ private fun SmallPillButton(text: String, onClick: () -> Unit) {
         onClick = onClick,
         colors = ButtonDefaults.buttonColors(),
         cornerRadius = 999.dp,
-        minWidth = 44.dp,
-        minHeight = 28.dp,
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        minWidth = 64.dp,
+        minHeight = 36.dp,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(text = text, style = MiuixTheme.textStyles.footnote2)
+        Text(text = text, style = MiuixTheme.textStyles.footnote1)
     }
 }
 
